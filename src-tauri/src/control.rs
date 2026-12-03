@@ -238,7 +238,11 @@ pub fn reveal_bar(app: &AppHandle) {
     if let Err(error) = crate::position_overlay_top_center(app) {
         eprintln!("[clippie:control] could not re-dock bar: {error}");
     }
-    crate::overlay_state::transition_overlay_to(app, crate::overlay_state::OverlayState::Collapsed);
+    if let Err(error) =
+        crate::overlay_state::transition_overlay_to(app, crate::overlay_state::OverlayState::Collapsed)
+    {
+        eprintln!("[clippie:control] could not collapse bar to the strip: {error}");
+    }
     eprintln!("[clippie:control] bar revealed");
 }
 

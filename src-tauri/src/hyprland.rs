@@ -97,14 +97,21 @@ impl BarPosition {
     /// verified against `hyprctl -j monitors` with the Omarchy top bar
     /// reserving 26 px: `reserved[1] == 26`).
     fn reserved_index(self) -> usize {
-        match self {
-            BarPosition::Top => 1,
-            BarPosition::Right => 2,
-            BarPosition::Bottom => 3,
-            BarPosition::Left => 0,
-        }
+        // Single mapping, shared with `dock_anchor` via `RESERVED_INDEX`, so
+        // the runtime anchor can never drift from the map-time rule.
+        RESERVED_INDEX[self as usize]
     }
 }
+
+/// Index into a monitor's `reserved` array (`[left, top, right, bottom]`) per
+/// [`BarPosition`], in the enum's declaration order (Top, Bottom, Left,
+/// Right). The one mapping both consumers read.
+const RESERVED_INDEX: [usize; 4] = [
+    1, // Top
+    3, // Bottom
+    0, // Left
+    2, // Right
+];
 
 /// True when this process runs inside a Hyprland session (the env var is set
 /// for every client the compositor spawns, including dev terminals).
@@ -130,55 +137,115 @@ fn window_rule_lua(class: &str, position: BarPosition, reserved: i32) -> String 
     )
 }
 
+/// Drains a child's pipe to EOF and decodes it as text. Lossy on purpose: a
+/// child killed past the deadline can truncate mid-UTF-8, and these bytes are
+/// diagnostics only. A read error is logged rather than fatal — the caller
+/// needs the part of the answer that did arrive, nothing more.
+fn drain_pipe<R: Read>(mut pipe: R) -> String {
+    let mut bytes = Vec::new();
+    if let Err(error) = pipe.read_to_end(&mut bytes) {
+        eprintln!("[clippie:hyprland] hyprctl output ended early: {error}");
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
 /// Runs `hyprctl` with the daemon's inherited session environment, bounded
 /// by `timeout`: `Ok(stdout)` on success, `Err(reason)` when the binary is
 /// missing, hangs, or exits unsuccessfully. Bounded because this runs inline
-/// in daemon setup — a wedged compositor socket must delay startup by at
-/// most the timeout, never hang it.
+/// in daemon setup and on every overlay transition — a wedged compositor
+/// socket must delay each by at most the timeout, never hang it.
+///
+/// Both pipes are drained by reader threads while the deadline runs on this
+/// thread. Reading only after the child exits deadlocks on a full pipe: a
+/// child answering with more than the pipe buffer (64 KiB — `-j clients` with
+/// very many windows) blocks inside `write()` until it is killed, so a large
+/// healthy answer would fail as a timeout. Past the deadline the child is
+/// killed and reaped, its pipes close, the readers drain to EOF and return,
+/// and the caller gets the same retryable timeout error as before.
 fn hyprctl(args: &[&str], timeout: Duration) -> Result<String, String> {
-    let spawned = Command::new("hyprctl")
+    run_bounded("hyprctl", args, timeout)
+}
+
+/// Spawns `program` with argv only — never a shell — and bounds the round
+/// trip by `timeout`. Split out of [`hyprctl`] so the draining and deadline
+/// behavior is unit-testable with ordinary helpers.
+fn run_bounded(program: &str, args: &[&str], timeout: Duration) -> Result<String, String> {
+    let mut child = Command::new(program)
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn();
-    let mut child = spawned.map_err(|error| format!("could not spawn hyprctl: {error}"))?;
+        .spawn()
+        .map_err(|error| format!("could not spawn hyprctl: {error}"))?;
+    // Taking the pipes moves their read ends out of `child`, so the reader
+    // threads below own them alone.
+    let stdout_pipe = child
+        .stdout
+        .take()
+        .ok_or_else(|| "hyprctl stdout pipe unavailable".to_string())?;
+    let stderr_pipe = child
+        .stderr
+        .take()
+        .ok_or_else(|| "hyprctl stderr pipe unavailable".to_string())?;
 
-    let deadline = Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Ok(status),
-            Ok(None) if Instant::now() >= deadline => {
-                let _ = child.kill();
-                break Err(format!("hyprctl did not answer within {timeout:?}"));
+    let mut failure: Option<String> = None;
+
+    let (status, stdout, stderr) = std::thread::scope(|scope| {
+        let stdout_reader = scope.spawn(|| drain_pipe(stdout_pipe));
+        let stderr_reader = scope.spawn(|| drain_pipe(stderr_pipe));
+
+        let deadline = Instant::now() + timeout;
+        let mut status = None;
+        loop {
+            match child.try_wait() {
+                Ok(Some(exited)) => {
+                    status = Some(exited);
+                    break;
+                }
+                Ok(None) if Instant::now() >= deadline => {
+                    failure = Some(format!("hyprctl did not answer within {timeout:?}"));
+                    break;
+                }
+                Ok(None) => std::thread::sleep(Duration::from_millis(2)),
+                Err(error) => {
+                    failure = Some(format!("could not wait for hyprctl: {error}"));
+                    break;
+                }
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(2)),
-            Err(error) => break Err(format!("could not wait for hyprctl: {error}")),
         }
-    };
-    let status = status?;
+        if status.is_none() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let stdout = stdout_reader
+            .join()
+            .map_err(|_| "hyprctl stdout reader failed".to_string());
+        let stderr = stderr_reader
+            .join()
+            .map_err(|_| "hyprctl stderr reader failed".to_string());
+        (status, stdout, stderr)
+    });
 
-    // Answers are a few bytes ("ok", a short JSON); reading after exit
-    // cannot deadlock on a full pipe.
-    let mut stdout = Vec::new();
-    let mut stderr = Vec::new();
-    let mut read_output = || -> std::io::Result<()> {
-        child.stdout.take().ok_or_else(|| std::io::Error::other("no stdout"))?.read_to_end(&mut stdout)?;
-        child.stderr.take().ok_or_else(|| std::io::Error::other("no stderr"))?.read_to_end(&mut stderr)?;
-        Ok(())
+    let stdout = stdout?;
+    let stderr = stderr?;
+    let status = match status {
+        Some(status) => status,
+        None => return Err(failure.expect("a breakdown always carries a reason")),
     };
-    read_output().map_err(|error| format!("could not read hyprctl output: {error}"))?;
     if !status.success() {
         return Err(format!(
             "hyprctl {} failed: {}",
             args.first().unwrap_or(&"?"),
-            String::from_utf8_lossy(&stderr).trim()
+            stderr.trim()
         ));
     }
-    Ok(String::from_utf8_lossy(&stdout).into_owned())
+    Ok(stdout)
 }
 
-/// Generous ceiling for a healthy local `hyprctl` round trip (typically
-/// well under 10 ms); two calls bound the worst-case startup stall to 2 s.
+/// Generous ceiling for a healthy local `hyprctl` round trip (typically well
+/// under 10 ms). The startup path makes four of them — `version`, `-j
+/// monitors`, `-j clients` and the rule `eval` — so a wedged compositor
+/// socket bounds the worst-case startup stall to roughly 4 s, and each
+/// overlay transition by roughly 3 s (monitors, clients, eval).
 const HYPRCTL_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Injects the bar window rules into the running compositor. Runs
@@ -263,6 +330,26 @@ fn parse_monitor(monitor: &Value) -> Option<MonitorGeometry> {
     })
 }
 
+/// Picks the clients-list entry that represents the bar window. Prefers the
+/// entry whose `pid` is `our_pid`: any same-user process can claim the
+/// `clippie` window class, and the first class match would otherwise become
+/// the resize/move target and skew the dock anchor. Falls back to the first
+/// class match (the window rule, not the pid, is what the compositor
+/// ultimately matches on).
+///
+/// Takes the candidate list and the pid as arguments so the preference is
+/// unit-testable without spawning anything.
+fn select_bar_client(clients: &[Value], our_pid: u32) -> Option<&Value> {
+    let is_bar_class = |client: &Value| {
+        client.get("class").and_then(Value::as_str) == Some(WINDOW_CLASS)
+    };
+    let is_us = |client: &Value| client.get("pid").and_then(Value::as_i64) == Some(our_pid as i64);
+    clients
+        .iter()
+        .find(|client| is_bar_class(client) && is_us(client))
+        .or_else(|| clients.iter().find(|client| is_bar_class(client)))
+}
+
 /// Reads the monitor the bar docks to. Prefers the monitor that hosts the
 /// bar window (the window rule docked it there); falls back to the focused
 /// monitor when the window is not mapped yet, then to the first monitor.
@@ -279,10 +366,10 @@ fn bar_monitor() -> Result<MonitorGeometry, String> {
         .ok()
         .and_then(|stdout| serde_json::from_str::<Value>(stdout.trim()).ok())
         .and_then(|clients| {
-            clients.as_array()?.iter().find_map(|client| {
-                (client.get("class").and_then(Value::as_str) == Some(WINDOW_CLASS))
-                    .then(|| client.get("monitor").and_then(Value::as_i64))?
-            })
+            let clients = clients.as_array()?;
+            select_bar_client(clients, std::process::id())?
+                .get("monitor")
+                .and_then(Value::as_i64)
         });
     let by_id = bar_monitor_id.and_then(|id| {
         monitors
@@ -320,21 +407,25 @@ fn dock_anchor(
 ) -> (i32, i32) {
     let (new_w, new_h) = new_size;
     let half = |total: i32, size: f64| ((total as f64 - size) / 2.0).round() as i32;
+    // `reserved_index()` is the single source of truth for which edge of the
+    // `[left, top, right, bottom]` array belongs to this position; the same
+    // mapping feeds the map-time rule expressions.
+    let reserved = monitor.reserved[position.reserved_index()];
     let (x, y) = match position {
         BarPosition::Top => (
             monitor.x + half(monitor.width, new_w),
-            monitor.y + monitor.reserved[1],
+            monitor.y + reserved,
         ),
         BarPosition::Bottom => (
             monitor.x + half(monitor.width, new_w),
-            monitor.y + monitor.height - monitor.reserved[3] - new_h.round() as i32,
+            monitor.y + monitor.height - reserved - new_h.round() as i32,
         ),
         BarPosition::Left => (
-            monitor.x + monitor.reserved[0],
+            monitor.x + reserved,
             monitor.y + half(monitor.height, new_h),
         ),
         BarPosition::Right => (
-            monitor.x + monitor.width - monitor.reserved[2] - new_w.round() as i32,
+            monitor.x + monitor.width - reserved - new_w.round() as i32,
             monitor.y + half(monitor.height, new_h),
         ),
     };
@@ -520,10 +611,140 @@ mod tests {
         assert_eq!(parsed.height, 1080);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn bounded_run_drains_answers_past_the_pipe_buffer() {
+        // 200 KB, far past the 64 KiB pipe buffer: reading stdout only after
+        // the child exits deadlocks on exactly this shape (the child blocks
+        // in write() until it is killed).
+        let answer = "x".repeat(200 * 1024);
+        // Pid-stamped so parallel test binaries (or two `cargo test` runs)
+        // can never stage their answer at the same path.
+        let path = std::env::temp_dir()
+            .join(format!("clippie-hyprctl-drain-test-{}.txt", std::process::id()));
+        std::fs::write(&path, &answer).expect("stage the oversized answer");
+        let stdout = run_bounded("cat", &[path.to_str().expect("temp path is UTF-8")], HYPRCTL_TIMEOUT);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(stdout.expect("a 200 KB answer must not time out"), answer);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bounded_run_still_times_out_a_silent_child() {
+        // The deadline keeps its old error class: retryable, no panic, and
+        // the child is reaped instead of left running.
+        let started = Instant::now();
+        let error = run_bounded("sleep", &["30"], Duration::from_millis(50))
+            .expect_err("a child that never answers must fail");
+        assert!(error.contains("did not answer within"), "{error}");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "the call must stay bounded by the timeout, took {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn drain_pipe_decodes_lossily_and_survives_an_aborted_read() {
+        assert_eq!(drain_pipe(&b"ok"[..]), "ok");
+        // Invalid UTF-8 (a killed child's truncated tail) is replaced, never
+        // rejected.
+        assert_eq!(drain_pipe(&b"par\xfftial"[..]), "par\u{FFFD}tial");
+    }
+
     #[test]
     fn resize_constants_match_the_window_rule() {
         assert_eq!(OVERLAY_WIDTH, 420.0);
         assert_eq!(OVERLAY_HEIGHT_COLLAPSED, 10.0);
         assert_eq!(OVERLAY_HEIGHT_EXPANDED, 56.0);
+    }
+
+    /// Distinct px per edge so a wrong index is unmistakable.
+    fn edge_tagged_monitor() -> MonitorGeometry {
+        MonitorGeometry {
+            reserved: [11, 22, 33, 44],
+            ..sample_monitor()
+        }
+    }
+
+    #[test]
+    fn reserved_index_is_one_mapping_for_rules_and_anchor() {
+        // Enum declaration order must match the RESERVED_INDEX array order.
+        assert_eq!(BarPosition::Top as usize, 0);
+        assert_eq!(BarPosition::Bottom as usize, 1);
+        assert_eq!(BarPosition::Left as usize, 2);
+        assert_eq!(BarPosition::Right as usize, 3);
+
+        // [left, top, right, bottom] — the mapping the map-time rule
+        // expressions and the runtime anchor both read.
+        assert_eq!(BarPosition::Top.reserved_index(), 1);
+        assert_eq!(BarPosition::Bottom.reserved_index(), 3);
+        assert_eq!(BarPosition::Left.reserved_index(), 0);
+        assert_eq!(BarPosition::Right.reserved_index(), 2);
+
+        // dock_anchor must offset the docked edge by exactly that px value.
+        let monitor = edge_tagged_monitor();
+        let (_, top_y) = dock_anchor(BarPosition::Top, (420.0, 10.0), &monitor);
+        assert_eq!(top_y, monitor.reserved[BarPosition::Top.reserved_index()]);
+        let (_, bottom_y) = dock_anchor(BarPosition::Bottom, (420.0, 56.0), &monitor);
+        assert_eq!(
+            bottom_y,
+            monitor.y + monitor.height - monitor.reserved[BarPosition::Bottom.reserved_index()] - 56
+        );
+        let (left_x, _) = dock_anchor(BarPosition::Left, (10.0, 420.0), &monitor);
+        assert_eq!(left_x, monitor.reserved[BarPosition::Left.reserved_index()]);
+        let (right_x, _) = dock_anchor(BarPosition::Right, (56.0, 420.0), &monitor);
+        assert_eq!(
+            right_x,
+            monitor.x + monitor.width - monitor.reserved[BarPosition::Right.reserved_index()] - 56
+        );
+    }
+
+    /// One `hyprctl -j clients` entry, as the daemon would receive it.
+    fn client(pid: Option<i64>, class: &str, monitor: i64) -> Value {
+        let pid = match pid {
+            Some(pid) => pid.to_string(),
+            None => "null".to_string(),
+        };
+        serde_json::from_str(&format!(
+            r#"{{"pid": {pid}, "class": "{class}", "monitor": {monitor}}}"#
+        ))
+        .expect("test client entry")
+    }
+
+    #[test]
+    fn bar_client_prefers_our_own_pid_over_a_class_spoof() {
+        let clients = vec![
+            client(Some(1111), WINDOW_CLASS, 7),
+            client(Some(4242), WINDOW_CLASS, 2),
+            client(Some(5555), "foot", 3),
+        ];
+        let picked = select_bar_client(&clients, 4242).expect("our entry must be found");
+        assert_eq!(picked.get("monitor").and_then(Value::as_i64), Some(2));
+    }
+
+    #[test]
+    fn bar_client_falls_back_to_the_first_class_match() {
+        // Daemon not in the list (window unmapped, or hyprctl reports no
+        // pid): keep the previous behavior — first class match.
+        let clients = vec![
+            client(Some(1111), WINDOW_CLASS, 7),
+            client(Some(2222), WINDOW_CLASS, 9),
+        ];
+        let picked = select_bar_client(&clients, 4242).expect("class match must be found");
+        assert_eq!(picked.get("monitor").and_then(Value::as_i64), Some(7));
+    }
+
+    #[test]
+    fn bar_client_selection_ignores_other_classes() {
+        // Our pid on a foreign class is not the bar; the class match without
+        // a pid still is.
+        let clients = vec![client(Some(4242), "foot", 3), client(None, WINDOW_CLASS, 5)];
+        let picked = select_bar_client(&clients, 4242).expect("the class match is the bar");
+        assert_eq!(picked.get("monitor").and_then(Value::as_i64), Some(5));
+
+        // Nothing with the bar class at all.
+        let foreign = vec![client(Some(4242), "foot", 3)];
+        assert!(select_bar_client(&foreign, 4242).is_none());
     }
 }

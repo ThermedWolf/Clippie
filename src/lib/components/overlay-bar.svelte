@@ -27,9 +27,14 @@
 
   function enterBar() {
     hovering = true;
-    void setOverlayHover(true).catch((error) =>
-      console.error("failed to report hover-enter", error),
-    );
+    void setOverlayHover(true).catch((error) => {
+      // Optimistic hover: expansion must never wait for the core. If the
+      // resize failed (e.g. a hyprctl deadline) the core emits no state
+      // event, so drop the optimism here — otherwise expanded content keeps
+      // rendering clipped inside the 10 px strip until the pointer leaves.
+      hovering = false;
+      console.error("failed to report hover-enter", error);
+    });
   }
 
   function leaveBar() {
@@ -41,9 +46,14 @@
     pinned = !pinned;
     if (pinned) {
       hovering = true;
-      void setOverlayHover(true).catch((error) =>
-        console.error("failed to report pin", error),
-      );
+      void setOverlayHover(true).catch((error) => {
+        // The window never grew to the bar height: revert both the
+        // optimistic hover and the pin instead of rendering expanded content
+        // inside the strip.
+        hovering = false;
+        pinned = false;
+        console.error("failed to report pin", error);
+      });
     } else if (!hovering) {
       reportCollapsed();
     }
@@ -80,11 +90,12 @@
   onpointerenter={enterBar}
   onpointerleave={leaveBar}
 >
-  <div class="bar" class:expanded aria-expanded={expanded}>
+  <div class="bar" class:expanded>
     <button
       type="button"
       class="pill"
       onclick={togglePin}
+      aria-expanded={expanded}
       title={pinned ? "Unpin the Clippie bar" : "Pin the Clippie bar open"}
     >
       <span class="mark"><ClippieMark /></span>
