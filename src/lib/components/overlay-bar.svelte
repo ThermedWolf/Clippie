@@ -1,6 +1,11 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import type { UnlistenFn } from "@tauri-apps/api/event";
+
   import ClipChip from "./clip-chip.svelte";
   import ClippieMark from "./clippie-mark.svelte";
+  import { setOverlayHover } from "$lib/tauri/commands";
+  import { onOverlayStateChanged } from "$lib/tauri/overlay-events";
   import type { ClipSummary } from "$types/clip";
 
   interface Props {
@@ -9,26 +14,96 @@
 
   let { clips }: Props = $props();
 
-  // Clicking the brand pill pins the bar open (keyboard users cannot hover).
-  // It stays open until clicked again or focus/hover leaves the bar.
+  // The Rust core owns the window size and answers hover reports with an
+  // authoritative `overlay-state` event; this component only renders that.
+  let hovering = $state(false);
+  // Clicking the brand pill pins the bar open — useful to browse clips
+  // without holding the pointer over the bar. Pinning is a frontend intent:
+  // hover-collapse reports are suppressed while pinned so the window and
+  // this view stay in sync.
   let pinned = $state(false);
+
+  let expanded = $derived(hovering || pinned);
+
+  function enterBar() {
+    hovering = true;
+    void setOverlayHover(true).catch((error) => {
+      // Optimistic hover: expansion must never wait for the core. If the
+      // resize failed (e.g. a hyprctl deadline) the core emits no state
+      // event, so drop the optimism here — otherwise expanded content keeps
+      // rendering clipped inside the 10 px strip until the pointer leaves.
+      hovering = false;
+      console.error("failed to report hover-enter", error);
+    });
+  }
+
+  function leaveBar() {
+    hovering = false;
+    if (!pinned) reportCollapsed();
+  }
+
+  function togglePin() {
+    pinned = !pinned;
+    if (pinned) {
+      hovering = true;
+      void setOverlayHover(true).catch((error) => {
+        // The window never grew to the bar height: revert both the
+        // optimistic hover and the pin instead of rendering expanded content
+        // inside the strip.
+        hovering = false;
+        pinned = false;
+        console.error("failed to report pin", error);
+      });
+    } else if (!hovering) {
+      reportCollapsed();
+    }
+  }
+
+  function reportCollapsed() {
+    void setOverlayHover(false).catch((error) =>
+      console.error("failed to report hover-leave", error),
+    );
+  }
+
+  onMount(() => {
+    // The core is authoritative: a reveal after a hide always resets to the
+    // strip, even if the pointer never moved (no fresh enter/leave events).
+    let unlisten: UnlistenFn | undefined;
+    onOverlayStateChanged((stateExpanded) => {
+      if (!stateExpanded) {
+        hovering = false;
+        pinned = false;
+      }
+    })
+      .then((stop) => (unlisten = stop))
+      .catch((error) => console.error("failed to subscribe to overlay state", error));
+
+    return () => unlisten?.();
+  });
 </script>
 
-<section class="dock" aria-label="Clippie clipboard bar">
-  <div class="bar" class:pinned>
+<!-- The window is exactly the bar: a 420×10 strip by default, 420×56 while
+     hovered/pinned. Size changes come from the Rust core, not from CSS. -->
+<section
+  class="dock"
+  aria-label="Clippie clipboard bar"
+  onpointerenter={enterBar}
+  onpointerleave={leaveBar}
+>
+  <div class="bar" class:expanded>
     <button
       type="button"
       class="pill"
-      onclick={() => (pinned = !pinned)}
-      aria-expanded={pinned}
-      title="Pin the Clippie bar open"
+      onclick={togglePin}
+      aria-expanded={expanded}
+      title={pinned ? "Unpin the Clippie bar" : "Pin the Clippie bar open"}
     >
       <span class="mark"><ClippieMark /></span>
       <span class="name">Clippie</span>
       <span class="badge" title="{clips.length} clips in history">{clips.length}</span>
     </button>
 
-    <div class="clips" aria-hidden="false">
+    <div class="clips" aria-hidden={!expanded}>
       {#each clips as clip (clip.id)}
         <ClipChip {clip} />
       {/each}
@@ -52,52 +127,65 @@
         <circle cx="12" cy="12" r="3" />
       </svg>
     </button>
+
+    <!-- The only thing visible in the collapsed strip: a small affordance
+         inviting hover. -->
+    <span class="notch" aria-hidden="true"></span>
   </div>
 </section>
 
 <style>
-  /* Centers the bar inside its transparent 420x56 window. */
+  /* Fills the window the Rust core sized for the current state. */
   .dock {
-    display: flex;
-    align-items: center;
-    justify-content: center;
     width: 100%;
     height: 100%;
   }
 
   .bar {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 8px;
-    width: var(--bar-width-collapsed);
-    height: var(--bar-height-collapsed);
+    width: 100%;
+    height: 100%;
     padding: 0 14px;
     overflow: hidden;
     background: var(--color-surface);
-    border: 1px solid var(--color-hairline);
-    border-radius: 9999px;
-    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--color-hairline);
+    border-radius: 0 0 6px 6px;
     transition:
-      width var(--bar-expand-duration) var(--ease-expand),
-      height var(--bar-expand-duration) var(--ease-expand),
-      padding var(--bar-expand-duration) var(--ease-expand),
+      background-color var(--bar-expand-duration) var(--ease-expand),
       border-radius var(--bar-expand-duration) var(--ease-expand),
-      background-color var(--bar-expand-duration) var(--ease-expand);
+      border-color var(--bar-expand-duration) var(--ease-expand);
   }
 
-  /* Expanded: full bar. Triggered by hover, keyboard focus, or a pinned click. */
-  .dock:hover .bar,
-  .dock:focus-within .bar,
-  .bar.pinned {
-    width: var(--bar-width-expanded);
-    height: var(--bar-height-expanded);
-    padding: 0 10px;
+  /* Expanded: the full glass bar, docked flush to the top edge. */
+  .bar.expanded {
     background: var(--color-surface-raised);
-    border-radius: var(--radius-bar);
+    border-radius: 0 0 var(--radius-bar) var(--radius-bar);
+    backdrop-filter: blur(12px);
+  }
+
+  .notch {
+    position: absolute;
+    top: 3px;
+    left: 50%;
+    width: 32px;
+    height: 4px;
+    border-radius: 9999px;
+    background: var(--color-accent);
+    opacity: 1;
+    transform: translateX(-50%);
+    transition: opacity var(--bar-expand-duration) var(--ease-expand);
+  }
+
+  .bar.expanded .notch {
+    opacity: 0;
   }
 
   /* Content that only exists in the expanded state; fades out before it is
      hidden so collapse never clips mid-fade. */
+  .pill,
   .clips,
   .settings {
     opacity: 0;
@@ -107,12 +195,9 @@
       visibility 0s linear var(--bar-expand-duration);
   }
 
-  .dock:hover .clips,
-  .dock:hover .settings,
-  .dock:focus-within .clips,
-  .dock:focus-within .settings,
-  .bar.pinned .clips,
-  .bar.pinned .settings {
+  .bar.expanded .pill,
+  .bar.expanded .clips,
+  .bar.expanded .settings {
     opacity: 1;
     visibility: visible;
     transition-delay: 60ms, 60ms;
@@ -192,9 +277,9 @@
 
   @media (prefers-reduced-motion: reduce) {
     .bar,
-    .clips,
-    .settings,
+    .notch,
     .pill,
+    .clips,
     .settings {
       transition: none;
     }

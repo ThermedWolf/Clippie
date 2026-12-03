@@ -23,11 +23,10 @@
   /* Motion */
   --ease-expand: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* Overlay bar geometry — must mirror the window size in tauri.conf.json */
-  --bar-width-collapsed: 200px;
-  --bar-height-collapsed: 40px;
-  --bar-width-expanded: 420px;
-  --bar-height-expanded: 56px;
+  /* Expand animation for the overlay bar's strip ↔ bar transition. The
+     window geometry itself is owned by the Rust core (overlay_state.rs:
+     420×10 strip, 420×56 expanded, mirrored in tauri.conf.json); the bar
+     fills the window, so only the animation timing lives here. */
   --bar-expand-duration: 200ms;
 }
 
