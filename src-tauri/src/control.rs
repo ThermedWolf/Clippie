@@ -221,7 +221,9 @@ fn parse_command(line: &str) -> Result<ControlCommand, String> {
 }
 
 /// Shows the bar unconditionally (product rule: Ctrl+Alt+V always reveals,
-/// even after a manual hide with Ctrl+Alt+H).
+/// even after a manual hide with Ctrl+Alt+H). Reveal always lands on the
+/// collapsed strip: hover expansion is transient and pointer-driven, never
+/// a mode — so a bar hidden while hovered comes back as the strip.
 pub fn reveal_bar(app: &AppHandle) {
     let Some(overlay) = app.get_webview_window(crate::OVERLAY_WINDOW_LABEL) else {
         eprintln!("[clippie:control] overlay window not found; cannot reveal");
@@ -236,6 +238,7 @@ pub fn reveal_bar(app: &AppHandle) {
     if let Err(error) = crate::position_overlay_top_center(app) {
         eprintln!("[clippie:control] could not re-dock bar: {error}");
     }
+    crate::overlay_state::transition_overlay_to(app, crate::overlay_state::OverlayState::Collapsed);
     eprintln!("[clippie:control] bar revealed");
 }
 

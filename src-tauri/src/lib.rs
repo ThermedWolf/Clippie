@@ -2,8 +2,11 @@ mod clipboard;
 mod clips;
 // Public: `clippie-ctl` (src/bin) resolves the socket path through this module.
 pub mod control;
+#[cfg(target_os = "linux")]
+mod hyprland;
 #[cfg(windows)]
 mod hotkeys;
+mod overlay_state;
 mod paste;
 mod store;
 
@@ -21,8 +24,9 @@ pub const CLIPBOARD_UPDATED_EVENT: &str = "clippie://clipboard-updated";
 /// Label of the overlay bar window declared in `tauri.conf.json`.
 const OVERLAY_WINDOW_LABEL: &str = "overlay";
 /// Fallback overlay geometry; mirrors `tauri.conf.json` and is only used when
-/// the window config cannot be read at runtime.
-const OVERLAY_FALLBACK_SIZE: (f64, f64) = (420.0, 56.0);
+/// the window config cannot be read at runtime. That is the collapsed strip
+/// (see `overlay_state`), the bar's default visible state.
+const OVERLAY_FALLBACK_SIZE: (f64, f64) = (420.0, 10.0);
 
 /// Logical (scale-independent) size of the overlay bar, read from the window
 /// config so the frontend CSS and this positioning logic stay in sync.
@@ -52,10 +56,20 @@ fn overlay_target_monitor(overlay: &WebviewWindow) -> Option<Monitor> {
         .or_else(|| overlay.available_monitors().ok().and_then(|all| all.into_iter().next()))
 }
 
-/// Docks the overlay bar to the top-center of the target monitor, flush with
-/// the top edge (y = 0). Coordinates are computed from the actual monitor size
-/// instead of hardcoding pixels.
-fn position_overlay_top_center(app: &AppHandle) -> Result<(), tauri::Error> {
+/// Docks the overlay bar to the top-center of the target monitor. On
+/// Hyprland this goes through the compositor (a Wayland client position is
+/// ignored by protocol): resize to the current state's size and move to the
+/// docked anchor in one bounded call — see `hyprland::resize_bar_window`.
+/// X11 and Windows honor client-side positioning.
+fn position_overlay_top_center(app: &AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if crate::hyprland::is_hyprland_session() {
+        // Same channel as hover transitions: compositor resize + move to the
+        // docked anchor (below the monitor's exclusive zone).
+        let state = overlay_state::current_overlay_state(app);
+        return overlay_state::set_overlay_window_size(app, state);
+    }
+
     let Some(overlay) = app.get_webview_window(OVERLAY_WINDOW_LABEL) else {
         eprintln!("overlay window '{OVERLAY_WINDOW_LABEL}' not found; skipping positioning");
         return Ok(());
@@ -70,16 +84,19 @@ fn position_overlay_top_center(app: &AppHandle) -> Result<(), tauri::Error> {
     let (bar_width, _) = overlay_logical_size(app);
     let x = ((monitor_size.width - bar_width) / 2.0).max(0.0);
 
-    overlay.set_position(LogicalPosition::new(x, 0.0))
+    overlay
+        .set_position(LogicalPosition::new(x, 0.0))
+        .map_err(|error| error.to_string())
 }
 
 /// Works around a GTK3 sizing quirk that would map the bar 200px tall
-/// instead of the configured 56px: a webview child reports a natural size of
+/// instead of its configured size: a webview child reports a natural size of
 /// 0x0, and GtkWindow then assumes `NO_CONTENT_CHILD_NAT` (200px) as its
-/// natural size — which a non-resizable window enforces as WM min/max
-/// geometry hints, overriding the configured height. An explicit size
-/// request bypasses both the 200px fallback and the hint pinning, so the
-/// bar maps at its configured size.
+/// natural size. An explicit size request bypasses that fallback, so the
+/// bar maps at its configured size (the collapsed strip). The window stays
+/// resizable (required for compositor-driven resizes on Wayland — see
+/// `overlay_state::set_overlay_window_size`); a size request is a minimum,
+/// not a pin, so later resizes are unaffected.
 #[cfg(target_os = "linux")]
 fn pin_overlay_size(app: &AppHandle) -> Result<(), tauri::Error> {
     let Some(overlay) = app.get_webview_window(OVERLAY_WINDOW_LABEL) else {
@@ -135,6 +152,15 @@ fn dock_overlay_once_placed(app: &AppHandle) {
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
+            // Hyprland placement: inject the bar's window rules before the
+            // webview window maps (rules only match at map time). Synchronous
+            // and bounded: a side thread lost the map-time race on warm
+            // restarts, and a healthy hyprctl answers in milliseconds.
+            #[cfg(target_os = "linux")]
+            if let Err(reason) = hyprland::inject_bar_window_rules() {
+                eprintln!("[clippie:hyprland] {reason}; the bar falls back to default placement");
+            }
+
             // History store under the user data dir (XDG data dir on Linux,
             // Roaming AppData on Windows). A store failure at startup is
             // fatal: without it there is no history feature at all.
@@ -172,7 +198,10 @@ pub fn run() {
             dock_overlay_once_placed(app.handle());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![clips::get_recent_clips])
+        .invoke_handler(tauri::generate_handler![
+            clips::get_recent_clips,
+            overlay_state::set_overlay_hover
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
