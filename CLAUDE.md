@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Clippie is a clipboard manager: a thin bar at the top of the screen, driven by global shortcuts (`Ctrl+Alt` by default). Qt Quick front end, C++20 core. It works on Hyprland and Windows, and `android/` holds a separate Kotlin app that speaks the same sync protocol. `README.md` has the features, shortcuts and roadmap.
+Clippie is a clipboard manager: a thin bar at an edge of the screen, driven by global shortcuts (`Ctrl+Alt` by default). Qt Quick front end, C++20 core. It works on Hyprland and Windows, and `android/` holds a separate Kotlin app that speaks the same sync protocol. `README.md` has the features, shortcuts and roadmap.
 
 ## Commands
 
@@ -41,7 +41,9 @@ Build output goes to `~/.cache/clippie-build` (override with `CLIPPIE_BUILD_DIR`
 
 **Shortcuts on Windows** come from a keyboard hook on its own thread (`WindowsShortcuts::Hooks`). `ChordTracker` in `src/core/` decides what a key means and has no Windows code, so it is tested everywhere. The mouse hook exists only while the shortcut keys are held.
 
-**Arrow keys on the hovered bar:** hovering does not take the keyboard, or it would swallow what the user types when the pointer rests at the top. `Shortcuts::setCatchesArrows` catches only left, right and down while the buttons show (disabled bindings on Hyprland, the hook on Windows). After left or right the bar takes the keyboard, for Enter and Esc.
+**The bar's side** is `Settings::barSide`, a `Qt::Edge`. `BarController::setSide` decides what each arrow means there, and `Dock.qml` where things go in QML: ask it (`upright`, `placeX`, `placeY`) instead of comparing edges. On the left and right the buttons show only their `Symbol.qml`.
+
+**Arrow keys on the hovered bar:** hovering does not take the keyboard, or it would swallow what the user types when the pointer rests at the edge. `Shortcuts::setCaughtArrows` catches only `BarController::usedArrows()` while the buttons show: all but the one towards the bar's own edge (disabled bindings on Hyprland, the hook on Windows). After moving along the buttons the bar takes the keyboard, for Enter and Esc.
 
 **Settings** are one object, `Settings`, that saves each change at once and emits a single `changed`. QML binds to it directly; `applySettings` in `main.cpp` passes the rest on to the shortcuts, paster and translator. The held keys and the history letter are parameters of `clippie.start(...)` in the Lua script.
 
@@ -57,7 +59,7 @@ Build output goes to `~/.cache/clippie-build` (override with `CLIPPIE_BUILD_DIR`
 
 Terminals ignore a drag with Ctrl+Alt held, so on Hyprland the script takes that press while a terminal is active, and passes it on with Shift (or without any key where Shift extends the last selection). With `copyEveryDrag` on, plain drags are reported too. Windows then keeps its mouse hook all the time, and sends the copy keys only when the drag started over text or in a terminal.
 
-**Device sync:** each device has its own key and self-signed certificate (`device.pem`); its id is the certificate's fingerprint. Each device also tells its kind (desktop, laptop or phone), only for its picture. Discovery packets prove nothing, so `DeviceSync` trusts only the id that the TLS handshake proves. Both sides start with `hello`; the pairing messages are `commit`, `number`, `reveal`, then `accept` from both sides, or `decline`. Only `ClipboardMonitor::textCopied` is shared (and `privateTextCopied` when the user allows it), and received copies are placed with `setTextWithoutSaving` (private ones with `setPrivateText`), so nothing goes around in circles. `sync_tests` runs several `DeviceSync` objects over real connections in one process.
+**Device sync:** each device has its own key and self-signed certificate (`device.pem`); its id is the certificate's fingerprint. Each device also tells its kind (desktop, laptop or phone) and where its bar is, only for its picture. The bar's side is in the discovery packet and in a `bar` message, sent after the handshake and at each change; an older Clippie ignores it, and one that says nothing has its bar at the top. Discovery packets prove nothing, so `DeviceSync` trusts only the id that the TLS handshake proves. Both sides start with `hello`; the pairing messages are `commit`, `number`, `reveal`, then `accept` from both sides, or `decline`. Only `ClipboardMonitor::textCopied` is shared (and `privateTextCopied` when the user allows it), and received copies are placed with `setTextWithoutSaving` (private ones with `setPrivateText`), so nothing goes around in circles. `sync_tests` runs several `DeviceSync` objects over real connections in one process.
 
 **Updates:** `Updater` asks GitHub for the latest release at the start, and `UpdateQuestion.qml` shows its question in the bar. `Release` picks the file by the end of its name, so keep the names in `.github/workflows/release.yml` as they are. On Linux `pacman` installs it through `pkexec`, and `main.cpp` starts the new Clippie after everything of the old one is gone. On Windows the installer quits Clippie and starts it again (`/RELAUNCH=yes`). On Android, `update/Updates` only downloads.
 
@@ -66,6 +68,8 @@ Terminals ignore a drag with Ctrl+Alt held, so on Hyprland the script takes that
 - `sync/` is a port of `src/sync/` and has no Android code in it, so its tests run on the computer. `bin/android test` also builds `tests/sync_peer.cpp`, which runs the desktop's own `DeviceSync`, and `DesktopTest` pairs and shares with that.
 - `background/BackgroundService` runs only while there is work: receiving copies, showing the edge handle, or 20 seconds to send one copy. `Clippie.Reason` tracks why the connections are open.
 - `background/CopyWatcher` is the accessibility service that notices copies in other apps. It, the keyboard and Clippie's own screens all save through `Clippie.saveNewCopy`, which takes each copy once.
+- `ui/ThemeColors.kt` makes a whole color scheme of the background and highlight color the user picked, in the steps of `Tokens.qml`, and keeps every text readable. `HandleColors` does it for the edge handle and `CopyArrival`, which are not Compose.
+- `ui/Tabs.kt` has the tabs, in the style of aDash. The settings are grouped in `SettingsPage.kt`; put a new one in the group it belongs to.
 - `quick/` has the small screens over another app, the Quick Settings tiles and the edge handle. `CopyArrival` shows a received copy there, like `CopyArrival.qml`, but only while the handle is on screen. `DeviceDrawing` in `ui/` draws the device, for that card and for the devices page. `keyboard/` is the keyboard with copies.
 
 **The bar's window keeps one size** and only the panel inside it animates. `OverlayWindow.inputArea` limits which part takes the pointer.

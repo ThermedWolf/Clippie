@@ -2,7 +2,7 @@
 
 # Clippie
 
-A clipboard manager for Linux, Windows and Android: a thin bar at the top of your screen that keeps every text you copy within reach, on all your devices.
+A clipboard manager for Linux, Windows and Android: a thin bar at the edge of your screen that keeps every text you copy within reach, on all your devices.
 
 **Status: in development.** Everything below works on Hyprland and Windows. The [Android app](#on-your-phone) works a little differently.
 
@@ -16,8 +16,9 @@ A clipboard manager for Linux, Windows and Android: a thin bar at the top of you
 - A paste flies into the window: its card from the pop-up, or only its number from the bar when you were faster. On Windows it goes to the text cursor or the input field if the app tells where that is, and otherwise to the middle of the window, as on Hyprland.
 - Short single lines are typed out letter by letter. Multi-line or long text, and anything going into a terminal, is pasted at once.
 - Copies that an app marks as private, as password managers do, are never saved. They are not shared either, unless you turn that on: for all your devices, or only some. The other device then clears them from its clipboard after 30 seconds. Clippie cannot recognise a password without that mark, such as one copied from a text file.
-- What you copy on one of your devices appears on the others by itself. On a computer, a small picture of the sending device drops out of the bar when a copy arrives.
+- What you copy on one of your devices appears on the others by itself. On a computer, a small picture of the sending device drops out of the bar when a copy arrives. The picture shows the bar where that device has it.
 - The bar follows the colors of your Omarchy theme or of Windows, or uses colors you pick.
+- The bar sits at the top, left, right or bottom of the screen. At the left and right it is a little thicker, and its buttons are icons without text.
 - In the settings you can also turn off each animation, change the shortcuts, choose Dutch or English, start Clippie when you log in, and quit it.
 
 These are the default shortcuts. The keys you hold and the history letter can be changed.
@@ -35,6 +36,8 @@ These are the default shortcuts. The keys you hold and the history letter can be
 | `Esc` or click elsewhere | Close |
 
 With the pointer on the bar, `←` and `→` move along its buttons, `↓` opens the history or the settings, and `Enter` presses the button. Everything else you type still goes to your app until you press one of those arrows.
+
+That is for a bar at the top. Elsewhere the arrows turn with it: the arrow away from the bar opens the history and shows more, the one towards it goes back, and the other two move along the buttons and copies.
 
 ## On your phone
 
@@ -55,6 +58,8 @@ A phone has no bar and no shortcuts, and Android only lets the app on screen or 
 - **Clippie history** in Quick Settings: shows your copies over the app you are in. A tap copies one, and you paste it yourself.
 - **Handle at the edge of the screen**: the same, by tapping or pulling a thin strip. Hold it to move it, also to the other side. When a copy arrives, a small picture of the sending device slides out of it.
 - Or open Clippie itself.
+
+The app follows the colors of your phone, or uses a background and highlights you pick in the settings, under **Appearance**.
 
 Saving automatically, the keyboard, both buttons and the handle are off until you turn them on in the settings. Texts longer than 200,000 characters are not kept on the phone. After 30 seconds a password from another device is cleared from the phone's clipboard, together with anything you copied after it: Clippie cannot see that from the background.
 
