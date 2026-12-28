@@ -1,8 +1,8 @@
 # Clippie
 
-A clipboard manager for Linux and Windows: a thin bar at the top of your screen that keeps every text you copy within reach.
+A clipboard manager for Linux and Windows: a thin bar at the top of your screen that keeps every text you copy within reach, on all your devices.
 
-**Status: in development.** Everything below works on Hyprland and Windows; sharing between devices is next.
+**Status: in development.** Everything below works on Hyprland and Windows.
 
 ## What works now
 
@@ -11,7 +11,8 @@ A clipboard manager for Linux and Windows: a thin bar at the top of your screen 
 - Browse your copies in one row or a larger grid, and paste one into the app you were using.
 - Hold `Ctrl+Alt` and drag over text to copy it; it flies into the bar.
 - Short single lines are typed out letter by letter. Multi-line or long text, and anything going into a terminal, is pasted at once.
-- Copies that a password manager marks as private are never saved.
+- Copies that a password manager marks as private are never saved or shared.
+- What you copy on one of your devices appears on the others by itself.
 - The bar follows the colors of your Omarchy theme or of Windows, or uses colors you pick.
 - In the settings you can also turn off each animation, change the shortcuts, choose Dutch or English, and start Clippie when you log in.
 
@@ -28,6 +29,22 @@ These are the default shortcuts. The keys you hold and the history letter can be
 | `Enter` or click | Paste the selected text |
 | `Esc` or click elsewhere | Close |
 
+## Your devices
+
+1. Open **Settings** on one device. Under **Your devices** it lists the devices on your network that run Clippie.
+2. Choose **Add** next to one. Its bar then asks whether to accept, and both screens show a code.
+3. If the codes are the same, choose **Accept** there. From then on, both devices share what you copy.
+
+Each device has its own switch to stop syncing, in both directions, and **Remove** ends it on both sides. A device that was off gets the last 9 copies it missed in its history. Clearing the history on one device leaves the others as they are.
+
+Finding and connecting uses port 47653 (TCP and UDP) on your local network, so a firewall must allow it on every device. Omarchy blocks it by default:
+
+```bash
+pkexec ufw allow 47653 comment clippie
+```
+
+Windows asks at the first start: allow Clippie on private networks.
+
 ## Install
 
 ### Windows
@@ -39,7 +56,7 @@ Run `ClippieSetup`, which needs no administrator rights. It is in the artifacts 
 
 ### Linux
 
-Needs CMake, Ninja, a C++20 compiler, Qt 6.9 or newer, `layer-shell-qt` and `kguiaddons`. The typing animation uses `wtype`; without it, text is pasted at once.
+Needs CMake, Ninja, a C++20 compiler, Qt 6.9 or newer, OpenSSL 3 or newer, `layer-shell-qt` and `kguiaddons`. The typing animation uses `wtype`; without it, text is pasted at once.
 
 ```bash
 bin/install    # builds, then installs into ~/.local with an app menu entry
@@ -51,7 +68,11 @@ Start Clippie from the app menu. From its first start on, it also starts when yo
 
 ## Your data
 
-Copies stay on this computer, unencrypted, in `~/.local/share/clippie/history.db`. Only your user account can read the file. Your settings are in `~/.config/clippie/settings.ini`. On Windows both files are in `%LOCALAPPDATA%\clippie`; uninstalling leaves them there. Clearing the history overwrites the deleted text.
+Copies go only to the devices you added yourself, directly and encrypted, without a server in between. On each device they are saved unencrypted in `~/.local/share/clippie/history.db`, which only your user account can read. The key that identifies the device is beside it in `device.pem`; don't copy that file to another device.
+
+While **Let other devices find this one** is on, anyone on your network can see the name of your computer in their Clippie. With it off and no devices of your own, Clippie uses the network only while you search for devices in the settings.
+
+Your settings are in `~/.config/clippie/settings.ini`. On Windows these files are in `%LOCALAPPDATA%\clippie`; uninstalling leaves them there. Clearing the history overwrites the deleted text.
 
 ## Roadmap
 
@@ -59,7 +80,7 @@ Copies stay on this computer, unencrypted, in `~/.local/share/clippie/history.db
 2. **Copy and paste** (done on Hyprland)
 3. **Settings** (done on Hyprland)
 4. **Windows** (done)
-5. **Device sync**: encrypted, directly between your own devices
+5. **Device sync** (done)
 
 ## License
 

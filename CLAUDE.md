@@ -19,7 +19,7 @@ QT_QPA_PLATFORM=offscreen ~/.cache/clippie-build/platform_tests choosesHowToPast
 ~/.cache/clippie-build/clippie --quit
 bin/install                                      # install into ~/.local (or: bin/install <prefix>)
 
-# Run without the real history and settings:
+# Run without the real history, settings and devices:
 XDG_DATA_HOME=$(mktemp -d) XDG_CONFIG_HOME=$(mktemp -d) ~/.cache/clippie-build/clippie
 ```
 
@@ -31,6 +31,7 @@ Build output goes to `~/.cache/clippie-build` (override with `CLIPPIE_BUILD_DIR`
 
 - `src/core/` has no platform code. `BarController` is the state machine (Strip, Buttons, Row, Grid) behind hover and arrow keys. `HistoryModel` shows what `HistoryStore` (SQLite) holds and delays a clear so it can be undone.
 - `src/platform/` talks to the desktop. `Shortcuts` and `TextPaster` are the shared parts; the `hyprland_*` and `windows_*` files hold a subclass of each, and CMake builds only the ones for this system. `main.cpp` picks them.
+- `src/sync/` shares copies between devices. `DeviceSync` is the coordinator: pairing, the user's devices and what to send. `DeviceFinder` (UDP broadcast) and `PeerConnection` (TLS) do the networking.
 - `src/qml/` is layout and animation. Every color, size, radius and duration comes from `Tokens.qml`.
 
 **Shortcuts on Hyprland** run inside the compositor. `HyprlandShortcuts` sends `hyprland_session.lua` to Hyprland through `hyprctl eval`. The script adds the bindings and reports back with `hl.dsp.event(...)`, which arrives on Hyprland's `.socket2.sock` as `custom>>clippie:<message>`. A config reload wipes the script, so it is sent again on `configreloaded`.
@@ -44,6 +45,8 @@ Build output goes to `~/.cache/clippie-build` (override with `CLIPPIE_BUILD_DIR`
 **Pasting:** the script announces a paste only after all held modifiers are released, since held modifiers would turn typed letters into shortcuts. The paster then picks a method for the active window: type through `wtype` (Unicode input on Windows), or place the text on the clipboard and send Ctrl+V (Ctrl+Shift+V in terminals).
 
 **Drag to copy** on Linux sends no keys: the app under the pointer publishes its primary selection, and `ClipboardMonitor` copies that if it changed during the drag. Windows has no such thing, so there Clippie hides the held modifiers from the app, lets it select, and then sends Ctrl+C (Ctrl+Shift+C or Ctrl+Insert in terminals).
+
+**Device sync:** each device has its own key and self-signed certificate (`device.pem`); its id is the certificate's fingerprint. Discovery packets prove nothing, so `DeviceSync` trusts only the id that the TLS handshake proves. Both sides start with `hello`; the pairing messages are `commit`, `number`, `reveal`, then `accept` or `decline`. Only `ClipboardMonitor::textCopied` is shared, and received copies are placed with `setTextWithoutSaving`, so nothing goes around in circles. `sync_tests` runs several `DeviceSync` objects over real connections in one process.
 
 **The bar's window keeps one size** and only the panel inside it animates. `OverlayWindow.inputArea` limits which part takes the pointer.
 

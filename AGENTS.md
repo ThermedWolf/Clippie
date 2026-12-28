@@ -17,6 +17,9 @@ Commands and architecture are in `CLAUDE.md`.
 - Start on boot is turned on once, at the first start of an installed copy. A build folder cannot turn it on, because it may be gone at the next login.
 - Dates and times follow the system region, not the chosen language.
 - Text only. No images or files.
+- Sync is automatic between devices the user added; there is no share button. A device is added only after someone accepts it on that device.
+- A received copy is never passed on to a third device, and clearing the history stays on that device.
+- Copies a device missed go into its history only, never on its clipboard.
 - Windows: accept only the left Alt key for Ctrl+Alt. AltGr is also delivered as Ctrl+Alt, and AltGr+5 types € on US-International. That is why shortcuts use a hook and not `RegisterHotKey`, which only probes for taken keys.
 - Windows: never send plain Ctrl+C to a terminal. Without a selection it stops the running program.
 
@@ -31,4 +34,7 @@ Commands and architecture are in `CLAUDE.md`.
 - `hyprland_session.lua` must not start with a comment: hyprctl reads `--` as a flag.
 - Remove bindings through their handles, as `clippie.stop()` does. `hl.unbind(key)` also removes the user's own binding on that key.
 - A layer surface shown before it has a size ends the app. `Main.qml` sets `visible` in `Component.onCompleted`. The offscreen tests cannot catch this, so also start the app on Hyprland after changing a window.
+- Ids and names in discovery packets can be faked. Never send anything because of one alone; check `peerId()` after the handshake.
+- Omarchy's firewall drops broadcasts, also those from this computer itself. `DeviceFinder` therefore also calls on `127.255.255.255`, which the tests rely on.
+- Windows: Qt loads the OpenSSL DLLs only at the first connection, so a missing one shows no error at start. `installer_test.ps1` checks it.
 - When testing live with injected keys, first check that your own test window is active. Otherwise the keys reach whatever the user is doing.
