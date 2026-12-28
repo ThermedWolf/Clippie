@@ -17,6 +17,14 @@ void BarController::setClipCount(int count) {
     select(m_selected);
 }
 
+void BarController::setRequestWaiting(bool waiting) {
+    m_requestWaiting = waiting;
+    if (waiting && !browsing())
+        setMode(Request);
+    else if (!waiting && m_mode == Request)
+        setMode(Strip);
+}
+
 void BarController::setHovered(bool hovered) {
     if (!hovered) {
         m_collapse.start();
@@ -37,7 +45,7 @@ void BarController::toggleHistory() {
 }
 
 void BarController::close() {
-    setMode(Strip);
+    setMode(m_requestWaiting ? Request : Strip);
 }
 
 void BarController::openSettings() {

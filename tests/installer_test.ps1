@@ -32,6 +32,11 @@ Start-Sleep 5
 Assert (-not $clippie.HasExited -and (Test-Bar)) 'it runs with only its own files'
 Assert ((Get-ItemProperty $runKey).Clippie -eq "`"$program`"") 'the first start turns on start at login'
 Assert (Test-Path "$env:LOCALAPPDATA\clippie\history.db") 'it saves its history'
+$connection = [Net.Sockets.TcpClient]::new('127.0.0.1', 47653)
+$secure = [Net.Security.SslStream]::new($connection.GetStream(), $false, { $true })
+$secure.AuthenticateAsClient('Clippie')
+Assert ($secure.RemoteCertificate.Subject -eq 'CN=Clippie') 'other devices can make an encrypted connection'
+$connection.Close()
 
 Start-Sleep 10 # Starting up is allowed to cost something.
 $clippie.Refresh()

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(clippie VERSION 0.3.0 LANGUAGES CXX)
+project(clippie VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,6 +9,8 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 find_package(Qt6 6.9 REQUIRED COMPONENTS Core Gui Network Qml Quick Sql Test)
+# Makes the key and certificate of a device; Qt itself uses OpenSSL for the connection.
+find_package(OpenSSL 3 REQUIRED)
 qt_standard_project_setup(REQUIRES 6.9)
 
 # Everything but main.cpp, shared by the app and the tests.
@@ -21,6 +23,7 @@ qt_add_qml_module(clippie_core
         src/core/chord_tracker.h src/core/chord_tracker.cpp
         src/core/history_model.h src/core/history_model.cpp
         src/core/history_store.h src/core/history_store.cpp
+        src/core/private_file.h src/core/private_file.cpp
         src/core/settings.h src/core/settings.cpp
         src/core/theme.h src/core/theme.cpp
         src/core/translator.h src/core/translator.cpp
@@ -31,6 +34,12 @@ qt_add_qml_module(clippie_core
         src/platform/shortcuts.h src/platform/shortcuts.cpp
         src/platform/single_instance.h src/platform/single_instance.cpp
         src/platform/text_paster.h src/platform/text_paster.cpp
+        src/sync/device_finder.h src/sync/device_finder.cpp
+        src/sync/device_identity.h src/sync/device_identity.cpp
+        src/sync/device_list.h src/sync/device_list.cpp
+        src/sync/device_sync.h src/sync/device_sync.cpp
+        src/sync/pairing_code.h src/sync/pairing_code.cpp
+        src/sync/peer_connection.h src/sync/peer_connection.cpp
     QML_FILES
         src/qml/Main.qml
         src/qml/BarButton.qml
@@ -39,6 +48,8 @@ qt_add_qml_module(clippie_core
         src/qml/CopyFlight.qml
         src/qml/ChoiceButton.qml
         src/qml/ColorChoice.qml
+        src/qml/DeviceRequest.qml
+        src/qml/DevicesSection.qml
         src/qml/HistoryView.qml
         src/qml/SettingsSection.qml
         src/qml/SettingsWindow.qml
@@ -54,8 +65,8 @@ qt_add_resources(clippie_core translations
     BASE src
     FILES src/i18n/nl.json
 )
-target_include_directories(clippie_core PUBLIC src src/core src/platform)
-target_link_libraries(clippie_core PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Sql)
+target_include_directories(clippie_core PUBLIC src src/core src/platform src/sync)
+target_link_libraries(clippie_core PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Sql OpenSSL::Crypto)
 
 if(MSVC)
     target_compile_options(clippie_core PRIVATE /W4 /utf-8)
@@ -70,7 +81,7 @@ if(WIN32)
         src/platform/windows_shortcuts.h src/platform/windows_shortcuts.cpp
     )
     target_compile_definitions(clippie_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-    target_link_libraries(clippie_core PUBLIC user32 shell32 advapi32)
+    target_link_libraries(clippie_core PUBLIC user32 shell32 advapi32 ws2_32)
 else()
     target_sources(clippie_core PRIVATE
         src/platform/hyprctl.h src/platform/hyprctl.cpp
@@ -100,7 +111,7 @@ if(WIN32)
 endif()
 
 enable_testing()
-set(tests core_tests platform_tests bar_ui_tests)
+set(tests core_tests platform_tests bar_ui_tests sync_tests)
 if(WIN32)
     list(APPEND tests windows_tests)
 else()
@@ -131,6 +142,10 @@ if(WIN32)
     install(SCRIPT ${deploy_script})
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION bin)
     include(InstallRequiredSystemLibraries)
+    # Qt loads OpenSSL by name at the first connection, which no deploy tool notices.
+    cmake_path(GET OPENSSL_INCLUDE_DIR PARENT_PATH openssl_folder)
+    install(FILES ${openssl_folder}/bin/libcrypto-3-x64.dll ${openssl_folder}/bin/libssl-3-x64.dll DESTINATION bin)
+    install(FILES ${openssl_folder}/license.txt DESTINATION licenses RENAME openssl.txt)
 elseif(NOT APPLE)
     install(FILES share/clippie.desktop DESTINATION share/applications)
     install(FILES share/clippie.svg DESTINATION share/icons/hicolor/scalable/apps)

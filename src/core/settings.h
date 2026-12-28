@@ -22,6 +22,8 @@ class Settings : public QObject {
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY changed)
     // The keys held for every shortcut, as Hyprland names them.
     Q_PROPERTY(QStringList modifiers READ modifiers WRITE setModifiers NOTIFY changed)
+    // Whether other devices on the network can see this one.
+    Q_PROPERTY(bool discoverable READ discoverable WRITE setDiscoverable NOTIFY changed)
     Q_PROPERTY(QString historyKey READ historyKey WRITE setHistoryKey NOTIFY changed)
 
 public:
@@ -45,6 +47,8 @@ public:
     void setModifiers(const QStringList &modifiers);
     QString historyKey() const { return m_historyKey; }
     void setHistoryKey(const QString &key);
+    bool discoverable() const { return m_discoverable; }
+    void setDiscoverable(bool discoverable);
 
     static bool isColor(const QString &text);
     // True once, on the first start: that is when start on boot gets its default.
@@ -65,4 +69,5 @@ private:
     QString m_language;
     QStringList m_modifiers{QStringLiteral("CTRL"), QStringLiteral("ALT")};
     QString m_historyKey = QStringLiteral("V");
+    bool m_discoverable = true;
 };

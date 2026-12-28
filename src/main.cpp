@@ -2,6 +2,7 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QStandardPaths>
+#include <QSysInfo>
 #include <QtQml/qqmlextensionplugin.h>
 
 #include "core/bar_controller.h"
@@ -14,6 +15,7 @@
 #include "platform/clipboard_monitor.h"
 #include "platform/quit_signals.h"
 #include "platform/single_instance.h"
+#include "sync/device_sync.h"
 #ifdef Q_OS_WIN
 #include "platform/windows_paster.h"
 #include "platform/windows_shortcuts.h"
@@ -50,10 +52,8 @@ QString testProfile() {
     return qEnvironmentVariable("CLIPPIE_PROFILE_DIR");
 }
 
-QString historyPath() {
-    if (!testProfile().isEmpty())
-        return testProfile() + QStringLiteral("/history.db");
-    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/history.db");
+QString dataFolder() {
+    return testProfile().isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) : testProfile();
 }
 
 QString settingsPath() {
@@ -105,7 +105,7 @@ int main(int argc, char *argv[]) {
         autostart.setEnabled(true);
 
     HistoryStore store;
-    const bool storeOpened = store.open(historyPath());
+    const bool storeOpened = store.open(dataFolder() + QStringLiteral("/history.db"));
     HistoryModel history(store);
     if (!storeOpened) {
         qWarning("history: %s", qPrintable(store.lastError()));
@@ -116,11 +116,13 @@ int main(int argc, char *argv[]) {
     DesktopShortcuts shortcuts;
     DesktopPaster paster(clipboard);
     Theme theme;
+    DeviceSync devices({dataFolder(), QSysInfo::machineHostName().section(u'.', 0, 0)});
 
     const auto applySettings = [&] {
         translator.setLanguage(settings.language());
         shortcuts.setKeys(settings.modifiers(), settings.historyKey());
         paster.setTypingAnimated(settings.animateTyping());
+        devices.setDiscoverable(settings.discoverable());
     };
     applySettings();
     QObject::connect(&settings, &Settings::changed, &app, applySettings);
@@ -128,6 +130,21 @@ int main(int argc, char *argv[]) {
     bar.setClipCount(history.count());
     QObject::connect(&history, &HistoryModel::countChanged, &bar, [&] { bar.setClipCount(history.count()); });
     QObject::connect(&clipboard, &ClipboardMonitor::textCopied, &history, &HistoryModel::add);
+    QObject::connect(&clipboard, &ClipboardMonitor::textCopied, &devices, &DeviceSync::share);
+    QObject::connect(&devices, &DeviceSync::copyReceived, &history, [&](const QString &text, bool late) {
+        if (clipboard.paused())
+            return;
+        history.add(text);
+        // A late copy must not replace what the user copied since.
+        if (!late)
+            clipboard.setTextWithoutSaving(text);
+    });
+    QObject::connect(&history, &HistoryModel::canUndoClearChanged, &devices, [&] {
+        if (history.canUndoClear())
+            devices.forgetWaitingCopies();
+    });
+    QObject::connect(&devices, &DeviceSync::pairingChanged, &bar,
+                     [&] { bar.setRequestWaiting(!devices.requestName().isEmpty()); });
     QObject::connect(&shortcuts, &Shortcuts::historyRequested, &bar, &BarController::toggleHistory);
     QObject::connect(&bar, &BarController::chosen, &clipboard, [&](int index) {
         const QString text = history.textAt(index);
@@ -163,12 +180,14 @@ int main(int argc, char *argv[]) {
         {"theme", QVariant::fromValue(&theme)},
         {"settings", QVariant::fromValue(&settings)},
         {"autostart", QVariant::fromValue(&autostart)},
+        {"devices", QVariant::fromValue(&devices)},
     });
     QObject::connect(&translator, &Translator::changed, &engine, [&] {
         engine.retranslate();
         emit history.problemChanged();
         emit shortcuts.problemChanged();
         emit paster.problemChanged();
+        emit devices.problemChanged();
     });
     engine.loadFromModule("Clippie", "Main");
     if (engine.rootObjects().isEmpty())

@@ -1,0 +1,53 @@
+#pragma once
+
+#include <QHostAddress>
+#include <QObject>
+#include <QTimer>
+#include <QUdpSocket>
+
+// A Clippie seen on the network. Nothing in it is proven yet.
+struct FoundDevice {
+    QString id;
+    QString name; // Empty when it does not want to be listed.
+    QHostAddress address;
+    quint16 port = 0;
+};
+
+// Finds other Clippies on the local network. A device calls out when it starts,
+// changes network or searches, and the others answer. In between it is silent.
+class DeviceFinder : public QObject {
+    Q_OBJECT
+
+public:
+    static constexpr quint16 DefaultPort = 47653;
+    static constexpr qsizetype LongestName = 40;
+
+    explicit DeviceFinder(quint16 port = DefaultPort, QObject *parent = nullptr);
+
+    bool start(const QString &id, quint16 connectionPort);
+    void stop();
+    void setName(const QString &name) { m_name = name; }
+    // Calls out a few times, because the network may lose a message.
+    void callOut();
+
+    static QByteArray packetFor(const FoundDevice &device, bool asks);
+    // An invalid packet gives a device without an id.
+    static FoundDevice readPacket(const QByteArray &packet, bool *asks = nullptr);
+    static QString cleanName(const QString &name);
+
+signals:
+    void found(const FoundDevice &device);
+
+private:
+    void readPackets();
+    void broadcast(bool asks);
+
+    quint16 m_port;
+    QUdpSocket m_socket;
+    QString m_id;
+    QString m_name;
+    quint16 m_connectionPort = 0;
+    QTimer m_repeat;
+    int m_repeatsLeft = 0;
+    QTimer m_answer;
+};

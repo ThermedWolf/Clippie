@@ -7,6 +7,7 @@
 // What the bar shows and which copy is selected:
 //   Strip   -> the thin resting bar
 //   Buttons -> opened by hovering
+//   Request -> another device asks to become the user's, until it is answered
 //   Row     -> one row of recent copies, opened with the shortcut or a button
 //   Grid    -> several rows of copies
 class BarController : public QObject {
@@ -19,7 +20,7 @@ class BarController : public QObject {
     Q_PROPERTY(int columns READ columns CONSTANT)
 
 public:
-    enum Mode { Strip, Buttons, Row, Grid };
+    enum Mode { Strip, Buttons, Request, Row, Grid };
     Q_ENUM(Mode)
 
     static constexpr int Columns = 5;
@@ -31,6 +32,7 @@ public:
     int selected() const { return m_selected; }
     int columns() const { return Columns; }
     void setClipCount(int count);
+    void setRequestWaiting(bool waiting);
 
     Q_INVOKABLE void setHovered(bool hovered);
     Q_INVOKABLE void toggleHistory();
@@ -56,5 +58,6 @@ private:
     Mode m_mode = Strip;
     int m_selected = 0;
     int m_clipCount = 0;
+    bool m_requestWaiting = false;
     QTimer m_collapse;
 };

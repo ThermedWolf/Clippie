@@ -156,6 +156,7 @@ private slots:
         m_editor = FindWindowExW(m_window, nullptr, L"EDIT", nullptr);
         QVERIFY(m_editor);
 
+        QSettings(m_profile.filePath("settings.ini"), QSettings::IniFormat).setValue("discoverable", false);
         QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
         environment.insert("CLIPPIE_PROFILE_DIR", m_profile.path());
         m_clippie.setProcessEnvironment(environment);

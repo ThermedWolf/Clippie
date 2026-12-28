@@ -11,6 +11,7 @@ Window {
     required property Settings settings
     required property Autostart autostart
     required property Shortcuts shortcuts
+    required property DeviceSync devices
 
     readonly property string heldKeys: settings.modifiers.map(name => shortcuts.keyLabel(name)).join("+")
 
@@ -130,6 +131,12 @@ Window {
                     font.pixelSize: designTokens.fontMeta
                     color: designTokens.textMuted
                 }
+            }
+
+            DevicesSection {
+                tokens: designTokens
+                settings: window.settings
+                devices: window.devices
             }
 
             SettingsSection {

@@ -160,6 +160,21 @@ private slots:
         QCOMPARE(reopened.historyKey(), QStringLiteral("B"));
     }
 
+    void aRequestWaitsForTheHistoryToClose() {
+        BarController bar;
+        bar.setClipCount(3);
+        bar.toggleHistory();
+        bar.setRequestWaiting(true);
+        QCOMPARE(bar.mode(), BarController::Row);
+        bar.close();
+        QCOMPARE(bar.mode(), BarController::Request);
+        bar.setRequestWaiting(false);
+        QCOMPARE(bar.mode(), BarController::Strip);
+        bar.setHovered(true);
+        bar.setRequestWaiting(false); // Nothing was waiting, so the buttons stay.
+        QCOMPARE(bar.mode(), BarController::Buttons);
+    }
+
     void unusableSettingsAreIgnored() {
         Settings settings(m_directory.filePath("other.ini"));
         QSignalSpy changed(&settings, &Settings::changed);

@@ -1,0 +1,177 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+
+// The user's own devices, each with its sync switch, and the ones on the
+// network that can be added.
+SettingsSection {
+    id: section
+
+    required property Settings settings
+    required property DeviceSync devices
+
+    title: qsTr("Your devices")
+    Component.onCompleted: devices.search()
+
+    SettingsText {
+        tokens: section.tokens
+        Layout.fillWidth: true
+        text: section.devices.yours.count > 0 ? qsTr("What you copy appears on these devices by itself, and the other way around.") : qsTr("None yet. Add one that is on your network below.")
+        color: section.tokens.textMuted
+        font.pixelSize: section.tokens.fontMeta
+    }
+
+    Repeater {
+        model: section.devices.yours
+
+        delegate: RowLayout {
+            id: device
+
+            required property string deviceId
+            required property string name
+            required property int status
+            required property bool sync
+
+            objectName: "device-" + name
+            Layout.fillWidth: true
+            spacing: section.tokens.spaceExtraLarge
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+
+                SettingSwitch {
+                    objectName: "deviceSync"
+                    tokens: section.tokens
+                    text: device.name
+                    checked: device.sync
+                    Accessible.name: qsTr("Sync with %1").arg(device.name)
+                    onToggled: section.devices.setSync(device.deviceId, checked)
+                }
+                SettingsText {
+                    objectName: "deviceStatus"
+                    tokens: section.tokens
+                    Layout.fillWidth: true
+                    text: {
+                        if (!device.sync)
+                            return qsTr("Sync is turned off");
+                        if (device.status === DeviceList.TurnedOffThere)
+                            return qsTr("Sync is turned off on that device");
+                        return device.status === DeviceList.Connected ? qsTr("Connected") : qsTr("Not connected");
+                    }
+                    color: section.tokens.textMuted
+                    font.pixelSize: section.tokens.fontMeta
+                }
+            }
+            // Asks once more in place, since adding it again needs both devices.
+            ChoiceButton {
+                id: removeButton
+                objectName: "deviceRemove"
+                property bool sure: false
+
+                tokens: section.tokens
+                text: sure ? qsTr("Really remove?") : qsTr("Remove")
+                Accessible.role: Accessible.Button
+                Accessible.name: sure ? text : qsTr("Remove %1").arg(device.name)
+                Accessible.checkable: false
+                onActiveFocusChanged: if (!activeFocus)
+                    sure = false
+                onClicked: {
+                    if (sure)
+                        section.devices.remove(device.deviceId);
+                    else
+                        sure = true;
+                }
+            }
+        }
+    }
+
+    SettingsText {
+        tokens: section.tokens
+        Layout.topMargin: section.tokens.spaceExtraLarge
+        text: qsTr("On your network")
+        font.weight: Font.DemiBold
+    }
+
+    Repeater {
+        model: section.devices.nearby
+
+        delegate: ColumnLayout {
+            id: found
+
+            required property string deviceId
+            required property string name
+            readonly property bool asked: section.devices.askedId === deviceId
+
+            objectName: "nearby-" + name
+            Layout.fillWidth: true
+            spacing: 0
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.minimumHeight: section.tokens.settingHeight
+                spacing: section.tokens.spaceExtraLarge
+
+                SettingsText {
+                    tokens: section.tokens
+                    Layout.fillWidth: true
+                    text: found.name
+                }
+                ChoiceButton {
+                    objectName: "nearbyAdd"
+                    tokens: section.tokens
+                    enabled: found.asked || section.devices.askedId === ""
+                    text: found.asked ? qsTr("Cancel") : qsTr("Add")
+                    Accessible.role: Accessible.Button
+                    Accessible.name: found.asked ? text : qsTr("Add %1").arg(found.name)
+                    Accessible.checkable: false
+                    onClicked: found.asked ? section.devices.cancelAdding() : section.devices.add(found.deviceId)
+                }
+            }
+            SettingsText {
+                objectName: "nearbyCode"
+                tokens: section.tokens
+                Layout.fillWidth: true
+                visible: found.asked
+                text: section.devices.pairingCode === "" ? qsTr("Connecting…") : qsTr("Now accept on %1. It should show %2.").arg(found.name).arg(section.devices.pairingCode)
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: text
+            }
+        }
+    }
+
+    SettingsText {
+        tokens: section.tokens
+        Layout.fillWidth: true
+        visible: section.devices.nearby.count === 0
+        text: section.devices.searching ? qsTr("Searching…") : qsTr("No other devices found. Clippie must be running there, on the same network, and firewalls must allow port %1.").arg(section.devices.firewallPort)
+        color: section.tokens.textMuted
+        font.pixelSize: section.tokens.fontMeta
+    }
+    SettingsText {
+        objectName: "deviceProblem"
+        tokens: section.tokens
+        Layout.fillWidth: true
+        visible: section.devices.problem !== ""
+        text: "⚠ " + section.devices.problem
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: text
+    }
+    ChoiceButton {
+        objectName: "searchAgain"
+        tokens: section.tokens
+        enabled: !section.devices.searching && section.devices.askedId === ""
+        text: qsTr("Search again")
+        Accessible.role: Accessible.Button
+        Accessible.checkable: false
+        onClicked: section.devices.search()
+    }
+    SettingSwitch {
+        objectName: "discoverableSwitch"
+        tokens: section.tokens
+        text: qsTr("Let other devices find this one")
+        checked: section.settings.discoverable
+        onToggled: section.settings.discoverable = checked
+    }
+}

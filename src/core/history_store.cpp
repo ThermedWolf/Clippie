@@ -1,29 +1,15 @@
 #include "history_store.h"
 
 #include <QCryptographicHash>
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QUuid>
 
+#include "private_file.h"
+
 namespace {
 
 constexpr int SchemaVersion = 1;
-
-// Copies can hold private text, so only the owner may read the file. SQLite
-// would create it with the umask's permissions, so it is created here first.
-bool createPrivateFile(const QString &path) {
-    const QString directory = QFileInfo(path).absolutePath();
-    if (!QDir().mkpath(directory))
-        return false;
-    constexpr auto ownerOnly = QFile::ReadOwner | QFile::WriteOwner;
-    QFile file(path);
-    if (!file.exists() && !file.open(QIODevice::NewOnly | QIODevice::WriteOnly, ownerOnly))
-        return false;
-    return file.setPermissions(ownerOnly);
-}
 
 } // namespace
 
@@ -36,6 +22,7 @@ HistoryStore::~HistoryStore() {
 }
 
 bool HistoryStore::open(const QString &path) {
+    // SQLite would create it with the default permissions, so it is made here first.
     if (!createPrivateFile(path)) {
         m_lastError = QStringLiteral("cannot create %1").arg(path);
         return false;

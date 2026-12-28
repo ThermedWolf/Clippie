@@ -8,6 +8,7 @@
 
 #include "bar_controller.h"
 #include "clipboard_monitor.h"
+#include "device_sync.h"
 #include "history_model.h"
 #include "history_store.h"
 #include "overlay_window.h"
@@ -45,6 +46,7 @@ struct Bar {
 #else
     Autostart autostart{directory.filePath("autostart"), "/usr/bin/clippie"};
 #endif
+    DeviceSync devices{{directory.path(), "Orko", 0, false}};
     QStringList warnings;
     QQmlApplicationEngine engine;
     OverlayWindow *window = nullptr;
@@ -70,6 +72,7 @@ struct Bar {
             {"theme", QVariant::fromValue(&theme)},
             {"settings", QVariant::fromValue(&settings)},
             {"autostart", QVariant::fromValue(&autostart)},
+            {"devices", QVariant::fromValue(&devices)},
         });
         engine.loadFromModule("Clippie", "Main");
         if (!engine.rootObjects().isEmpty())
@@ -201,13 +204,13 @@ private slots:
         QCOMPARE(bar.controller.mode(), BarController::Strip);
         QQuickWindow *window = bar.settingsWindow();
         QVERIFY(window && window->isVisible() && !window->transientParent());
-        window->resize(600, 1400); // Everything in view, so every control can be clicked.
+        window->resize(600, 2000); // Everything in view, so every control can be clicked.
         QVERIFY(QTest::qWaitForWindowExposed(window));
         const auto find = [window](const char *name) {
             auto *item = window->findChild<QQuickItem *>(name);
             return item ? item : findVisual(window->contentItem(), name);
         };
-        QTRY_VERIFY(find("shortcutSummary")->mapToScene({0, 0}).y() < 1400);
+        QTRY_VERIFY(find("shortcutSummary")->mapToScene({0, 0}).y() < 2000);
 
         Bar::click(window, find("language-nl"));
         QCOMPARE(bar.settings.language(), QStringLiteral("nl"));
@@ -255,6 +258,62 @@ private slots:
         bar.controller.openSettings();
         QVERIFY(bar.settingsWindow());
         QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void addsAndManagesADeviceInTheSettings() {
+        QTemporaryDir folder;
+        DeviceSync wiz({folder.path(), "Wiz", 0, false});
+        Bar orko(1);
+        for (DeviceSync *device : {&orko.devices, &wiz})
+            device->setDiscoverable(true);
+        orko.controller.openSettings();
+        QQuickWindow *settings = orko.settingsWindow();
+        settings->resize(600, 2000);
+        QVERIFY(QTest::qWaitForWindowExposed(settings));
+        const auto find = [&](const char *name) { return findVisual(settings->contentItem(), name); };
+        const auto text = [&](const char *name) { return find(name) ? find(name)->property("text").toString() : QString(); };
+
+        orko.devices.deviceFound({wiz.id(), "Wiz", QHostAddress::LocalHost, wiz.port()});
+        QTRY_VERIFY(find("nearby-Wiz") && find("nearbyAdd")->width() > 0);
+        QTest::qWait(50);
+        Bar::click(settings, find("nearbyAdd"));
+        QTRY_COMPARE(wiz.requestName(), QStringLiteral("Orko"));
+        QTRY_VERIFY(text("nearbyCode").contains(wiz.pairingCode()));
+
+        wiz.acceptRequest();
+        QTRY_COMPARE(text("deviceStatus"), QStringLiteral("Connected"));
+        QTest::qWait(50);
+        Bar::click(settings, find("deviceSync"));
+        QTRY_COMPARE(wiz.yours()->data(wiz.yours()->index(0), DeviceList::StatusRole).toInt(), int(DeviceList::TurnedOffThere));
+        QCOMPARE(text("deviceStatus"), QStringLiteral("Sync is turned off"));
+        Bar::click(settings, find("deviceRemove"));
+        QCOMPARE(orko.devices.yours()->count(), 1); // It asks first.
+        QTest::qWait(50);
+        Bar::click(settings, find("deviceRemove"));
+        QCOMPARE(orko.devices.yours()->count(), 0);
+        QCOMPARE(orko.warnings, QStringList());
+    }
+
+    void asksInTheBarBeforeAcceptingADevice() {
+        QTemporaryDir folder;
+        DeviceSync orko({folder.path(), "Orko 2", 0, false});
+        Bar wiz(1);
+        for (DeviceSync *device : {&wiz.devices, &orko})
+            device->setDiscoverable(true);
+        QObject::connect(&wiz.devices, &DeviceSync::pairingChanged, &wiz.controller,
+                         [&] { wiz.controller.setRequestWaiting(!wiz.devices.requestName().isEmpty()); });
+        orko.deviceFound({wiz.devices.id(), "Wiz", QHostAddress::LocalHost, wiz.devices.port()});
+        orko.add(wiz.devices.id());
+        QTRY_COMPARE(wiz.controller.mode(), BarController::Request);
+        QVERIFY(wiz.item("requestText")->property("text").toString().contains("Orko 2"));
+        QVERIFY(wiz.item("requestCode")->property("text").toString().contains(orko.pairingCode()));
+        QTRY_COMPARE(wiz.item("panel")->height(), double(wiz.window->inputArea().height()));
+        QTRY_COMPARE(wiz.item("panel")->width(), double(wiz.window->inputArea().width()));
+
+        wiz.click("acceptButton");
+        QCOMPARE(wiz.controller.mode(), BarController::Strip);
+        QTRY_COMPARE(orko.yours()->count(), 1);
+        QCOMPARE(wiz.warnings, QStringList());
     }
 
     void emptyHistoryExplainsItself() {
