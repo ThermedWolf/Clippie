@@ -19,8 +19,14 @@ run_gradle() {
 }
 
 build_app() {
+    local folder="$CLIPPIE_ANDROID_KEY_DIR"
+    # Falling back to the debug key now would make an app that cannot update the installed one.
+    if [[ -e "$folder" && ! ( -f "$folder/key.p12" && -f "$folder/password" ) ]]; then
+        echo "Your key is not complete: $folder needs both key.p12 and password. Put your copy back." >&2
+        exit 1
+    fi
     run_gradle :app:assembleRelease "$@"
-    if [[ -f "$CLIPPIE_ANDROID_KEY_DIR/password" ]]; then
+    if [[ -e "$folder" ]]; then
         echo "Signed with your own key."
     else
         echo "Signed with this computer's debug key. For your own key, run: bin/android key"
@@ -33,8 +39,8 @@ make_key() {
         echo "There is a key already in $folder. A new one could not update installed apps." >&2
         exit 1
     fi
-    read -rsp "Choose a password for the key: " password; echo
-    read -rsp "The same password again: " again; echo
+    IFS= read -rsp "Choose a password for the key: " password; echo
+    IFS= read -rsp "The same password again: " again; echo
     if [[ "$password" != "$again" ]]; then
         echo "The passwords differ, so no key was made." >&2
         exit 1
@@ -57,6 +63,11 @@ make_key() {
     echo "Made your key in $folder."
     echo "Keep a copy of that folder somewhere safe. Without it, installed apps can never be updated."
 }
+
+if [[ "$CLIPPIE_ANDROID_KEY_DIR" != /* ]]; then
+    echo "CLIPPIE_ANDROID_KEY_DIR must be a full path." >&2
+    exit 1
+fi
 
 command="${1:-build}"
 shift || true
