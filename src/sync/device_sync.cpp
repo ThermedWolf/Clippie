@@ -18,6 +18,7 @@ constexpr int ProtocolVersion = 1;
 constexpr int SearchMs = 3500;
 constexpr int PairingLimitMs = 90000;
 constexpr int StrangerLimitMs = 15000;
+constexpr int GoodbyeLimitMs = 5000;
 constexpr int MostStrangers = 8;
 constexpr int MostFromOneAddress = 3;
 constexpr int MostNearby = 50;
@@ -413,11 +414,16 @@ void DeviceSync::setSync(const QString &id, bool sync) {
 }
 
 void DeviceSync::remove(const QString &id) {
-    const auto device = m_devices.constFind(id);
-    if (device == m_devices.constEnd())
+    const auto device = m_devices.find(id);
+    if (device == m_devices.end())
         return;
-    if (device->connection)
-        device->connection->send(messageOf(Remove));
+    if (PeerConnection *connection = std::exchange(device->connection, nullptr)) {
+        // The other side closes once it has read this. Closing here could drop the
+        // message, when a copy from there is still on its way.
+        disconnect(connection, &PeerConnection::received, this, nullptr);
+        connection->send(messageOf(Remove));
+        QTimer::singleShot(GoodbyeLimitMs, connection, &PeerConnection::abort);
+    }
     forgetDevice(id);
     m_finder.callOut(); // It may be listed as nearby again.
 }
