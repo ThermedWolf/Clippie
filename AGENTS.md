@@ -17,6 +17,8 @@ Commands and architecture are in `CLAUDE.md`.
 - Start on boot is turned on once, at the first start of an installed copy. A build folder cannot turn it on, because it may be gone at the next login.
 - Dates and times follow the system region, not the chosen language.
 - Text only. No images or files.
+- `share/clippie.svg` is the logo. `share/windows/clippie.ico` is made from it (16 to 256 px), so change both together.
+- A new version number goes into both `CMakeLists.txt` and `share/arch/PKGBUILD`; `bin/package` stops when they differ.
 - Sync is automatic between devices the user added; there is no share button. A device is added only after someone accepts it on that device.
 - A received copy is never passed on to a third device, and clearing the history stays on that device.
 - The firewall is only opened after the user agrees, in the bar at the first start or later in the settings. `Firewall` reads the rules of `ufw`, so it does not ask when the port is open already.

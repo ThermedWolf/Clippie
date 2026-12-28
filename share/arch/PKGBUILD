@@ -8,7 +8,7 @@ pkgdesc='Clipboard history in a bar at the top of your screen, shared between yo
 arch=(x86_64)
 url=https://github.com/ThermedWolf/Clippie
 license=(MIT)
-depends=(gcc-libs glibc hicolor-icon-theme kguiaddons layer-shell-qt openssl qt6-base qt6-declarative)
+depends=(glibc hicolor-icon-theme kguiaddons layer-shell-qt libgcc libstdc++ openssl qt6-base qt6-declarative)
 makedepends=(cmake ninja)
 optdepends=(
   'hyprland: global shortcuts'

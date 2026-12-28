@@ -1,3 +1,5 @@
+<img src="share/clippie.svg" alt="" width="96">
+
 # Clippie
 
 A clipboard manager for Linux and Windows: a thin bar at the top of your screen that keeps every text you copy within reach, on all your devices.
@@ -57,13 +59,23 @@ Run `ClippieSetup`, which needs no administrator rights. It is in the artifacts 
 - Only the left `Alt` key counts, so `AltGr` keeps typing characters such as €.
 - Windows keeps Clippie's shortcuts out of apps that run as administrator.
 
-### Linux
+### Omarchy and Arch Linux
+
+```bash
+bin/package    # builds and tests a package, then prints the command that installs it
+```
+
+`pacman` then installs what Clippie needs, updates it, and removes it with `sudo pacman -R clippie`. After an update, run `clippie --quit` and start it again. Building needs `base-devel`, `cmake` and `ninja`.
+
+### Other Linux
 
 Needs CMake, Ninja, a C++20 compiler, Qt 6.9 or newer, OpenSSL 3 or newer, `layer-shell-qt` and `kguiaddons`. The typing animation uses `wtype`; without it, text is pasted at once.
 
 ```bash
 bin/install    # builds, then installs into ~/.local with an app menu entry
 ```
+
+Use one of the two: a copy in `~/.local` hides the packaged one.
 
 Start Clippie from the app menu. From its first start on, it also starts when you log in; you can turn that off in the settings.
 
