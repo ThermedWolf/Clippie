@@ -12,6 +12,12 @@ local key_names = {
   SUPER = { "Super_L", "Super_R" },
 }
 
+-- Those keys by keycode, with Caps Lock, which many use as Ctrl.
+local modifier_codes = {
+  [37] = true, [105] = true, [64] = true, [108] = true, [50] = true, [62] = true, [133] = true, [134] = true,
+  [204] = true, [205] = true, [206] = true, [66] = true,
+}
+
 local waiting = {}
 local held = {}
 local drag_start
@@ -78,8 +84,10 @@ local function start_hold(options)
   local this = { from = hl.get_cursor_pos() }
   hold = this
   -- Any other key means the user knows what to press, or uses another shortcut.
-  this.keys = hl.on("input.keyboard.key", function(_, _, state)
-    if state == 1 and not this.announced then this.cancelled = true end
+  -- In a text field, an input method sends each key once more, also the modifier
+  -- that began this hold. Real changes of those arrive through modifiers_changed.
+  this.keys = hl.on("input.keyboard.key", function(code, _, state)
+    if state == 1 and not modifier_codes[code] and not this.announced then this.cancelled = true end
   end)
   watch_hold(this, options)
 end

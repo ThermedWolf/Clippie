@@ -45,6 +45,7 @@ Commands and architecture are in `CLAUDE.md`.
 - Shortcut digits are bound by key position (`code:10`…): with Shift held, the 1 key no longer produces "1". Alt likewise turns into `Meta_L` under Shift.
 - Inside a component with a `tokens` property, `tokens: tokens` binds to itself. The shared object has the id `designTokens`.
 - Hyprland sends `input.keyboard.key` before it runs the binding of that key, and finds key names such as `Control_L` through the keymap of the config. Keys typed by `wtype` use a keymap of their own, so they do not trigger those bindings.
+- While a text field has the focus, an input method such as `fcitx5` (Omarchy runs it) sends every key a second time through a virtual keyboard, so Hyprland reports it twice. Test shortcuts with it running and a text field focused as well.
 - `hyprland_session.lua` must not start with a comment: hyprctl reads `--` as a flag.
 - Remove bindings through their handles, as `clippie.stop()` does. `hl.unbind(key)` also removes the user's own binding on that key.
 - A layer surface shown before it has a size ends the app. `Main.qml` sets `visible` in `Component.onCompleted`. The offscreen tests cannot catch this, so also start the app on Hyprland after changing a window.
