@@ -100,4 +100,9 @@
     <string name="switch_back">Letters</string>
     <string name="backspace">Backspace</string>
     <string name="enter">Enter</string>
+    <string name="update_title">Clippie %1$s is beschikbaar</string>
+    <string name="update_explained">Nu downloaden? Daarna installeer je hem zelf. Je geschiedenis en apparaten blijven bewaard.</string>
+    <string name="download">Downloaden</string>
+    <string name="update_downloading">Bezig met downloaden. Tik op de melding zodra die klaar is om de update te installeren.</string>
+    <string name="update_not_downloaded">⚠ De update kon niet worden gedownload.</string>
 </resources>

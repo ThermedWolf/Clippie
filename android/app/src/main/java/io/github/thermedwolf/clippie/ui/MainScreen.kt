@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.thermedwolf.clippie.Clippie
 import io.github.thermedwolf.clippie.R
 import io.github.thermedwolf.clippie.sync.PairingRequest
+import io.github.thermedwolf.clippie.update.Release
 import kotlinx.coroutines.launch
 
 private enum class Page(@StringRes val title: Int, @DrawableRes val icon: Int) {
@@ -53,7 +54,10 @@ fun MainScreen(clippie: Clippie) {
     var page by rememberSaveable { mutableStateOf(Page.HISTORY) }
     val history by clippie.history.state.collectAsStateWithLifecycle()
     val devices by clippie.sync.state.collectAsStateWithLifecycle()
+    val update by clippie.updates.offer.collectAsStateWithLifecycle()
     val messages = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
     SaveNewCopyOnFocus(clippie)
     BackHandler(page != Page.HISTORY) { page = Page.HISTORY }
 
@@ -88,7 +92,16 @@ fun MainScreen(clippie: Clippie) {
         }
     }
     OfferUndo(history.canUndoClear, messages, clippie.history::undoClear)
-    devices.request?.let { RequestDialog(it, clippie.sync::acceptRequest, clippie.sync::declineRequest) }
+    val request = devices.request
+    val release = update
+    // A device that asks goes first, because its request expires.
+    if (request != null)
+        RequestDialog(request, clippie.sync::acceptRequest, clippie.sync::declineRequest)
+    else if (release != null)
+        UpdateDialog(release, onNotNow = clippie.updates::notNow, onDownload = {
+            val message = if (clippie.updates.download(release)) R.string.update_downloading else R.string.update_not_downloaded
+            scope.launch { messages.showSnackbar(resources.getString(message), duration = SnackbarDuration.Long) }
+        })
 }
 
 @Composable
@@ -139,3 +152,12 @@ private fun RequestDialog(request: PairingRequest, onAccept: (String) -> Unit, o
         dismissButton = { TextButton({ onDecline(request.code) }) { Text(stringResource(R.string.decline)) } },
     )
 }
+
+@Composable
+private fun UpdateDialog(release: Release, onNotNow: () -> Unit, onDownload: () -> Unit) = AlertDialog(
+    onDismissRequest = onNotNow,
+    title = { Text(stringResource(R.string.update_title, release.version)) },
+    text = { Text(stringResource(R.string.update_explained)) },
+    confirmButton = { TextButton(onDownload) { Text(stringResource(R.string.download)) } },
+    dismissButton = { TextButton(onNotNow) { Text(stringResource(R.string.not_now)) } },
+)
