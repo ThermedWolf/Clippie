@@ -28,6 +28,13 @@ void Shortcuts::setCopiesEveryDrag(bool every) {
         applyKeys();
 }
 
+void Shortcuts::setCatchesArrows(bool catches) {
+    if (m_catchesArrows == catches)
+        return;
+    m_catchesArrows = catches;
+    applyArrows();
+}
+
 QString Shortcuts::keyLabel(const QString &modifier) const {
 #ifdef Q_OS_WIN
     if (modifier == QLatin1String("SUPER"))

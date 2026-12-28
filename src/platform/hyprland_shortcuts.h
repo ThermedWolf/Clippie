@@ -4,6 +4,7 @@
 #include <QLocalSocket>
 #include <QStringList>
 #include <QTimer>
+#include <optional>
 
 #include "shortcuts.h"
 
@@ -19,15 +20,18 @@ public:
     ~HyprlandShortcuts() override;
 
     // Which of Clippie's keys something else already uses together with `modifiers`.
+    // The arrow keys are used on their own.
     static QStringList takenKeys(const QByteArray &bindsJson, const QStringList &modifiers, const QString &historyKey);
 
 protected:
     void applyKeys() override;
+    void applyArrows() override;
 
 private:
     void readEvents();
     void handleMessage(const QByteArray &message);
     void addShortcuts();
+    void finishRun();
     void finishAdding(bool added, const QStringList &taken);
     QString startScript(const QStringList &taken) const;
 
@@ -35,7 +39,9 @@ private:
     QString m_eventSocket;
     QLocalSocket m_events;
     QTimer m_reconnect;
-    bool m_adding = false;
+    bool m_adding = false; // Or switching the arrow keys: one call at a time.
     bool m_addAgain = false;
     bool m_added = false;
+    // What the script in Hyprland was last told, or nothing when that is unsure.
+    std::optional<bool> m_arrowsCaught = false;
 };

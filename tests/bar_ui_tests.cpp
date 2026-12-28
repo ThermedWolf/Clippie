@@ -147,6 +147,39 @@ private slots:
         QCOMPARE(bar.warnings, QStringList());
     }
 
+    void keysWorkOnTheHoveredButtons() {
+        Bar bar(3);
+        QVERIFY(QTest::qWaitForWindowExposed(bar.window));
+        bar.controller.setHovered(true);
+        QVERIFY(!bar.window->grabsKeyboard()); // The user may still be typing elsewhere.
+        bar.controller.moveRight(); // As the shortcuts report it.
+        QVERIFY(bar.window->grabsKeyboard());
+        QVERIFY(bar.item("pauseButton")->property("active").toBool());
+        bar.window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(bar.window));
+        QTest::keyClick(bar.window, Qt::Key_Return);
+        QVERIFY(bar.clipboard.paused());
+        QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, {}, true);
+        QCoreApplication::sendEvent(bar.window, &repeat);
+        QVERIFY(bar.clipboard.paused());
+        QTest::keyClick(bar.window, Qt::Key_Escape);
+        QCOMPARE(bar.controller.mode(), BarController::Strip);
+
+        QSignalSpy chosen(&bar.controller, &BarController::chosen);
+        bar.controller.setHovered(true);
+        bar.controller.moveLeft();
+        QTest::keyClick(bar.window, Qt::Key_Return);
+        QCOMPARE(bar.controller.mode(), BarController::Row);
+        bar.window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(bar.window));
+        QCoreApplication::sendEvent(bar.window, &repeat);
+        QCOMPARE(bar.controller.mode(), BarController::Row);
+        QCOMPARE(chosen.count(), 0); // Pastes nothing yet.
+        QTest::keyClick(bar.window, Qt::Key_Escape);
+        QVERIFY(!bar.window->grabsKeyboard() && !bar.item("pauseButton")->property("active").toBool());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
     void keysBrowseAndChoose() {
         Bar bar(12);
         QVERIFY(QTest::qWaitForWindowExposed(bar.window));

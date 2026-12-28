@@ -95,6 +95,11 @@ public:
         m_tracker.setKeys(chord, historyKey, taken);
     }
 
+    void setCatchesArrows(bool catches) {
+        const QMutexLocker locker(&m_mutex);
+        m_tracker.setCatchesArrows(catches);
+    }
+
     // The mouse hook has to be added on the hooks' own thread.
     void setEveryDrag(bool every) { PostThreadMessageW(m_threadId, EveryDragMessage, every, 0); }
 
@@ -146,8 +151,13 @@ private:
             return swallowsModifier(key, down);
         if (!down)
             return m_tracker.release(key);
-        const auto outcome = m_tracker.press(key, held(), now());
+        // This still tells how the key was before this event.
+        const auto outcome = m_tracker.press(key, held(), now(), isDown(key));
         locker.unlock(); // See hideModifiers.
+        if (outcome.action == ChordTracker::Action::MoveInBar) {
+            tellOwner([key](WindowsShortcuts &owner) { owner.reportArrow(key); });
+            return true;
+        }
         if (outcome.action != ChordTracker::Action::None)
             WindowsInput::Sequence().tapUnusedKey().send();
         if (outcome.action == ChordTracker::Action::OpenHistory)
@@ -320,6 +330,19 @@ void WindowsShortcuts::applyKeys() {
         setProblem(QT_TR_NOOP("Clippie's shortcuts could not be set up."));
 }
 
+void WindowsShortcuts::applyArrows() {
+    m_hooks->setCatchesArrows(catchesArrows());
+}
+
+void WindowsShortcuts::reportArrow(int key) {
+    if (key == ChordTracker::LeftKey)
+        emit leftPressed();
+    else if (key == ChordTracker::RightKey)
+        emit rightPressed();
+    else
+        emit downPressed();
+}
+
 void WindowsShortcuts::startDrag() {
     m_dragStart = QCursor::pos();
     emit dragStarted();
@@ -334,10 +357,11 @@ void WindowsShortcuts::finishDrag(int distance, bool keysHeld) {
 
 // Nobody asked for a copy here, so the copy keys only go where text was selected.
 // Elsewhere they would copy the dragged files, or an older selection. Terminals
-// may show another pointer, but do nothing when nothing is selected.
+// that copy with Ctrl+Insert may show another pointer, but do nothing when nothing
+// is selected. WezTerm would then empty the clipboard, so it needs the pointer.
 void WindowsShortcuts::finishPlainDrag(int distance, bool startedOverText) {
     using Kind = WindowsInput::ActiveApp::Kind;
     const Kind app = WindowsInput::activeApp().kind;
-    if (startedOverText || (app != Kind::None && app != Kind::Ordinary))
+    if (startedOverText || app == Kind::InsertTerminal || app == Kind::OldTerminal)
         finishDrag(distance, false);
 }

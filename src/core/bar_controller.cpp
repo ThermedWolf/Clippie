@@ -1,6 +1,7 @@
 #include "bar_controller.h"
 
 #include <algorithm>
+#include <utility>
 
 BarController::BarController(int collapseDelayMs, QObject *parent) : QObject(parent) {
     // The pointer may slip off the edge for a moment without the bar closing.
@@ -54,15 +55,27 @@ void BarController::openSettings() {
 }
 
 void BarController::moveLeft() {
-    select(m_selected - 1);
+    if (m_mode == Buttons)
+        activateButton(m_activeButton - 1);
+    else
+        select(m_selected - 1);
 }
 
 void BarController::moveRight() {
-    select(m_selected + 1);
+    // The history button is the colored one, so the first press moves on from there.
+    if (m_mode == Buttons)
+        activateButton(std::max(m_activeButton, int(HistoryButton)) + 1);
+    else
+        select(m_selected + 1);
 }
 
+// Down opens what the active button opens. Pausing and clearing take Enter.
 void BarController::moveDown() {
-    if (m_mode == Row)
+    if (m_mode == Buttons && m_activeButton <= HistoryButton)
+        toggleHistory();
+    else if (m_mode == Buttons && m_activeButton == SettingsButton)
+        openSettings();
+    else if (m_mode == Row)
         setMode(Grid);
     else if (m_mode == Grid)
         select(m_selected + Columns);
@@ -93,6 +106,8 @@ void BarController::setMode(Mode mode) {
     if (m_mode == mode)
         return;
     m_mode = mode;
+    if (std::exchange(m_activeButton, -1) != -1)
+        emit activeButtonChanged();
     emit modeChanged();
 }
 
@@ -102,4 +117,12 @@ void BarController::select(int index) {
         return;
     m_selected = bounded;
     emit selectedChanged();
+}
+
+void BarController::activateButton(int button) {
+    const int bounded = std::clamp(button, int(HistoryButton), int(SettingsButton));
+    if (m_activeButton == bounded)
+        return;
+    m_activeButton = bounded;
+    emit activeButtonChanged();
 }

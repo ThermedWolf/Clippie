@@ -6,6 +6,8 @@ T.Button {
 
     required property Tokens tokens
     property bool primary: false
+    // The arrow keys are on this button.
+    property bool active: false
 
     implicitWidth: label.implicitWidth + 2 * tokens.spaceExtraLarge
     implicitHeight: tokens.buttonHeight
@@ -20,8 +22,8 @@ T.Button {
                 return button.down || button.hovered ? Qt.darker(button.tokens.accent, 1.08) : button.tokens.accent;
             return button.down || button.hovered ? button.tokens.cardHover : button.tokens.card;
         }
-        border.width: button.primary ? 0 : 1
-        border.color: button.down ? button.tokens.accent : button.tokens.border
+        border.width: button.active ? button.tokens.focusRing : button.primary ? 0 : 1
+        border.color: button.active ? button.tokens.text : button.down ? button.tokens.accent : button.tokens.border
 
         Behavior on color {
             ColorAnimation {

@@ -172,16 +172,24 @@ void OverlayWindow::setIgnoresPointer(bool ignores) {
     emit ignoresPointerChanged();
 }
 
+void OverlayWindow::bringForward(QWindow *window) {
+#ifdef Q_OS_WIN
+    if (hasNativeWindows()) {
+        // Windows only lets the program with the latest input come forward.
+        WindowsInput::Sequence().nothing().send();
+        SetForegroundWindow(handleOf(window));
+    }
+#endif
+    window->requestActivate();
+}
+
 #ifdef Q_OS_WIN
 void OverlayWindow::takeKeyboard() {
     if (!hasNativeWindows())
         return;
     m_previousWindow = reinterpret_cast<quintptr>(GetForegroundWindow());
     updateStacking();
-    // Windows only lets the program with the latest input come forward.
-    WindowsInput::Sequence().nothing().send();
-    SetForegroundWindow(handleOf(this));
-    requestActivate();
+    bringForward(this);
 }
 
 void OverlayWindow::returnKeyboard() {

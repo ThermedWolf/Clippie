@@ -1,5 +1,6 @@
 #include "hyprland_shortcuts.h"
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QHash>
 #include <QJsonArray>
@@ -19,18 +20,33 @@ constexpr auto MessagePrefix = "custom>>clippie:";
 constexpr auto StopScript = "if clippie then clippie.stop() end";
 constexpr int FirstReconnectMs = 1000;
 constexpr int SlowestReconnectMs = 60000;
+constexpr int ArrowRetryMs = 1000;
 
 QString sessionScript() {
     QFile file(QStringLiteral(":/clippie/hyprland_session.lua"));
     return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
 }
 
-// The key part of a binding. Configs may name digits by keycode instead.
+// As the script calls them, by keycode. They are used on their own.
+const QHash<int, QString> &arrows() {
+    static const QHash<int, QString> names{{113, "Left"}, {114, "Right"}, {116, "Down"}};
+    return names;
+}
+
+bool isArrow(const QString &key) {
+    return arrows().values().contains(key);
+}
+
+// The key part of a binding, always spelled the same way. Configs may name keys
+// by keycode instead.
 QString keyOf(const QJsonObject &bind) {
     const int digit = bind.value("keycode").toInt() - FirstDigitKeycode + 1;
     if (digit >= 1 && digit <= Shortcuts::PasteShortcuts)
         return QString::number(digit);
     const QString key = bind.value("key").toString();
+    for (const auto [code, name] : arrows().asKeyValueRange())
+        if (bind.value("keycode").toInt() == code || key.compare(name, Qt::CaseInsensitive) == 0)
+            return name;
     return key.size() == 1 ? key.toUpper() : key;
 }
 
@@ -38,6 +54,12 @@ bool isOurKey(const QString &key, const QString &historyKey) {
     if (key == QLatin1String(Shortcuts::DragKey) || key == historyKey)
         return true;
     return key.size() == 1 && key.at(0) >= u'1' && key.at(0) <= u'9';
+}
+
+// Missing arrow keys are no problem worth reporting: the bar works without them.
+QStringList shortcutsIn(QStringList keys) {
+    keys.removeIf(isArrow);
+    return keys;
 }
 
 int modifierMask(const QStringList &modifiers) {
@@ -94,6 +116,29 @@ void HyprlandShortcuts::applyKeys() {
         addShortcuts();
 }
 
+void HyprlandShortcuts::applyArrows() {
+    // Calls that overlap could arrive in the wrong order and leave the arrow keys
+    // with the bar. finishAdding() comes back here.
+    if (m_adding || !m_added || m_arrowsCaught == catchesArrows())
+        return;
+    m_adding = true;
+    m_arrowsCaught = catchesArrows();
+    const QString script = QStringLiteral("if clippie then clippie.catch_arrows(%1) end").arg(catchesArrows() ? "true" : "false");
+    Hyprctl::run(this, m_hyprctl, {"eval", script}, [this](bool told, const QByteArray &) {
+        if (told) {
+            finishRun();
+            return;
+        }
+        // The keys must not stay with the bar because of one failed call.
+        m_arrowsCaught.reset();
+        m_adding = false;
+        if (std::exchange(m_addAgain, false))
+            addShortcuts();
+        else
+            QTimer::singleShot(ArrowRetryMs, this, &HyprlandShortcuts::applyArrows);
+    });
+}
+
 QStringList HyprlandShortcuts::takenKeys(const QByteArray &bindsJson, const QStringList &modifiers,
                                          const QString &historyKey) {
     QStringList taken;
@@ -105,7 +150,8 @@ QStringList HyprlandShortcuts::takenKeys(const QByteArray &bindsJson, const QStr
         // A binding inside a submap only applies while that submap is active.
         const bool alwaysActive = bind.value("submap").toString().isEmpty();
         const bool ours = bind.value("description").toString().startsWith(QLatin1String(OurDescription));
-        const bool sameShortcut = bind.value("modmask").toInt() == mask && isOurKey(key, historyKey);
+        const int held = bind.value("modmask").toInt();
+        const bool sameShortcut = (held == mask && isOurKey(key, historyKey)) || (held == 0 && isArrow(key));
         if (sameShortcut && alwaysActive && !ours && !taken.contains(key))
             taken << key;
     }
@@ -131,6 +177,13 @@ void HyprlandShortcuts::handleMessage(const QByteArray &message) {
         const int number = words.at(1).toInt();
         if (number >= 1 && number <= PasteShortcuts)
             emit pasteRequested(number - 1);
+    } else if (name == "arrow" && words.size() == 2) {
+        if (words.at(1) == "Left")
+            emit leftPressed();
+        else if (words.at(1) == "Right")
+            emit rightPressed();
+        else if (words.at(1) == "Down")
+            emit downPressed();
     } else if (name == "drag-start") {
         emit dragStarted();
     } else if (name == "drag-end" && words.size() == 5) {
@@ -163,17 +216,28 @@ QString HyprlandShortcuts::startScript(const QStringList &taken) const {
     for (const QString &key : taken)
         takenTable += QStringLiteral("[\"%1\"] = true, ").arg(key);
     return sessionScript()
-         + QStringLiteral("\nclippie.start({ modifiers = { %1 }, history = \"%2\", taken = { %3}, every_drag = %4, terminals = { %5 } })")
+         + QStringLiteral("\nclippie.start({ modifiers = { %1 }, history = \"%2\", taken = { %3}, every_drag = %4, terminals = { %5 }, pid = %6 })")
                .arg(quotedList(modifiers()), historyKey(), takenTable, copiesEveryDrag() ? "true" : "false",
-                    quotedList(Hyprctl::terminalNames()));
+                    quotedList(Hyprctl::terminalNames()), QString::number(QCoreApplication::applicationPid()));
 }
 
 void HyprlandShortcuts::finishAdding(bool added, const QStringList &taken) {
+    if (added)
+        m_arrowsCaught = false; // How the script starts.
+    const bool again = m_addAgain;
+    finishRun();
+    if (again)
+        return;
+    if (added)
+        setTakenKeys(shortcutsIn(taken));
+    else
+        setProblem(QT_TR_NOOP("Clippie's shortcuts could not be set up."));
+}
+
+void HyprlandShortcuts::finishRun() {
     m_adding = false;
     if (std::exchange(m_addAgain, false))
         addShortcuts();
-    else if (added)
-        setTakenKeys(taken);
     else
-        setProblem(QT_TR_NOOP("Clippie's shortcuts could not be set up."));
+        applyArrows();
 }

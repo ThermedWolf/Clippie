@@ -306,6 +306,53 @@ private slots:
         QCOMPARE(bar.mode(), BarController::Strip);
     }
 
+    void arrowsMoveAlongTheButtons() {
+        BarController bar;
+        bar.setHovered(true);
+        QCOMPARE(bar.activeButton(), -1);
+        bar.moveLeft();
+        QCOMPARE(bar.activeButton(), int(BarController::HistoryButton));
+        bar.moveRight();
+        bar.moveRight();
+        QCOMPARE(bar.activeButton(), int(BarController::ClearButton));
+        bar.moveDown();
+        QCOMPARE(bar.mode(), BarController::Buttons); // Clears nothing.
+        bar.moveRight();
+        bar.moveRight();
+        QCOMPARE(bar.activeButton(), int(BarController::SettingsButton));
+        QSignalSpy settings(&bar, &BarController::settingsRequested);
+        bar.moveDown();
+        QCOMPARE(settings.count(), 1);
+        QCOMPARE(bar.mode(), BarController::Strip);
+
+        bar.setHovered(true);
+        QCOMPARE(bar.activeButton(), -1);
+        bar.moveDown();
+        QCOMPARE(bar.mode(), BarController::Row);
+        bar.moveDown();
+        QCOMPARE(bar.mode(), BarController::Grid);
+    }
+
+    void arrowsAreCaughtOnlyWhenAsked() {
+        using Action = ChordTracker::Action;
+        ChordTracker tracker;
+        tracker.setKeys(ChordTracker::Ctrl | ChordTracker::Alt, 'V', {});
+        QVERIFY(!tracker.press(ChordTracker::DownKey, {}, 0).swallow);
+        tracker.setCatchesArrows(true);
+        for (int repeat = 0; repeat < 2; ++repeat)
+            QCOMPARE(tracker.press(ChordTracker::LeftKey, {}, 0).action, Action::MoveInBar);
+        QVERIFY(!tracker.press(ChordTracker::RightKey, ChordTracker::Shift, 0).swallow);
+        QVERIFY(!tracker.press('A', {}, 0).swallow);
+        tracker.setCatchesArrows(false);
+        QVERIFY(tracker.release(ChordTracker::LeftKey)); // The app never saw it go down.
+        QVERIFY(!tracker.press(ChordTracker::LeftKey, {}, 0).swallow);
+
+        tracker.setCatchesArrows(true); // While the user holds the key to scroll.
+        QVERIFY(!tracker.press(ChordTracker::DownKey, {}, 0, true).swallow);
+        QVERIFY(!tracker.release(ChordTracker::DownKey));
+        QVERIFY(tracker.press(ChordTracker::DownKey, {}, 0).swallow);
+    }
+
     void selectionStaysInRange() {
         BarController bar;
         bar.setClipCount(2);

@@ -18,10 +18,12 @@ public:
 
 protected:
     void applyKeys() override;
+    void applyArrows() override;
 
 private:
     class Hooks;
 
+    void reportArrow(int key);
     void startDrag();
     void finishDrag(int distance, bool keysHeld = true);
     void finishPlainDrag(int distance, bool startedOverText);

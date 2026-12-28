@@ -17,11 +17,16 @@ class BarController : public QObject {
     Q_PROPERTY(Mode mode READ mode NOTIFY modeChanged)
     Q_PROPERTY(bool browsing READ browsing NOTIFY modeChanged)
     Q_PROPERTY(int selected READ selected NOTIFY selectedChanged)
+    // The button the arrow keys are on, or -1 while they are not used.
+    Q_PROPERTY(int activeButton READ activeButton NOTIFY activeButtonChanged)
     Q_PROPERTY(int columns READ columns CONSTANT)
 
 public:
     enum Mode { Strip, Buttons, Question, Row, Grid };
     Q_ENUM(Mode)
+    // From left to right.
+    enum Button { HistoryButton, PauseButton, ClearButton, SettingsButton };
+    Q_ENUM(Button)
 
     static constexpr int Columns = 5;
 
@@ -30,6 +35,7 @@ public:
     Mode mode() const { return m_mode; }
     bool browsing() const { return m_mode == Row || m_mode == Grid; }
     int selected() const { return m_selected; }
+    int activeButton() const { return m_activeButton; }
     int columns() const { return Columns; }
     void setClipCount(int count);
     void setQuestionWaiting(bool waiting);
@@ -48,15 +54,18 @@ public:
 signals:
     void modeChanged();
     void selectedChanged();
+    void activeButtonChanged();
     void chosen(int index);
     void settingsRequested();
 
 private:
     void setMode(Mode mode);
     void select(int index);
+    void activateButton(int button);
 
     Mode m_mode = Strip;
     int m_selected = 0;
+    int m_activeButton = -1;
     int m_clipCount = 0;
     bool m_questionWaiting = false;
     QTimer m_collapse;

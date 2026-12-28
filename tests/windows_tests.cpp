@@ -380,6 +380,7 @@ private slots:
         key(VK_LCONTROL, false);
         QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("kept"));
         QCOMPARE(editorText(), QStringLiteral("sample words here"));
+        QCOMPARE(finished.count(), 2); // It did see the drag.
         finished.clear();
         drag(area.left + 1, area.top + 8, 400);
         QTRY_COMPARE(finished.count(), 1);
@@ -447,6 +448,68 @@ private slots:
         QVERIFY(targetIsActive());
         moveMouse(300, EditorTop + 250);
         QTRY_VERIFY(barHeight() < 30);
+    }
+
+    void arrowKeysReachTheHoveredBarOnly() {
+        copy("from the bar");
+        setEditorText(L"");
+        RECT area{};
+        GetWindowRect(m_bar, &area);
+        moveMouse((area.left + area.right) / 2, area.top + 2);
+        QTRY_VERIFY(barHeight() > 30);
+        tap('X'); // Typing goes on in the app.
+        QTRY_COMPARE(editorText().toLower(), QStringLiteral("x"));
+        QVERIFY(targetIsActive());
+        tap(VK_RIGHT);
+        QTRY_VERIFY(clippieIsActive());
+        tap(VK_LEFT);
+        tap(VK_DOWN);
+        QTest::qWait(300);
+        moveMouse(300, EditorTop + 250);
+        QTest::qWait(500);
+        QVERIFY(clippieIsActive()); // The history, which stays open.
+        tap(VK_RETURN);
+        QTRY_VERIFY(editorText().contains("from the bar"));
+        QTRY_VERIFY(barHeight() < 30);
+        SendMessageW(m_editor, EM_SETSEL, 0, 0);
+        tap(VK_RIGHT); // The app has its arrow keys back.
+        tap('Y');
+        QTRY_COMPARE(editorText().at(1).toLower(), QChar('y'));
+        QVERIFY(targetIsActive());
+    }
+
+    void anArrowKeyHeldBeforeHoveringStaysWithTheApp() {
+        setEditorText(L"text");
+        RECT area{};
+        GetWindowRect(m_bar, &area);
+        key(VK_RIGHT, true);
+        moveMouse((area.left + area.right) / 2, area.top + 2);
+        QTRY_VERIFY(barHeight() > 30);
+        key(VK_RIGHT, true); // As the keyboard repeats it.
+        key(VK_RIGHT, false);
+        QTest::qWait(100);
+        QVERIFY(targetIsActive());
+        QVERIFY(!(GetAsyncKeyState(VK_RIGHT) & 0x8000));
+        moveMouse(300, EditorTop + 250);
+        QTRY_VERIFY(barHeight() < 30);
+    }
+
+    void theArrowKeysOpenTheSettings() {
+        RECT area{};
+        GetWindowRect(m_bar, &area);
+        moveMouse((area.left + area.right) / 2, area.top + 2);
+        QTRY_VERIFY(barHeight() > 30);
+        for (int i = 0; i < 3; ++i)
+            tap(VK_RIGHT);
+        QTRY_VERIFY(clippieIsActive());
+        tap(VK_DOWN);
+        HWND settings = nullptr;
+        QTRY_VERIFY((settings = windowOf(m_clippie, L"Clippie settings")));
+        QTRY_COMPARE(GetForegroundWindow(), settings);
+        moveMouse(300, EditorTop + 250);
+        tap(VK_ESCAPE);
+        QTRY_VERIFY(!windowOf(m_clippie, L"Clippie settings"));
+        focusTarget();
     }
 
     void staysBehindFullscreenApps() {

@@ -31,6 +31,8 @@ These are the default shortcuts. The keys you hold and the history letter can be
 | `Enter` or click | Paste the selected text |
 | `Esc` or click elsewhere | Close |
 
+With the pointer on the bar, `←` and `→` move along its buttons, `↓` opens the history or the settings, and `Enter` presses the button. Everything else you type still goes to your app until you press one of those arrows.
+
 ## Your devices
 
 1. Open **Settings** on one device. Under **Your devices** it lists the devices on your network that run Clippie.

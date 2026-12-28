@@ -39,6 +39,8 @@ Build output goes to `~/.cache/clippie-build` (override with `CLIPPIE_BUILD_DIR`
 
 **Shortcuts on Windows** come from a keyboard hook on its own thread (`WindowsShortcuts::Hooks`). `ChordTracker` in `src/core/` decides what a key means and has no Windows code, so it is tested everywhere. The mouse hook exists only while the shortcut keys are held.
 
+**Arrow keys on the hovered bar:** hovering does not take the keyboard, or it would swallow what the user types when the pointer rests at the top. `Shortcuts::setCatchesArrows` catches only left, right and down while the buttons show (disabled bindings on Hyprland, the hook on Windows). After left or right the bar takes the keyboard, for Enter and Esc.
+
 **Settings** are one object, `Settings`, that saves each change at once and emits a single `changed`. QML binds to it directly; `applySettings` in `main.cpp` passes the rest on to the shortcuts, paster and translator. The held keys and the history letter are parameters of `clippie.start(...)` in the Lua script.
 
 **Translations:** English text is the key into `src/i18n/nl.json`. `core_tests` fails when a marked text has no Dutch, or the catalog has a leftover. C++ classes keep a problem as marked English and translate it in the getter, so it follows a language switch.

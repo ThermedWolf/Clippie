@@ -27,13 +27,15 @@ QString classOf(HWND window) {
 ActiveApp::Kind kindOf(const QString &windowClass) {
     static const QStringList shell{"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"};
     static const QStringList terminals{"org.wezfurlong.wezterm", "Alacritty",
-                                       "VirtualConsoleClass", "com.mitchellh.ghostty"};
+                                       "com.mitchellh.ghostty"};
     // These only know the older keys, with Insert.
     static const QStringList oldTerminals{"ConsoleWindowClass", "mintty", "PuTTY"};
     if (shell.contains(windowClass))
         return ActiveApp::Kind::None;
-    if (windowClass == QLatin1String("CASCADIA_HOSTING_WINDOW_CLASS"))
-        return ActiveApp::Kind::WindowsTerminal;
+    // Windows Terminal and ConEmu.
+    static const QStringList insertTerminals{"CASCADIA_HOSTING_WINDOW_CLASS", "VirtualConsoleClass"};
+    if (insertTerminals.contains(windowClass))
+        return ActiveApp::Kind::InsertTerminal;
     if (terminals.contains(windowClass))
         return ActiveApp::Kind::Terminal;
     return oldTerminals.contains(windowClass) ? ActiveApp::Kind::OldTerminal : ActiveApp::Kind::Ordinary;
@@ -144,9 +146,9 @@ bool copySelection(const ActiveApp &app, CopyKeys wanted) {
     case ActiveApp::Kind::Terminal:
         keys.press(VK_LCONTROL).press(VK_LSHIFT).tap('C').release(VK_LSHIFT).release(VK_LCONTROL);
         break;
-    // Without a selection, Windows Terminal passes Ctrl+Shift+C on to the program,
-    // and Windows then stops it as for Ctrl+C.
-    case ActiveApp::Kind::WindowsTerminal:
+    // Without a selection, these pass Ctrl+Shift+C on to the program, and Windows
+    // can then stop it as for Ctrl+C.
+    case ActiveApp::Kind::InsertTerminal:
     case ActiveApp::Kind::OldTerminal:
         keys.press(VK_LCONTROL).tap(VK_INSERT).release(VK_LCONTROL);
         break;
@@ -163,7 +165,7 @@ bool pasteClipboard(const ActiveApp &app) {
         keys.press(VK_LCONTROL).tap('V').release(VK_LCONTROL);
         break;
     case ActiveApp::Kind::Terminal:
-    case ActiveApp::Kind::WindowsTerminal:
+    case ActiveApp::Kind::InsertTerminal:
         keys.press(VK_LCONTROL).press(VK_LSHIFT).tap('V').release(VK_LSHIFT).release(VK_LCONTROL);
         break;
     case ActiveApp::Kind::OldTerminal:

@@ -2,7 +2,7 @@ if clippie then clippie.stop() end
 
 -- Runs inside Hyprland, added by hyprland_shortcuts.cpp and gone after a config
 -- reload. It must not start with a comment: hyprctl reads "--" as a flag.
-clippie = { binds = {}, subscriptions = {} }
+clippie = { binds = {}, subscriptions = {}, arrows = {} }
 
 local key_names = {
   CTRL = { "Control_L", "Control_R" },
@@ -39,7 +39,18 @@ function clippie.stop()
   drag_modifiers = nil
   for _, bind in ipairs(clippie.binds) do bind:unbind() end
   for _, subscription in ipairs(clippie.subscriptions) do subscription:remove() end
-  clippie.binds, clippie.subscriptions = {}, {}
+  clippie.binds, clippie.subscriptions, clippie.arrows = {}, {}, {}
+end
+
+-- The arrow keys belong to the bar only while the user hovers it.
+function clippie.catch_arrows(catch)
+  for _, bind in ipairs(clippie.arrows) do bind:set_enabled(catch) end
+end
+
+local function is_running(pid)
+  local process = io.open("/proc/" .. pid .. "/stat")
+  if process then process:close() end
+  return process ~= nil
 end
 
 local function contains_any(text, names)
@@ -67,6 +78,7 @@ end
 -- options.modifiers: the keys held for every shortcut
 -- options.history: the letter that opens the history
 -- options.taken: which of the keys (letter, digits, "mouse:272") are in use elsewhere
+-- options.pid: the process of Clippie
 -- options.every_drag: whether dragging copies without the keys, too
 -- options.terminals: parts of the names of terminals
 function clippie.start(options)
@@ -85,6 +97,18 @@ function clippie.start(options)
   local function on_release(key, run)
     local release_options = { release = true, transparent = true, ignore_mods = true, non_consuming = true }
     table.insert(clippie.binds, hl.bind(key, run, release_options))
+  end
+
+  for _, key in ipairs({ "Left", "Right", "Down" }) do
+    if not options.taken[key] then
+      local bind = hl.bind(key, function()
+        -- After a crash while hovering, nobody else would give the keys back.
+        if is_running(options.pid) then send("arrow " .. key) else clippie.stop() end
+      end, { repeating = true, description = "Clippie: " .. key .. " in the bar" })
+      bind:set_enabled(false)
+      table.insert(clippie.arrows, bind)
+      table.insert(clippie.binds, bind)
+    end
   end
 
   chord(options.history, options.history, "clipboard history", function() send("history") end)
