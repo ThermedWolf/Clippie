@@ -56,11 +56,7 @@ SettingsSection {
         tokens: page.tokens
         Layout.fillWidth: true
         visible: text !== ""
-        text: {
-            if (!page.autostart.available)
-                return qsTr("Available once Clippie is installed.");
-            return page.autostart.failed ? qsTr("⚠ This could not be changed. Check your system's settings for startup apps.") : "";
-        }
+        text: page.autostart.failed ? qsTr("⚠ This could not be changed. Check your system's settings for startup apps.") : ""
         font.pixelSize: page.tokens.fontMeta
         color: page.tokens.textMuted
     }
