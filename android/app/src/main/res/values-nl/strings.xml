@@ -82,7 +82,7 @@
     <string name="add_tile">Knop toevoegen</string>
     <string name="add_tile_yourself">Veeg twee keer omlaag, tik op het potlood en sleep de knop erheen.</string>
     <string name="edge_handle">Greep aan de rand van het scherm</string>
-    <string name="handle_explained">Tik erop of trek eraan om in elke app je kopieën te zien. Houd de greep vast om die te verplaatsen. In Clippie zelf is hij niet te zien.</string>
+    <string name="handle_explained">Tik erop of trek eraan om in elke app je kopieën te zien. Houd de greep vast om die te verplaatsen, ook naar de andere kant. In Clippie zelf is hij niet te zien.</string>
     <string name="handle_not_allowed">⚠ Android staat Clippie nog niet toe om die te tonen.</string>
     <string name="handle_permission_title">Clippie boven andere apps toestaan</string>
     <string name="handle_permission_explained">De greep blijft in beeld terwijl je andere apps gebruikt. Daarvoor vraagt Android op het volgende scherm toestemming: kies daar Clippie en zet het aan.</string>

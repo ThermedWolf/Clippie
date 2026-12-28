@@ -83,7 +83,7 @@
     <string name="add_tile">Add button</string>
     <string name="add_tile_yourself">Swipe down twice, tap the pencil and drag it there.</string>
     <string name="edge_handle">Handle at the edge of the screen</string>
-    <string name="handle_explained">Tap or pull it to see your copies in any app. Hold it to move it up or down. It does not show in Clippie itself.</string>
+    <string name="handle_explained">Tap or pull it to see your copies in any app. Hold it to move it up, down or to the other side. It does not show in Clippie itself.</string>
     <string name="handle_not_allowed">⚠ Android does not allow Clippie to show it yet.</string>
     <string name="handle_permission_title">Allow Clippie over other apps</string>
     <string name="handle_permission_explained">The handle stays in view while you use other apps. Android asks your permission for that on the next screen: choose Clippie there and turn it on.</string>
