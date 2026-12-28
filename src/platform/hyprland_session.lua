@@ -141,9 +141,10 @@ function clippie.stop()
   clippie.binds, clippie.subscriptions, clippie.arrows = {}, {}, {}
 end
 
--- The arrow keys belong to the bar only while the user hovers it.
-function clippie.catch_arrows(catch)
-  for _, bind in ipairs(clippie.arrows) do bind:set_enabled(catch) end
+-- The arrow keys belong to the bar only while the user hovers it, and only those
+-- it can use: { Left = true, ... }.
+function clippie.catch_arrows(used)
+  for key, bind in pairs(clippie.arrows) do bind:set_enabled(used[key] == true) end
 end
 
 local function is_running(pid)
@@ -202,14 +203,14 @@ function clippie.start(options)
   end
   local function on_release(key, run) on_key(key, run, { release = true }) end
 
-  for _, key in ipairs({ "Left", "Right", "Down" }) do
+  for _, key in ipairs({ "Left", "Right", "Up", "Down" }) do
     if not options.taken[key] then
       local bind = hl.bind(key, function()
         -- After a crash while hovering, nobody else would give the keys back.
         if is_running(options.pid) then send("arrow " .. key) else clippie.stop() end
       end, { repeating = true, description = "Clippie: " .. key .. " in the bar" })
       bind:set_enabled(false)
-      table.insert(clippie.arrows, bind)
+      clippie.arrows[key] = bind
       table.insert(clippie.binds, bind)
     end
   end

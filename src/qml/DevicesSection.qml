@@ -67,6 +67,7 @@ SettingsSection {
             required property bool sync
             required property bool sharesPrivate
             required property int kind
+            required property int barSide
 
             objectName: "device-" + name
             Layout.fillWidth: true
@@ -77,6 +78,7 @@ SettingsSection {
                 objectName: "devicePicture"
                 tokens: section.tokens
                 kind: device.kind
+                barSide: device.barSide
                 lit: device.sync && device.status === DeviceList.Connected
                 Layout.alignment: Qt.AlignTop
                 Layout.topMargin: (section.tokens.settingHeight - height) / 2
@@ -179,6 +181,7 @@ SettingsSection {
             required property string deviceId
             required property string name
             required property int kind
+            required property int barSide
             readonly property bool asked: section.devices.askedId === deviceId
 
             objectName: "nearby-" + name
@@ -194,6 +197,7 @@ SettingsSection {
                     objectName: "nearbyPicture"
                     tokens: section.tokens
                     kind: found.kind
+                    barSide: found.barSide
                 }
                 SettingsText {
                     tokens: section.tokens

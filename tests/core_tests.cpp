@@ -147,6 +147,8 @@ private slots:
             QVERIFY(settings.takeFirstStart());
             QCOMPARE(settings.modifiers(), QStringList({"CTRL", "ALT"}));
             settings.setBarColor("#aabbcc");
+            QCOMPARE(settings.barSide(), Qt::TopEdge);
+            settings.setBarSide(Qt::LeftEdge);
             settings.setAnimateCopy(false);
             QVERIFY(settings.showHints() && settings.animatePaste());
             settings.setShowHints(false);
@@ -162,6 +164,7 @@ private slots:
         Settings reopened(path);
         QVERIFY(!reopened.takeFirstStart());
         QCOMPARE(reopened.barColor(), QStringLiteral("#AABBCC"));
+        QCOMPARE(reopened.barSide(), Qt::LeftEdge);
         QVERIFY(!reopened.animateCopy() && reopened.animateBar());
         QVERIFY(!reopened.showHints() && !reopened.animatePaste());
         QCOMPARE(reopened.language(), QStringLiteral("nl"));
@@ -332,6 +335,67 @@ private slots:
         QCOMPARE(bar.mode(), BarController::Strip);
     }
 
+    void arrowsFollowTheSideOfTheBar_data() {
+        QTest::addColumn<Qt::Edge>("side");
+        QTest::addColumn<Qt::Edge>("away");
+        QTest::addColumn<Qt::Edge>("next");
+        QTest::addColumn<Qt::Edge>("previous");
+        QTest::newRow("top") << Qt::TopEdge << Qt::BottomEdge << Qt::RightEdge << Qt::LeftEdge;
+        QTest::newRow("bottom") << Qt::BottomEdge << Qt::TopEdge << Qt::RightEdge << Qt::LeftEdge;
+        QTest::newRow("left") << Qt::LeftEdge << Qt::RightEdge << Qt::BottomEdge << Qt::TopEdge;
+        QTest::newRow("right") << Qt::RightEdge << Qt::LeftEdge << Qt::BottomEdge << Qt::TopEdge;
+    }
+
+    void arrowsFollowTheSideOfTheBar() {
+        QFETCH(Qt::Edge, side);
+        QFETCH(Qt::Edge, away);
+        QFETCH(Qt::Edge, next);
+        QFETCH(Qt::Edge, previous);
+        BarController bar;
+        const auto press = [&bar](Qt::Edge arrow) {
+            if (arrow == Qt::LeftEdge)
+                bar.moveLeft();
+            else if (arrow == Qt::RightEdge)
+                bar.moveRight();
+            else if (arrow == Qt::TopEdge)
+                bar.moveUp();
+            else
+                bar.moveDown();
+        };
+        bar.setClipCount(12);
+        bar.setSide(side);
+        QCOMPARE(bar.usedArrows(), Qt::Edges(away) | next | previous); // The app keeps the fourth.
+
+        bar.setHovered(true);
+        press(next);
+        QCOMPARE(bar.activeButton(), int(BarController::PauseButton));
+        press(previous);
+        press(away);
+        QCOMPARE(bar.mode(), BarController::Row);
+        press(next);
+        QCOMPARE(bar.selected(), 1);
+        press(away);
+        press(away);
+        QCOMPARE(bar.mode(), BarController::Grid);
+        QCOMPARE(bar.selected(), 6);
+        press(previous);
+        press(side);
+        QCOMPARE(bar.selected(), 0);
+        press(side);
+        QCOMPARE(bar.mode(), BarController::Row);
+        press(side);
+        QCOMPARE(bar.mode(), BarController::Strip);
+    }
+
+    void movingTheBarClosesIt() {
+        BarController bar;
+        bar.setHovered(true);
+        bar.setSide(Qt::TopEdge); // Where it is already.
+        QCOMPARE(bar.mode(), BarController::Buttons);
+        bar.setSide(Qt::LeftEdge);
+        QCOMPARE(bar.mode(), BarController::Strip);
+    }
+
     void arrowsMoveAlongTheButtons() {
         BarController bar;
         bar.setHovered(true);
@@ -364,16 +428,17 @@ private slots:
         ChordTracker tracker;
         tracker.setKeys(ChordTracker::Ctrl | ChordTracker::Alt, 'V', {});
         QVERIFY(!tracker.press(ChordTracker::DownKey, {}, 0).swallow);
-        tracker.setCatchesArrows(true);
+        tracker.setCaughtArrows(Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge);
         for (int repeat = 0; repeat < 2; ++repeat)
             QCOMPARE(tracker.press(ChordTracker::LeftKey, {}, 0).action, Action::MoveInBar);
         QVERIFY(!tracker.press(ChordTracker::RightKey, ChordTracker::Shift, 0).swallow);
+        QVERIFY(!tracker.press(ChordTracker::UpKey, {}, 0).swallow); // Not one of those asked for.
         QVERIFY(!tracker.press('A', {}, 0).swallow);
-        tracker.setCatchesArrows(false);
+        tracker.setCaughtArrows({});
         QVERIFY(tracker.release(ChordTracker::LeftKey)); // The app never saw it go down.
         QVERIFY(!tracker.press(ChordTracker::LeftKey, {}, 0).swallow);
 
-        tracker.setCatchesArrows(true); // While the user holds the key to scroll.
+        tracker.setCaughtArrows(Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge); // While the user holds the key to scroll.
         QVERIFY(!tracker.press(ChordTracker::DownKey, {}, 0, true).swallow);
         QVERIFY(!tracker.release(ChordTracker::DownKey));
         QVERIFY(tracker.press(ChordTracker::DownKey, {}, 0).swallow);

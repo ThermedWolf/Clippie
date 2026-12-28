@@ -5,6 +5,7 @@
 Settings::Settings(const QString &path, QObject *parent) : QObject(parent), m_file(path, QSettings::IniFormat) {
     setBarColor(m_file.value("barColor").toString());
     setAccentColor(m_file.value("accentColor").toString());
+    setBarSide(BarSide::fromName(m_file.value("barSide").toString()));
     setAnimateBar(m_file.value("animateBar", m_animateBar).toBool());
     setAnimateCopy(m_file.value("animateCopy", m_animateCopy).toBool());
     setAnimateTyping(m_file.value("animateTyping", m_animateTyping).toBool());
@@ -31,6 +32,10 @@ void Settings::setBarColor(const QString &color) {
 void Settings::setAccentColor(const QString &color) {
     if (color.isEmpty() || isColor(color))
         store(m_accentColor, color.toUpper(), "accentColor");
+}
+
+void Settings::setBarSide(Qt::Edge side) {
+    store(m_barSide, BarSide::nameOf(side), "barSide");
 }
 
 void Settings::setAnimateBar(bool animate) {

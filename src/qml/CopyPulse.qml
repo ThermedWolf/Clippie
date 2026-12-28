@@ -6,12 +6,17 @@ Rectangle {
     id: pulse
 
     required property Tokens tokens
+    required property Dock dock
+    // Half of it leaves the bar at both ends, so its bright middle reaches them.
+    property real along: -tokens.pulseLength / 2
 
-    width: tokens.pulseWidth
-    height: tokens.stripHeight
-    radius: tokens.radiusStrip
+    x: dock.upright ? 0 : along
+    y: dock.upright ? along : 0
+    width: dock.upright ? dock.thickness : tokens.pulseLength
+    height: dock.upright ? tokens.pulseLength : dock.thickness
+    radius: dock.thickness / 2
     gradient: Gradient {
-        orientation: Gradient.Horizontal
+        orientation: pulse.dock.upright ? Gradient.Vertical : Gradient.Horizontal
 
         GradientStop {
             position: 0
@@ -27,20 +32,19 @@ Rectangle {
         }
     }
 
-    SequentialAnimation on x {
+    SequentialAnimation on along {
         running: pulse.visible
         loops: Animation.Infinite
 
-        // Half of it leaves the bar at both ends, so its bright middle reaches them.
         NumberAnimation {
-            from: -pulse.width / 2
-            to: pulse.tokens.stripActiveWidth - pulse.width / 2
+            from: -pulse.tokens.pulseLength / 2
+            to: pulse.tokens.stripActiveLength - pulse.tokens.pulseLength / 2
             duration: pulse.tokens.durationPulse
             easing.type: Easing.InOutSine
         }
         NumberAnimation {
-            from: pulse.tokens.stripActiveWidth - pulse.width / 2
-            to: -pulse.width / 2
+            from: pulse.tokens.stripActiveLength - pulse.tokens.pulseLength / 2
+            to: -pulse.tokens.pulseLength / 2
             duration: pulse.tokens.durationPulse
             easing.type: Easing.InOutSine
         }

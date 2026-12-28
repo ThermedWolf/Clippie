@@ -43,5 +43,5 @@ private:
     bool m_addAgain = false;
     bool m_added = false;
     // What the script in Hyprland was last told, or nothing when that is unsure.
-    std::optional<bool> m_arrowsCaught = false;
+    std::optional<Qt::Edges> m_arrowsCaught = Qt::Edges();
 };

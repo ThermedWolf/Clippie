@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "bar_side.h"
 #include "clipboard_monitor.h"
 #include "pairing_code.h"
 #include "peer_connection.h"
@@ -35,7 +36,7 @@ constexpr int SameMomentMs = 5000;
 
 // Field names and message types on the network.
 constexpr QLatin1StringView Type("type"), Hello("hello"), Commit("commit"), Number("number"), Reveal("reveal"),
-    Accept("accept"), Decline("decline"), Remove("remove"), Sync("sync"), Copy("copy"), PrivateCopy("private"), Offer("offer"), Want("want"), Confirm("confirm"),
+    Accept("accept"), Decline("decline"), Remove("remove"), Sync("sync"), Bar("bar"), Copy("copy"), PrivateCopy("private"), Offer("offer"), Want("want"), Confirm("confirm"),
     Value("value"), Name("name"), Kind("kind"), Version("version"), Known("known"), Late("late"), Sequence("sequence");
 
 QCborMap messageOf(QLatin1StringView type, const QCborValue &value = {}) {
@@ -127,6 +128,16 @@ void DeviceSync::setDiscoverable(bool discoverable) {
         return;
     m_discoverable = discoverable;
     updateNetwork();
+}
+
+void DeviceSync::setBarSide(Qt::Edge side) {
+    if (m_barSide == side)
+        return;
+    m_barSide = side;
+    m_finder.setBarSide(side);
+    for (const Device &device : std::as_const(m_devices))
+        if (device.connection)
+            device.connection->send(messageOf(Bar, BarSide::nameOf(side)));
 }
 
 void DeviceSync::updateNetwork() {
@@ -341,6 +352,7 @@ void DeviceSync::adopt(const QString &id, PeerConnection *connection) {
     device.retry->stop();
     m_strangers.removeOne(connection);
     connection->setTrusted();
+    connection->send(messageOf(Bar, BarSide::nameOf(m_barSide)));
     connection->send(messageOf(Sync, device.sync));
     saveDevices();
     updateLists();
@@ -356,6 +368,12 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
             device.waiting.clear();
         sendWaiting(device);
         updateLists();
+    } else if (type == Bar) {
+        const Qt::Edge side = BarSide::fromName(message.value(Value).toString());
+        if (std::exchange(device.barSide, side) == side)
+            return;
+        saveDevices();
+        updateLists();
     } else if (type == Copy) {
         const QString text = message.value(Value).toString();
         const bool late = message.value(Late).toBool();
@@ -364,7 +382,7 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
         confirmation.insert(Sequence, message.value(Sequence));
         device.connection->send(confirmation);
         if (wanted)
-            emit copyReceived(text, late, device.kind);
+            emit copyReceived(text, late, device.kind, device.barSide);
     } else if (type == Offer) {
         if (!device.sync)
             return;
@@ -386,7 +404,7 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
         const auto wanted = std::exchange(device.wantedSequence, std::nullopt);
         const bool inTime = wanted && message.value(Sequence).toInteger() == *wanted && isWithinOfferLimit(device.wantedAt);
         if (inTime && device.sync && isUsable(text))
-            emit privateCopyReceived(text, device.kind);
+            emit privateCopyReceived(text, device.kind, device.barSide);
     } else if (type == Confirm) {
         device.unconfirmed.remove(message.value(Sequence).toInteger());
         if (device.unconfirmed.isEmpty())
@@ -673,6 +691,7 @@ void DeviceSync::loadDevices() {
         file.beginGroup(id);
         Device &device = createDevice(id, DeviceFinder::cleanName(file.value("name").toString()));
         device.kind = DeviceKind::fromName(file.value("kind").toString());
+        device.barSide = BarSide::fromName(file.value("bar").toString());
         device.sync = file.value("sync", true).toBool();
         device.sharesPrivate = file.value("sharesPrivate", true).toBool();
         device.address = QHostAddress(file.value("address").toString());
@@ -691,6 +710,7 @@ void DeviceSync::saveDevices() const {
         file.beginGroup(it.key());
         file.setValue("name", it->name);
         file.setValue("kind", DeviceKind::nameOf(it->kind));
+        file.setValue("bar", BarSide::nameOf(it->barSide));
         file.setValue("sync", it->sync);
         file.setValue("sharesPrivate", it->sharesPrivate);
         file.setValue("address", it->address.toString());
@@ -705,11 +725,11 @@ void DeviceSync::updateLists() {
         const auto status = !it->connection ? DeviceList::NotConnected
                           : it->syncThere   ? DeviceList::Connected
                                             : DeviceList::TurnedOffThere;
-        yours << DeviceEntry{it.key(), it->name, status, it->sync, it->sharesPrivate, it->kind};
+        yours << DeviceEntry{it.key(), it->name, status, it->sync, it->sharesPrivate, it->kind, it->barSide};
     }
     QList<DeviceEntry> nearby;
     for (const FoundDevice &found : std::as_const(m_nearby))
-        nearby << DeviceEntry{found.id, found.name, DeviceList::NotConnected, false, false, found.kind};
+        nearby << DeviceEntry{found.id, found.name, DeviceList::NotConnected, false, false, found.kind, found.barSide};
     for (QList<DeviceEntry> *list : {&yours, &nearby})
         std::stable_sort(list->begin(), list->end(), [](const DeviceEntry &a, const DeviceEntry &b) {
             return a.name.localeAwareCompare(b.name) < 0;

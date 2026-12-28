@@ -16,6 +16,9 @@
 #include "updater.h"
 
 // What Clippie does on a Linux desktop, with stand-ins for Hyprland's tools.
+// The arrow keys of a bar at the top.
+static constexpr auto AtTheTop = Qt::Edges(Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge);
+
 class LinuxTests : public QObject {
     Q_OBJECT
 
@@ -226,25 +229,28 @@ private slots:
         QVERIFY(hyprland.listen(directory.filePath("events")));
         HyprlandShortcuts shortcuts(fakeHyprctl(directory, R"([{"modmask":0,"key":"left","description":"Mine"}])"),
                                     hyprland.fullServerName());
-        QSignalSpy left(&shortcuts, &Shortcuts::leftPressed), down(&shortcuts, &Shortcuts::downPressed);
+        QSignalSpy left(&shortcuts, &Shortcuts::leftPressed), down(&shortcuts, &Shortcuts::downPressed), up(&shortcuts, &Shortcuts::upPressed);
         shortcuts.setKeys({"CTRL", "ALT"}, "V");
-        shortcuts.setCatchesArrows(true); // Before Hyprland has the script.
+        shortcuts.setCaughtArrows(AtTheTop); // Before Hyprland has the script.
         const auto calls = [&](const char *state) { return logOf(directory).count(QByteArray("catch_arrows(") + state + ")"); };
-        QTRY_COMPARE(calls("true"), 1);
+        QTRY_COMPARE(calls("{ Left = true, Right = true, Down = true, }"), 1);
         QVERIFY(logOf(directory).contains(R"(["Left"] = true)"));
         QCOMPARE(shortcuts.problem(), QString());
         // The last wish wins, however fast the user moves.
-        shortcuts.setCatchesArrows(false);
-        shortcuts.setCatchesArrows(true);
-        shortcuts.setCatchesArrows(false);
-        QTRY_VERIFY(logOf(directory).trimmed().endsWith("catch_arrows(false) end"));
+        shortcuts.setCaughtArrows({});
+        shortcuts.setCaughtArrows(AtTheTop);
+        shortcuts.setCaughtArrows({});
+        QTRY_VERIFY(logOf(directory).trimmed().endsWith("catch_arrows({ }) end"));
 
         QVERIFY(hyprland.hasPendingConnections() || hyprland.waitForNewConnection(1000));
         QLocalSocket *events = hyprland.nextPendingConnection();
-        events->write("custom>>clippie:arrow Left\ncustom>>clippie:arrow Down\ncustom>>clippie:arrow Up\n");
+        events->write("custom>>clippie:arrow Left\ncustom>>clippie:arrow Up\ncustom>>clippie:arrow Sideways\ncustom>>clippie:arrow Down\n");
         events->flush();
         QTRY_COMPARE(down.count(), 1);
         QCOMPARE(left.count(), 1);
+        QCOMPARE(up.count(), 1);
+        shortcuts.setCaughtArrows(Qt::LeftEdge | Qt::TopEdge | Qt::BottomEdge); // As with the bar on the right.
+        QTRY_VERIFY(logOf(directory).trimmed().endsWith("catch_arrows({ Left = true, Up = true, Down = true, }) end"));
     }
 
     void givesTheArrowsBackAfterAFailedCall() {
@@ -254,24 +260,24 @@ private slots:
         const QString hyprctl = fakeHyprctl(directory, "[]");
         HyprlandShortcuts shortcuts(hyprctl, hyprland.fullServerName());
         shortcuts.setKeys({"CTRL", "ALT"}, "V");
-        shortcuts.setCatchesArrows(true);
-        QTRY_VERIFY(logOf(directory).contains("catch_arrows(true)"));
+        shortcuts.setCaughtArrows(AtTheTop);
+        QTRY_VERIFY(logOf(directory).contains("catch_arrows({ Left = true"));
         QTest::qWait(100);
         QVERIFY(QFile::rename(hyprctl, hyprctl + ".away"));
-        shortcuts.setCatchesArrows(false);
+        shortcuts.setCaughtArrows({});
         QTest::qWait(100);
         QVERIFY(QFile::rename(hyprctl + ".away", hyprctl));
-        QTRY_VERIFY(logOf(directory).contains("catch_arrows(false)"));
+        QTRY_VERIFY(logOf(directory).contains("catch_arrows({ })"));
 
         // Hyprland may have done what a failed call asked.
-        const auto calls = logOf(directory).count("catch_arrows(false)");
+        const auto calls = logOf(directory).count("catch_arrows({ })");
         QVERIFY(QFile::rename(hyprctl, hyprctl + ".away"));
-        shortcuts.setCatchesArrows(true);
+        shortcuts.setCaughtArrows(AtTheTop);
         QTest::qWait(100);
-        shortcuts.setCatchesArrows(false);
+        shortcuts.setCaughtArrows({});
         QTest::qWait(100);
         QVERIFY(QFile::rename(hyprctl + ".away", hyprctl));
-        QTRY_VERIFY(logOf(directory).count("catch_arrows(false)") > calls);
+        QTRY_VERIFY(logOf(directory).count("catch_arrows({ })") > calls);
     }
 
     void reportsShortcutsAndDrags() {

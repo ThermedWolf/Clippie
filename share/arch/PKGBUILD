@@ -4,7 +4,7 @@
 pkgname=clippie
 pkgver=0.9.1
 pkgrel=1
-pkgdesc='Clipboard history in a bar at the top of your screen, shared between your devices'
+pkgdesc='Clipboard history in a bar at the edge of your screen, shared between your devices'
 arch=(x86_64)
 url=https://github.com/ThermedWolf/Clippie
 license=('GPL-3.0-only AND MIT')

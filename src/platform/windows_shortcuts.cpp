@@ -129,9 +129,9 @@ public:
         m_tracker.setKeys(chord, historyKey, taken);
     }
 
-    void setCatchesArrows(bool catches) {
+    void setCaughtArrows(Qt::Edges arrows) {
         const QMutexLocker locker(&m_mutex);
-        m_tracker.setCatchesArrows(catches);
+        m_tracker.setCaughtArrows(arrows);
     }
 
     // The mouse hook has to be added on the hooks' own thread.
@@ -406,7 +406,7 @@ void WindowsShortcuts::applyKeys() {
 }
 
 void WindowsShortcuts::applyArrows() {
-    m_hooks->setCatchesArrows(catchesArrows());
+    m_hooks->setCaughtArrows(caughtArrows());
 }
 
 void WindowsShortcuts::reportArrow(int key) {
@@ -414,6 +414,8 @@ void WindowsShortcuts::reportArrow(int key) {
         emit leftPressed();
     else if (key == ChordTracker::RightKey)
         emit rightPressed();
+    else if (key == ChordTracker::UpKey)
+        emit upPressed();
     else
         emit downPressed();
 }

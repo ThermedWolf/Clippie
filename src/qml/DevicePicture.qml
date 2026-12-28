@@ -1,6 +1,6 @@
 import QtQuick
 
-// A small drawing of a device with Clippie's bar at the top of its screen. The bar
+// A small drawing of a device, with Clippie's bar where that device has it. The bar
 // is lit while the device is connected. An unknown kind is only a screen.
 Item {
     id: picture
@@ -8,6 +8,8 @@ Item {
     required property Tokens tokens
     required property int kind
     property bool lit: false
+    // The edge of that device's screen its bar is on.
+    property int barSide: Qt.TopEdge
 
     readonly property bool isPhone: kind === DeviceKind.Phone
     readonly property bool isLaptop: kind === DeviceKind.Laptop
@@ -24,6 +26,12 @@ Item {
         return isDesktop ? qsTr("Desktop computer") : qsTr("Device");
     }
 
+    Dock {
+        id: place
+        tokens: picture.tokens
+        side: picture.barSide
+    }
+
     Rectangle {
         id: screen
         width: picture.isPhone ? 18 : picture.isLaptop ? 32 : 38
@@ -37,11 +45,15 @@ Item {
 
         Rectangle {
             objectName: "pictureBar"
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: 4
-            width: picture.isPhone ? 6 : 12
-            height: 3
-            radius: height / 2
+
+            readonly property int length: picture.isPhone && !place.upright ? 6 : 12
+            readonly property int thickness: 3
+
+            x: place.placeX(parent.width, width, 4)
+            y: place.placeY(parent.height, height, 4)
+            width: place.upright ? thickness : length
+            height: place.upright ? length : thickness
+            radius: thickness / 2
             color: picture.lit ? picture.tokens.accent : picture.tokens.border
         }
     }

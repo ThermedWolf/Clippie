@@ -20,6 +20,7 @@ qt_add_qml_module(clippie_core
     VERSION 1.0
     SOURCES
         src/core/bar_controller.h src/core/bar_controller.cpp
+        src/core/bar_side.h src/core/bar_side.cpp
         src/core/chord_tracker.h src/core/chord_tracker.cpp
         src/core/history_model.h src/core/history_model.cpp
         src/core/history_store.h src/core/history_store.cpp
@@ -60,6 +61,7 @@ qt_add_qml_module(clippie_core
         src/qml/DevicePicture.qml
         src/qml/DeviceRequest.qml
         src/qml/DevicesSection.qml
+        src/qml/Dock.qml
         src/qml/FirewallQuestion.qml
         src/qml/GeneralSettings.qml
         src/qml/HintCard.qml
@@ -74,6 +76,7 @@ qt_add_qml_module(clippie_core
         src/qml/SettingSwitch.qml
         src/qml/SettingsText.qml
         src/qml/SettingField.qml
+        src/qml/Symbol.qml
         src/qml/Tokens.qml
         src/qml/UpdateQuestion.qml
     RESOURCE_PREFIX /qt/qml

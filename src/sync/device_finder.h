@@ -14,6 +14,7 @@ struct FoundDevice {
     QHostAddress address;
     quint16 port = 0;
     DeviceKind::Kind kind = DeviceKind::Unknown;
+    Qt::Edge barSide = Qt::TopEdge;
 };
 
 // Finds other Clippies on the local network. A device calls out when it starts,
@@ -30,6 +31,7 @@ public:
     bool start(const QString &id, quint16 connectionPort);
     void stop();
     void setName(const QString &name) { m_name = name; }
+    void setBarSide(Qt::Edge side) { m_barSide = side; }
     // Calls out a few times, because the network may lose a message.
     void callOut();
 
@@ -47,6 +49,7 @@ private:
 
     quint16 m_port;
     DeviceKind::Kind m_kind;
+    Qt::Edge m_barSide = Qt::TopEdge;
     QUdpSocket m_socket;
     QString m_id;
     QString m_name;

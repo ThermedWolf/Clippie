@@ -165,12 +165,16 @@ private slots:
     void packetsAreCheckedAndNamesCleaned() {
         const QString id(64, 'a');
         bool asks = false;
-        const auto found = DeviceFinder::readPacket(DeviceFinder::packetFor({id, "Wiz\n%1<b>", {}, 5, DeviceKind::Laptop}, true), &asks);
+        const auto found = DeviceFinder::readPacket(DeviceFinder::packetFor({id, "Wiz\n%1<b>", {}, 5, DeviceKind::Laptop, Qt::LeftEdge}, true), &asks);
         QCOMPARE(found.id, id);
         QCOMPARE(found.name, QStringLiteral("Wiz1<b>"));
         QVERIFY(asks && found.port == 5);
         QCOMPARE(found.kind, DeviceKind::Laptop);
-        QVERIFY(!DeviceFinder::packetFor({id, "", {}, 5, DeviceKind::Laptop}, true).contains("laptop")); // It hides.
+        QCOMPARE(found.barSide, Qt::LeftEdge);
+        const QByteArray hidden = DeviceFinder::packetFor({id, "", {}, 5, DeviceKind::Laptop, Qt::LeftEdge}, true);
+        QVERIFY(!hidden.contains("laptop") && !hidden.contains("left"));
+        // An older Clippie says nothing about its bar, which is at the top.
+        QCOMPARE(DeviceFinder::readPacket(hidden).barSide, Qt::TopEdge);
         QCOMPARE(DeviceKind::fromName("toaster"), DeviceKind::Unknown);
         QCOMPARE(DeviceFinder::cleanName(QString(500, 'x')).size(), DeviceFinder::LongestName);
         for (const QByteArray &bad : {QByteArray("no json"), QByteArray(5000, 'x'), DeviceFinder::packetFor({"short", "x", {}, 5}, false),
@@ -219,6 +223,28 @@ private slots:
         // The sender's kind comes along, also from the side that accepted.
         QCOMPARE(wiz.copies->at(0).at(2).value<DeviceKind::Kind>(), DeviceKind::Laptop);
         QCOMPARE(orko.copies->at(0).at(2).value<DeviceKind::Kind>(), DeviceKind::Desktop);
+    }
+
+    void devicesTellWhereTheirBarIs() {
+        Computer orko("Orko"), wiz("Wiz");
+        orko.sync->setBarSide(Qt::LeftEdge);
+        pair(orko, wiz);
+        QTRY_COMPARE(wiz.yours(DeviceList::BarSideRole).toInt(), int(Qt::LeftEdge));
+        QCOMPARE(orko.yours(DeviceList::BarSideRole).toInt(), int(Qt::TopEdge));
+        orko.sync->setBarSide(Qt::BottomEdge); // Moved while connected.
+        QTRY_COMPARE(wiz.yours(DeviceList::BarSideRole).toInt(), int(Qt::BottomEdge));
+        orko.sync->share("from the bottom");
+        QTRY_COMPARE(wiz.copies->count(), 1);
+        QCOMPARE(wiz.copies->at(0).at(3).value<Qt::Edge>(), Qt::BottomEdge);
+
+        // Moved while away: the last known place until it is back.
+        wiz.stop();
+        QTRY_VERIFY(!orko.connected());
+        orko.sync->setBarSide(Qt::RightEdge);
+        wiz.start();
+        QCOMPARE(wiz.yours(DeviceList::BarSideRole).toInt(), int(Qt::BottomEdge));
+        orko.sync->deviceFound(wiz.asFound());
+        QTRY_COMPARE(wiz.yours(DeviceList::BarSideRole).toInt(), int(Qt::RightEdge));
     }
 
     void decliningSharesNothing() {

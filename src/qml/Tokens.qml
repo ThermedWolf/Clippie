@@ -37,7 +37,6 @@ QtObject {
     readonly property int radiusCard: 12
     readonly property int radiusButton: buttonHeight / 2
     readonly property int radiusPanel: radiusCard + spaceLarge
-    readonly property int radiusStrip: stripHeight / 2
 
     readonly property int spaceSmall: 4
     readonly property int spaceMedium: 8
@@ -49,37 +48,45 @@ QtObject {
     readonly property int fontMeta: 12
     readonly property int fontHeading: 18
 
-    readonly property int stripWidth: 120
-    readonly property int stripActiveWidth: 168
-    readonly property int stripHeight: 6
-    readonly property int pulseWidth: 72
+    readonly property int stripLength: 120
+    readonly property int stripActiveLength: 168
+    readonly property int stripThickness: 6
+    // On the left and right the pointer comes in from the side, with less length to aim at.
+    readonly property int stripThicknessUpright: 8
+    readonly property int pulseLength: 72
     readonly property int buttonHeight: 32
+    // A button that shows only its icon.
+    readonly property int iconButtonSize: 40
+    readonly property int iconSize: 20
+    // How wide a problem may be below those buttons.
+    readonly property int uprightTextWidth: 160
     readonly property int settingHeight: 44
     readonly property int swatchSize: 32
     readonly property int focusRing: 2
     readonly property int cardHeight: 88
+    readonly property int uprightCardWidth: 176
     readonly property int gridRows: 3
     readonly property int maxPanelWidth: 920
+    readonly property int panelHeight: 400
+    readonly property int uprightPanelHeight: 600
     readonly property int maxSettingsWidth: 640
 
     readonly property int flightMinWidth: 72
     readonly property int flightMinHeight: 36
     readonly property int flightMaxWidth: 420
     readonly property int flightMaxHeight: 160
-    // Just below a desktop panel, where the bar docks.
-    readonly property int flightTargetY: 26
+    // The desktop's own panels, which the bar keeps clear of.
+    readonly property int topPanelHeight: 26
+    readonly property int taskbarHeight: 48
 
-    // The pop-up that shows what the held keys do, below where the bar docks.
-    readonly property int hintsTop: flightTargetY + spaceSection
     readonly property int keyCapSize: 24
     readonly property int fontKey: 13
     // A paste that comes from the bar shows only its number.
     readonly property int numberCardSize: 48
 
-    // The card that shows which device sent a copy, and how far below the bar's top it rests.
+    // The card that shows which device sent a copy.
     readonly property int arrivalWidth: 72
     readonly property int arrivalHeight: 48
-    readonly property int arrivalTop: stripHeight + spaceMedium
 
     readonly property int durationFast: animated ? 120 : 0
     readonly property int durationPanel: animated ? 220 : 0

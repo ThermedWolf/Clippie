@@ -3,6 +3,7 @@
 #include <QFlags>
 #include <QList>
 #include <QSet>
+#include <Qt>
 
 // Decides what a key press means for Clippie's shortcuts, on desktops where
 // Clippie sees the keys itself. It knows nothing about any operating system.
@@ -18,7 +19,7 @@ public:
     static constexpr qint64 LongestWaitMs = 10000;
 
     // Numbered as Windows does.
-    enum Arrow { LeftKey = 0x25, RightKey = 0x27, DownKey = 0x28 };
+    enum Arrow { LeftKey = 0x25, UpKey = 0x26, RightKey = 0x27, DownKey = 0x28 };
 
     enum class Action { None, OpenHistory, QueuePaste, StartDrag, MoveInBar };
     struct Outcome {
@@ -28,8 +29,8 @@ public:
 
     // `taken` keys belong to another program and are left alone.
     void setKeys(Modifiers chord, int historyKey, const QSet<int> &taken);
-    // While on, the arrow keys go to the bar, repeats included.
-    void setCatchesArrows(bool catches) { m_catchesArrows = catches; }
+    // These arrow keys go to the bar, repeats included. Each is named by the edge it points to.
+    void setCaughtArrows(Qt::Edges arrows) { m_caughtArrows = arrows; }
     bool isChord(Modifiers held) const { return m_chord && held == m_chord; }
     bool usesDrag() const { return !m_taken.contains(DragKey); }
 
@@ -44,7 +45,7 @@ public:
 private:
     Modifiers m_chord;
     int m_historyKey = 0;
-    bool m_catchesArrows = false;
+    Qt::Edges m_caughtArrows;
     QSet<int> m_taken;
     QSet<int> m_swallowed;
     QList<int> m_waiting;

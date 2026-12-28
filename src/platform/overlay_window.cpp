@@ -21,6 +21,20 @@ using LayerWindow = LayerShellQt::Window;
 LayerWindow *layerWindow(QWindow *window) {
     return QGuiApplication::platformName().startsWith(QLatin1String("wayland")) ? LayerWindow::get(window) : nullptr;
 }
+
+LayerWindow::Anchor anchorOf(Qt::Edge edge) {
+    switch (edge) {
+    case Qt::LeftEdge:
+        return LayerWindow::AnchorLeft;
+    case Qt::RightEdge:
+        return LayerWindow::AnchorRight;
+    case Qt::BottomEdge:
+        return LayerWindow::AnchorBottom;
+    case Qt::TopEdge:
+        break;
+    }
+    return LayerWindow::AnchorTop;
+}
 #endif
 
 #ifdef Q_OS_WIN
@@ -62,9 +76,7 @@ OverlayWindow::OverlayWindow(QWindow *parent) : QQuickWindow(parent) {
     if (auto *layer = layerWindow(this)) {
         layer->setScope(QStringLiteral("clippie"));
         layer->setLayer(LayerWindow::LayerTop);
-        layer->setAnchors(LayerWindow::AnchorTop);
-        // Zero keeps clear of panels without reserving space for the bar itself.
-        layer->setExclusiveZone(0);
+        applyAnchors();
         layer->setKeyboardInteractivity(LayerWindow::KeyboardInteractivityNone);
         return;
     }
@@ -73,6 +85,7 @@ OverlayWindow::OverlayWindow(QWindow *parent) : QQuickWindow(parent) {
     connect(this, &QWindow::widthChanged, this, &OverlayWindow::placeOnScreen);
     connect(this, &QWindow::heightChanged, this, &OverlayWindow::placeOnScreen);
     connect(this, &QWindow::screenChanged, this, &OverlayWindow::placeOnScreen);
+    connect(this, &OverlayWindow::edgeChanged, this, &OverlayWindow::placeOnScreen);
     connect(this, &OverlayWindow::coversScreenChanged, this, &OverlayWindow::placeOnScreen);
     if (screen())
         connect(screen(), &QScreen::availableGeometryChanged, this, &OverlayWindow::placeOnScreen);
@@ -106,7 +119,36 @@ void OverlayWindow::placeOnScreen() {
     if (!screen())
         return;
     const QRect area = m_coversScreen ? screen()->geometry() : screen()->availableGeometry();
-    setPosition(area.x() + (area.width() - width()) / 2, area.y());
+    QPoint place = area.topLeft() + QPoint(area.width() - width(), area.height() - height()) / 2;
+    if (m_edge == Qt::LeftEdge)
+        place.setX(area.x());
+    else if (m_edge == Qt::RightEdge)
+        place.setX(area.x() + area.width() - width());
+    else if (m_edge == Qt::BottomEdge)
+        place.setY(area.y() + area.height() - height());
+    else
+        place.setY(area.y());
+    setPosition(place);
+}
+
+void OverlayWindow::applyAnchors() {
+#ifdef CLIPPIE_LINUX_DESKTOP
+    if (auto *layer = layerWindow(this)) {
+        const LayerWindow::Anchors all{LayerWindow::AnchorTop, LayerWindow::AnchorBottom, LayerWindow::AnchorLeft, LayerWindow::AnchorRight};
+        layer->setAnchors(m_coversScreen ? all : LayerWindow::Anchors(anchorOf(m_edge)));
+        // Zero keeps clear of panels without reserving space for the bar itself.
+        layer->setExclusiveZone(m_coversScreen ? -1 : 0);
+    }
+#endif
+    update(); // As in setGrabsKeyboard.
+}
+
+void OverlayWindow::setEdge(Qt::Edge edge) {
+    if (m_edge == edge)
+        return;
+    m_edge = edge;
+    applyAnchors();
+    emit edgeChanged();
 }
 
 void OverlayWindow::setInputArea(const QRect &area) {
@@ -153,15 +195,7 @@ void OverlayWindow::setCoversScreen(bool covers) {
     if (m_coversScreen == covers)
         return;
     m_coversScreen = covers;
-#ifdef CLIPPIE_LINUX_DESKTOP
-    if (auto *layer = layerWindow(this)) {
-        LayerWindow::Anchors anchors = LayerWindow::AnchorTop;
-        if (covers)
-            anchors |= LayerWindow::Anchors(LayerWindow::AnchorBottom) | LayerWindow::AnchorLeft | LayerWindow::AnchorRight;
-        layer->setAnchors(anchors);
-        layer->setExclusiveZone(covers ? -1 : 0);
-    }
-#endif
+    applyAnchors();
     emit coversScreenChanged();
 }
 

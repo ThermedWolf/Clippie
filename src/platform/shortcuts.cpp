@@ -28,10 +28,10 @@ void Shortcuts::setCopiesEveryDrag(bool every) {
         applyKeys();
 }
 
-void Shortcuts::setCatchesArrows(bool catches) {
-    if (m_catchesArrows == catches)
+void Shortcuts::setCaughtArrows(Qt::Edges arrows) {
+    if (m_caughtArrows == arrows)
         return;
-    m_catchesArrows = catches;
+    m_caughtArrows = arrows;
     applyArrows();
 }
 

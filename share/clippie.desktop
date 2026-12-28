@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Clippie
-Comment=Clipboard history in a bar at the top of your screen
+Comment=Clipboard history in a bar at the edge of your screen
 Comment[nl]=Klembordgeschiedenis in een balk boven aan je scherm
 Exec=clippie
 Icon=clippie

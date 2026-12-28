@@ -194,6 +194,173 @@ private slots:
         QCOMPARE(bar.warnings, QStringList());
     }
 
+    void everySideHasItsOwnLayout_data() {
+        QTest::addColumn<Qt::Edge>("side");
+        QTest::newRow("top") << Qt::TopEdge;
+        QTest::newRow("left") << Qt::LeftEdge;
+        QTest::newRow("right") << Qt::RightEdge;
+        QTest::newRow("bottom") << Qt::BottomEdge;
+    }
+
+    void everySideHasItsOwnLayout() {
+        QFETCH(Qt::Edge, side);
+        const bool upright = side == Qt::LeftEdge || side == Qt::RightEdge;
+        Bar bar(20);
+        bar.settings.setAnimateBar(false);
+        bar.settings.setBarSide(side);
+        bar.controller.setSide(side); // As main.cpp does.
+        QVERIFY(QTest::qWaitForWindowExposed(bar.window));
+        QCOMPARE(bar.window->edge(), side);
+        const QSizeF size = bar.window->size();
+        // How far something is from the bar's own edge of an area of `outer`.
+        const auto gap = [side](const QRectF &inner, const QSizeF &outer) {
+            if (side == Qt::LeftEdge)
+                return inner.left();
+            if (side == Qt::RightEdge)
+                return outer.width() - inner.right();
+            return side == Qt::TopEdge ? inner.top() : outer.height() - inner.bottom();
+        };
+        const auto placeOf = [](QQuickItem *item) { return item->mapRectToScene({0, 0, item->width(), item->height()}); };
+
+        QTRY_COMPARE(placeOf(bar.item("panel")), QRectF(bar.window->inputArea()));
+        QCOMPARE(bar.window->inputArea().size(), upright ? QSize(8, 120) : QSize(120, 6));
+        QCOMPARE(gap(placeOf(bar.item("panel")), size), 0.0);
+
+        bar.controller.setHovered(true);
+        QTRY_COMPARE(placeOf(bar.item("panel")), QRectF(bar.window->inputArea()));
+        QCOMPARE(gap(placeOf(bar.item("panel")), size), 0.0);
+        const QRectF first = placeOf(bar.item("historyButton")), last = placeOf(bar.item("settingsButton"));
+        QVERIFY(upright ? first.bottom() < last.top() && first.left() == last.left() : first.right() < last.left());
+        QVERIFY(bar.item("panel")->boundingRect().height() >= first.height());
+        // Only an icon on the sides, but it still has a name for a screen reader.
+        QCOMPARE(bar.item("historyButton")->property("symbol").toString().isEmpty(), !upright);
+        QCOMPARE(bar.item("historyButton")->property("text").toString(), QStringLiteral("History"));
+        bar.click("pauseButton");
+        QVERIFY(bar.clipboard.paused());
+
+        bar.controller.toggleHistory();
+        auto *list = bar.item("rowList");
+        QTRY_COMPARE(placeOf(bar.item("panel")), QRectF(bar.window->inputArea()));
+        QVERIFY(QRectF({}, size).contains(placeOf(bar.item("panel"))));
+        QCOMPARE(gap(placeOf(bar.item("panel")), size), 0.0);
+        QCOMPARE(list->property("orientation").toInt(), int(upright ? Qt::Vertical : Qt::Horizontal));
+        bar.window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(bar.window));
+        const auto keyOf = [](Qt::Edge edge) {
+            return edge == Qt::LeftEdge ? Qt::Key_Left : edge == Qt::RightEdge ? Qt::Key_Right : edge == Qt::TopEdge ? Qt::Key_Up : Qt::Key_Down;
+        };
+        const Qt::Edge away = side == Qt::LeftEdge ? Qt::RightEdge : side == Qt::RightEdge ? Qt::LeftEdge
+                            : side == Qt::TopEdge ? Qt::BottomEdge : Qt::TopEdge;
+        QTest::keyClick(bar.window, keyOf(away));
+        auto *grid = bar.item("gridList");
+        QTRY_VERIFY(grid->isVisible());
+        QTRY_COMPARE(placeOf(bar.item("panel")), QRectF(bar.window->inputArea()));
+        QVERIFY(QRectF({}, size).contains(placeOf(bar.item("panel"))));
+        // Every further row is further from the bar, and the first one touches the list's side.
+        const auto card = [&](int index) {
+            QQuickItem *cell = nullptr;
+            QMetaObject::invokeMethod(grid, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, cell), Q_ARG(int, index));
+            return cell ? grid->mapRectFromItem(cell->childItems().constFirst(), cell->childItems().constFirst()->boundingRect()) : QRectF();
+        };
+        const QSizeF seen(grid->width() - (upright ? 0 : 8), grid->height() - (upright ? 8 : 0));
+        QCOMPARE(gap(card(0), seen), 0.0);
+        QVERIFY(gap(card(5), seen) > gap(card(4), seen) && gap(card(10), seen) > gap(card(5), seen));
+        for (int i = 0; i < 15; ++i)
+            QVERIFY(QRectF({}, seen).contains(card(i)));
+        QTest::keyClick(bar.window, keyOf(side)); // Back to the row, and closed.
+        QTest::keyClick(bar.window, keyOf(side));
+        QCOMPARE(bar.controller.mode(), BarController::Strip);
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void theWheelScrollsListsThatGoSideways_data() { everySideHasItsOwnLayout_data(); }
+
+    // Qt itself scrolls the ones that go up and down.
+    void theWheelScrollsListsThatGoSideways() {
+        QFETCH(Qt::Edge, side);
+        const bool upright = side == Qt::LeftEdge || side == Qt::RightEdge;
+        Bar bar(60);
+        bar.settings.setAnimateBar(false);
+        bar.settings.setBarSide(side);
+        bar.controller.setSide(side);
+        QVERIFY(QTest::qWaitForWindowExposed(bar.window));
+        bar.controller.toggleHistory();
+        if (side == Qt::LeftEdge)
+            bar.controller.moveRight();
+        else if (side == Qt::RightEdge)
+            bar.controller.moveLeft();
+        QQuickItem *list = bar.item(upright ? "gridList" : "rowList");
+        const auto turn = [&](int notches) {
+            const QPointF middle = list->mapToScene({list->width() / 2, list->height() / 2});
+            QWheelEvent wheel(middle, bar.window->mapToGlobal(middle), {}, {0, notches * 120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(bar.window, &wheel);
+        };
+        const auto isShown = [&](int index) {
+            QQuickItem *cell = nullptr;
+            QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, cell), Q_ARG(int, index));
+            return cell && list->boundingRect().contains(list->mapFromItem(cell, {cell->width() / 2, cell->height() / 2}));
+        };
+        QTRY_VERIFY(list->isVisible() && isShown(0));
+        for (int i = 0; i < 100; ++i)
+            turn(-1);
+        QTRY_VERIFY(isShown(59) && !isShown(0)); // Down goes to the oldest copy, and no further.
+        for (int i = 0; i < 100; ++i)
+            turn(1);
+        QTRY_VERIFY(isShown(0) && !isShown(59));
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void whatMovesGoesToTheBarOnEverySide_data() { everySideHasItsOwnLayout_data(); }
+
+    void whatMovesGoesToTheBarOnEverySide() {
+        QFETCH(Qt::Edge, side);
+        const bool upright = side == Qt::LeftEdge || side == Qt::RightEdge;
+        Bar bar(6);
+        bar.settings.setBarSide(side);
+        bar.controller.setSide(side);
+        const QSizeF screen = bar.window->screen()->size();
+        const auto nearBar = [&](QPointF point, double reach) {
+            if (side == Qt::LeftEdge)
+                return point.x() < reach;
+            if (side == Qt::RightEdge)
+                return point.x() > screen.width() - reach;
+            return side == Qt::TopEdge ? point.y() < reach : point.y() > screen.height() - reach;
+        };
+        auto *flight = bar.window->findChild<OverlayWindow *>("copyFlight");
+        emit bar.clipboard.selectionCopied("dragged", QRect(300, 300, 200, 40));
+        QVERIFY(flight->isVisible());
+        const QRectF end = flight->property("to").toRectF();
+        QCOMPARE(end.size(), upright ? QSizeF(8, 168) : QSizeF(168, 6));
+        QVERIFY(nearBar(end.center(), 60));
+        QTRY_VERIFY(!flight->isVisible());
+
+        auto *arrival = bar.window->findChild<OverlayWindow *>("copyArrival");
+        QCOMPARE(arrival->edge(), side);
+        emit bar.devices.copyReceived("from the phone", false, DeviceKind::Phone, side);
+        auto *card = arrival->findChild<QQuickItem *>("arrivalCard");
+        QTRY_COMPARE(card->size(), QSizeF(72, 48));
+        QVERIFY(QRectF({}, arrival->size()).contains(QRectF(card->position(), card->size())));
+        QTRY_VERIFY(!arrival->isVisible());
+
+        auto *hints = bar.window->findChild<OverlayWindow *>("keyHints");
+        emit bar.shortcuts.keysHeld({});
+        auto *panel = findVisual(hints->contentItem(), "hintsPanel");
+        QTRY_COMPARE(panel->opacity(), 1.0);
+        const QRectF place(panel->position(), panel->size());
+        QVERIFY(QRectF({}, screen).contains(place));
+        QVERIFY(nearBar(place.center(), upright ? screen.width() / 2 : screen.height() / 2));
+        const auto *one = findVisual(panel, "hint-1"), *two = findVisual(panel, "hint-2");
+        QVERIFY(upright ? two->y() > one->y() && two->x() == one->x() : two->x() > one->x());
+
+        emit bar.shortcuts.dragMoved();
+        emit bar.shortcuts.keysReleased();
+        auto *pulse = bar.item("copyPulse");
+        QTRY_VERIFY((upright ? pulse->y() : pulse->x()) > 100);
+        QCOMPARE(upright ? pulse->x() : pulse->y(), 0.0);
+        emit bar.shortcuts.dragEnded();
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
     void keysBrowseAndChoose() {
         Bar bar(12);
         QVERIFY(QTest::qWaitForWindowExposed(bar.window));
@@ -273,16 +440,19 @@ private slots:
         Bar bar(1);
         auto *arrival = bar.window->findChild<OverlayWindow *>("copyArrival");
         QVERIFY(arrival && !arrival->isVisible() && arrival->ignoresPointer());
-        emit bar.devices.copyReceived("from the phone", false, DeviceKind::Phone);
+        emit bar.devices.copyReceived("from the phone", false, DeviceKind::Phone, Qt::LeftEdge);
         QVERIFY(arrival->isVisible());
         auto *picture = arrival->findChild<QQuickItem *>("arrivalPicture");
         QCOMPARE(picture->property("kind").toInt(), int(DeviceKind::Phone));
+        // Its little bar stands where that phone has it.
+        auto *pictureBar = arrival->findChild<QQuickItem *>("pictureBar");
+        QVERIFY(pictureBar->height() > pictureBar->width() && pictureBar->x() < pictureBar->parentItem()->width() / 3);
         auto *card = arrival->findChild<QQuickItem *>("arrivalCard");
         QTRY_COMPARE(card->y(), 14.0);
         QTRY_VERIFY(!arrival->isVisible());
         QCOMPARE(bar.window->inputArea().width(), 168); // Lit again as the card merges.
 
-        emit bar.devices.privateCopyReceived("secret", DeviceKind::Laptop);
+        emit bar.devices.privateCopyReceived("secret", DeviceKind::Laptop, Qt::TopEdge);
         QVERIFY(arrival->isVisible());
         QCOMPARE(picture->property("kind").toInt(), int(DeviceKind::Laptop));
         bar.controller.toggleHistory();
@@ -293,15 +463,15 @@ private slots:
     void onlyACopyThatCanBePastedIsAnnounced() {
         Bar bar(1);
         auto *arrival = bar.window->findChild<OverlayWindow *>("copyArrival");
-        emit bar.devices.copyReceived("missed while away", true, DeviceKind::Phone);
+        emit bar.devices.copyReceived("missed while away", true, DeviceKind::Phone, Qt::TopEdge);
         bar.clipboard.setPaused(true);
-        emit bar.devices.copyReceived("while paused", false, DeviceKind::Phone);
+        emit bar.devices.copyReceived("while paused", false, DeviceKind::Phone, Qt::TopEdge);
         bar.clipboard.setPaused(false);
         bar.settings.setAnimateCopy(false);
-        emit bar.devices.copyReceived("without animations", false, DeviceKind::Phone);
+        emit bar.devices.copyReceived("without animations", false, DeviceKind::Phone, Qt::TopEdge);
         QVERIFY(!arrival->isVisible());
         bar.settings.setAnimateCopy(true);
-        emit bar.devices.copyReceived("from an unknown device", false, DeviceKind::Unknown);
+        emit bar.devices.copyReceived("from an unknown device", false, DeviceKind::Unknown, Qt::TopEdge);
         QVERIFY(arrival->isVisible());
         QCOMPARE(bar.warnings, QStringList());
     }
@@ -416,6 +586,11 @@ private slots:
         Bar::click(window, find("autostartSwitch"));
         QVERIFY(bar.autostart.enabled());
         openTab(window, "tab-appearance");
+        Bar::click(window, find("barSide-right"));
+        QCOMPARE(bar.settings.barSide(), Qt::RightEdge);
+        QCOMPARE(bar.window->edge(), Qt::RightEdge);
+        Bar::click(window, find("barSide-top"));
+        QCOMPARE(bar.window->edge(), Qt::TopEdge);
         Bar::click(window, find("animateBarSwitch"));
         Bar::click(window, find("animateCopySwitch"));
         Bar::click(window, find("animatePasteSwitch"));

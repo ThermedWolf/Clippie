@@ -78,7 +78,7 @@ QString settingsPath() {
 
 QByteArray commandFromArguments(const QCoreApplication &app) {
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("Clipboard history in a bar at the top of your screen."));
+    parser.setApplicationDescription(QStringLiteral("Clipboard history in a bar at the edge of your screen."));
     parser.addHelpOption();
     parser.addVersionOption();
     const QCommandLineOption history(QStringLiteral("history"), QStringLiteral("Show or hide the history (default)."));
@@ -146,11 +146,13 @@ int main(int argc, char *argv[]) {
 
     const auto applySettings = [&] {
         translator.setLanguage(settings.language());
+        bar.setSide(settings.barSide());
         // While paused, only a drag with the keys held is a request to copy.
         shortcuts.setCopiesEveryDrag(settings.copyEveryDrag() && !clipboard.paused());
         shortcuts.setKeys(settings.modifiers(), settings.historyKey());
         shortcuts.setAimsAtField(settings.animatePaste());
         paster.setTypingAnimated(settings.animateTyping());
+        devices.setBarSide(settings.barSide());
         devices.setDiscoverable(settings.discoverable());
         clipboard.setReportsPrivate(settings.sharePrivate());
         if (!settings.sharePrivate())
@@ -210,9 +212,10 @@ int main(int argc, char *argv[]) {
         QTimer::singleShot(delay, &paster, [&paster, text] { paster.paste(text); });
     });
     QObject::connect(&bar, &BarController::modeChanged, &shortcuts,
-                     [&] { shortcuts.setCatchesArrows(bar.mode() == BarController::Buttons); });
+                     [&] { shortcuts.setCaughtArrows(bar.mode() == BarController::Buttons ? bar.usedArrows() : Qt::Edges()); });
     QObject::connect(&shortcuts, &Shortcuts::leftPressed, &bar, &BarController::moveLeft);
     QObject::connect(&shortcuts, &Shortcuts::rightPressed, &bar, &BarController::moveRight);
+    QObject::connect(&shortcuts, &Shortcuts::upPressed, &bar, &BarController::moveUp);
     QObject::connect(&shortcuts, &Shortcuts::downPressed, &bar, &BarController::moveDown);
     QObject::connect(&shortcuts, &Shortcuts::dragStarted, &clipboard, &ClipboardMonitor::beginSelection);
     QObject::connect(&shortcuts, &Shortcuts::dragFinished, &clipboard, &ClipboardMonitor::finishSelection);

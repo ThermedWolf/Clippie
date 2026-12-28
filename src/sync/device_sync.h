@@ -63,6 +63,8 @@ public:
     // Whether devices that are not the user's can see this one. Without that and
     // without own devices, nothing touches the network.
     void setDiscoverable(bool discoverable);
+    // Where this device has its bar, for its picture on the others.
+    void setBarSide(Qt::Edge side);
     // Sends a copy to every device that syncs, now or once it is back.
     void share(const QString &text);
     // Offers a password to the devices that may have it. It is only sent to those
@@ -91,15 +93,17 @@ signals:
     void searchingChanged();
     void pairingChanged();
     void problemChanged();
-    // `late` copies were made while this device was away. `kind` is that of the sender.
-    void copyReceived(const QString &text, bool late, DeviceKind::Kind kind);
+    // `late` copies were made while this device was away. `kind` and
+    // `barSide` are those of the sender.
+    void copyReceived(const QString &text, bool late, DeviceKind::Kind kind, Qt::Edge barSide);
     // Never to be saved.
-    void privateCopyReceived(const QString &text, DeviceKind::Kind kind);
+    void privateCopyReceived(const QString &text, DeviceKind::Kind kind, Qt::Edge barSide);
 
 private:
     struct Device {
         QString name;
         DeviceKind::Kind kind = DeviceKind::Unknown;
+        Qt::Edge barSide = Qt::TopEdge;
         bool sync = true;
         bool syncThere = true;
         // The password it was told to send, and when.
@@ -171,6 +175,7 @@ private:
     DeviceFinder m_finder;
     Server m_server{*this};
     bool m_discoverable = false;
+    Qt::Edge m_barSide = Qt::TopEdge;
     QMap<QString, Device> m_devices;
     QMap<QString, FoundDevice> m_nearby;
     QList<PeerConnection *> m_strangers;

@@ -1,7 +1,9 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 
-// The colors of the bar, and what moves.
+// Where the bar sits, its colors, and what moves.
 ColumnLayout {
     id: page
 
@@ -9,6 +11,51 @@ ColumnLayout {
     required property Settings settings
 
     spacing: tokens.spaceSection
+
+    SettingsSection {
+        tokens: page.tokens
+        title: qsTr("Bar position")
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: page.tokens.spaceMedium
+
+            Repeater {
+                model: [
+                    {
+                        side: Qt.TopEdge,
+                        id: "top",
+                        name: qsTr("Top")
+                    },
+                    {
+                        side: Qt.LeftEdge,
+                        id: "left",
+                        name: qsTr("Left")
+                    },
+                    {
+                        side: Qt.RightEdge,
+                        id: "right",
+                        name: qsTr("Right")
+                    },
+                    {
+                        side: Qt.BottomEdge,
+                        id: "bottom",
+                        name: qsTr("Bottom")
+                    }
+                ]
+
+                delegate: ChoiceButton {
+                    required property var modelData
+
+                    objectName: "barSide-" + modelData.id
+                    tokens: page.tokens
+                    text: modelData.name
+                    chosen: page.settings.barSide === modelData.side
+                    onClicked: page.settings.barSide = modelData.side
+                }
+            }
+        }
+    }
 
     SettingsSection {
         tokens: page.tokens
@@ -88,7 +135,7 @@ ColumnLayout {
         SettingSwitch {
             objectName: "animateCopySwitch"
             tokens: page.tokens
-            text: qsTr("Animate new copies at the top of the screen")
+            text: qsTr("Show new copies going to the bar")
             checked: page.settings.animateCopy
             onToggled: page.settings.animateCopy = checked
         }

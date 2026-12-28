@@ -16,7 +16,9 @@ class OverlayWindow : public QQuickWindow {
     Q_PROPERTY(QRect inputArea READ inputArea WRITE setInputArea NOTIFY inputAreaChanged)
     // Takes the keyboard and rises above fullscreen apps.
     Q_PROPERTY(bool grabsKeyboard READ grabsKeyboard WRITE setGrabsKeyboard NOTIFY grabsKeyboardChanged)
-    // Covers the whole screen instead of docking to its top edge.
+    // The edge of the screen it docks to, in the middle of that edge.
+    Q_PROPERTY(Qt::Edge edge READ edge WRITE setEdge NOTIFY edgeChanged)
+    // Covers the whole screen instead of docking to an edge.
     Q_PROPERTY(bool coversScreen READ coversScreen WRITE setCoversScreen NOTIFY coversScreenChanged)
     // Stays visible over an app that fills the screen, without taking the keyboard.
     Q_PROPERTY(bool aboveFullscreen READ aboveFullscreen WRITE setAboveFullscreen NOTIFY aboveFullscreenChanged)
@@ -31,6 +33,8 @@ public:
     void setInputArea(const QRect &area);
     bool grabsKeyboard() const { return m_grabsKeyboard; }
     void setGrabsKeyboard(bool grabs);
+    Qt::Edge edge() const { return m_edge; }
+    void setEdge(Qt::Edge edge);
     bool coversScreen() const { return m_coversScreen; }
     void setCoversScreen(bool covers);
     bool aboveFullscreen() const { return m_aboveFullscreen; }
@@ -49,6 +53,7 @@ signals:
     void keyboardLost();
     void inputAreaChanged();
     void grabsKeyboardChanged();
+    void edgeChanged();
     void coversScreenChanged();
     void aboveFullscreenChanged();
     void ignoresPointerChanged();
@@ -58,6 +63,7 @@ protected:
 
 private:
     void placeOnScreen();
+    void applyAnchors();
     void takeKeyboard();
     void returnKeyboard();
     // Windows only: goes behind an app that fills the screen, such as a video.
@@ -65,6 +71,7 @@ private:
     void updateStacking();
 
     QRect m_inputArea;
+    Qt::Edge m_edge = Qt::TopEdge;
     QTimer m_maskShrink;
     QTimer m_checkStacking;
     quintptr m_previousWindow = 0;

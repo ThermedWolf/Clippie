@@ -6,6 +6,8 @@
 #include <QStringList>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+#include "bar_side.h"
+
 // The user's choices, saved as soon as they change. Unusable values, such as
 // from a hand-edited file, are ignored and leave the previous choice in place.
 class Settings : public QObject {
@@ -15,6 +17,8 @@ class Settings : public QObject {
     // Empty colors follow the desktop theme.
     Q_PROPERTY(QString barColor READ barColor WRITE setBarColor NOTIFY changed)
     Q_PROPERTY(QString accentColor READ accentColor WRITE setAccentColor NOTIFY changed)
+    // The edge of the screen the bar sits on.
+    Q_PROPERTY(Qt::Edge barSide READ barSide WRITE setBarSide NOTIFY changed)
     Q_PROPERTY(bool animateBar READ animateBar WRITE setAnimateBar NOTIFY changed)
     Q_PROPERTY(bool animateCopy READ animateCopy WRITE setAnimateCopy NOTIFY changed)
     Q_PROPERTY(bool animateTyping READ animateTyping WRITE setAnimateTyping NOTIFY changed)
@@ -42,6 +46,8 @@ public:
     void setBarColor(const QString &color);
     QString accentColor() const { return m_accentColor; }
     void setAccentColor(const QString &color);
+    Qt::Edge barSide() const { return BarSide::fromName(m_barSide); }
+    void setBarSide(Qt::Edge side);
     bool animateBar() const { return m_animateBar; }
     void setAnimateBar(bool animate);
     bool animateCopy() const { return m_animateCopy; }
@@ -81,6 +87,7 @@ private:
     QSettings m_file;
     QString m_barColor;
     QString m_accentColor;
+    QString m_barSide = BarSide::nameOf(Qt::TopEdge);
     bool m_animateBar = true;
     bool m_animateCopy = true;
     bool m_animateTyping = true;

@@ -1,12 +1,14 @@
 import QtQuick
 
-// Shows where a dragged selection went: a card lifts off it and curves up into the bar.
+// Shows where a dragged selection went: a card lifts off it and curves into the bar.
 OverlayWindow {
     id: flight
 
     required property Tokens tokens
+    required property Dock dock
     property string text: ""
     property rect from
+    readonly property rect to: dock.litStrip(width, height)
 
     // `area` is in desktop coordinates; this window covers one screen.
     function fly(copied: string, area: rect): void {
@@ -37,7 +39,7 @@ OverlayWindow {
             id: card
             objectName: "flightCard"
             clip: true
-            radius: Math.min(flight.tokens.radiusCard, height / 2)
+            radius: Math.min(flight.tokens.radiusCard, width / 2, height / 2)
             color: flight.tokens.surface
             border.width: 2
             border.color: flight.tokens.accent
@@ -67,39 +69,39 @@ OverlayWindow {
             property: "opacity"
             value: 1
         }
-        // The different easings sideways and upward are what bend the path.
+        // The different easings along the bar and towards it are what bend the path.
         ParallelAnimation {
             NumberAnimation {
                 target: card
                 property: "x"
                 from: flight.from.x
-                to: (flight.width - flight.tokens.stripActiveWidth) / 2
+                to: flight.to.x
                 duration: flight.tokens.durationFlight
-                easing.type: Easing.InOutSine
+                easing.type: flight.dock.upright ? Easing.InCubic : Easing.InOutSine
             }
             NumberAnimation {
                 target: card
                 property: "y"
                 from: flight.from.y
-                to: flight.tokens.flightTargetY
+                to: flight.to.y
                 duration: flight.tokens.durationFlight
-                easing.type: Easing.InCubic
+                easing.type: flight.dock.upright ? Easing.InOutSine : Easing.InCubic
             }
             NumberAnimation {
                 target: card
                 property: "width"
                 from: flight.from.width
-                to: flight.tokens.stripActiveWidth
+                to: flight.to.width
                 duration: flight.tokens.durationFlight
-                easing.type: Easing.InOutSine
+                easing.type: flight.dock.upright ? Easing.InCubic : Easing.InOutSine
             }
             NumberAnimation {
                 target: card
                 property: "height"
                 from: flight.from.height
-                to: flight.tokens.stripHeight
+                to: flight.to.height
                 duration: flight.tokens.durationFlight
-                easing.type: Easing.InCubic
+                easing.type: flight.dock.upright ? Easing.InOutSine : Easing.InCubic
             }
             NumberAnimation {
                 target: label

@@ -9,6 +9,7 @@ OverlayWindow {
     id: hints
 
     required property Tokens tokens
+    required property Dock dock
     required property HistoryModel history
     required property Shortcuts shortcuts
     required property string historyKey
@@ -43,8 +44,7 @@ OverlayWindow {
         const number = index + 1;
         const place = opened ? copies.findIndex(copy => copy.number === number) : -1;
         const card = place >= 0 ? cards.itemAt(place) as HintCard : null;
-        const strip = Qt.rect((scene.width - tokens.stripActiveWidth) / 2, tokens.flightTargetY, tokens.stripActiveWidth, tokens.stripHeight);
-        const from = card ? scene.mapFromItem(card, 0, 0, card.width, card.height) : strip;
+        const from = card ? scene.mapFromItem(card, 0, 0, card.width, card.height) : dock.litStrip(scene.width, scene.height);
         if (card)
             card.opacity = 0; // It is the one that flies now.
         flights.append({
@@ -102,10 +102,20 @@ OverlayWindow {
             id: panel
             objectName: "hintsPanel"
 
-            readonly property int cardWidth: Math.floor((Math.min(hints.tokens.maxPanelWidth, scene.width - 2 * hints.tokens.spaceExtraLarge) - 2 * hints.tokens.spaceLarge + hints.tokens.spaceMedium) / hints.cardsShown) - hints.tokens.spaceMedium
+            readonly property int cardWidth: hints.dock.upright ? hints.tokens.uprightCardWidth : Math.floor((Math.min(hints.tokens.maxPanelWidth, scene.width - 2 * hints.tokens.spaceExtraLarge) - 2 * hints.tokens.spaceLarge + hints.tokens.spaceMedium) / hints.cardsShown) - hints.tokens.spaceMedium
 
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: hints.tokens.hintsTop - (hints.opened ? 0 : hints.tokens.spaceMedium)
+            // Below each other they may not fit a small screen at full height.
+            readonly property int cardHeight: {
+                if (!hints.dock.upright)
+                    return hints.tokens.cardHeight;
+                const room = scene.height - 2 * hints.tokens.spaceSection - keyList.height - 3 * hints.tokens.spaceLarge;
+                return Math.min(hints.tokens.cardHeight, Math.floor((room + hints.tokens.spaceMedium) / hints.cardsShown) - hints.tokens.spaceMedium);
+            }
+            // It slides a little way out of the bar.
+            property real gap: hints.dock.panelGap + hints.tokens.spaceSection - (hints.opened ? 0 : hints.tokens.spaceMedium)
+
+            x: hints.dock.placeX(scene.width, width, gap)
+            y: hints.dock.placeY(scene.height, height, gap)
             width: content.width + 2 * hints.tokens.spaceLarge
             height: content.height + 2 * hints.tokens.spaceLarge
             opacity: hints.opened ? 1 : 0
@@ -122,7 +132,7 @@ OverlayWindow {
                     easing.type: Easing.OutCubic
                 }
             }
-            Behavior on y {
+            Behavior on gap {
                 NumberAnimation {
                     duration: hints.opened ? hints.tokens.durationPanel : hints.tokens.durationFast
                     easing.type: Easing.OutCubic
@@ -135,8 +145,9 @@ OverlayWindow {
                 y: hints.tokens.spaceLarge
                 spacing: hints.tokens.spaceLarge
 
-                Row {
+                Grid {
                     anchors.horizontalCenter: parent.horizontalCenter
+                    columns: hints.dock.upright ? 1 : hints.cardsShown
                     spacing: hints.tokens.spaceMedium
                     visible: hints.copies.length > 0
 
@@ -152,7 +163,7 @@ OverlayWindow {
                             number: modelData.number
                             preview: modelData.preview
                             width: panel.cardWidth
-                            height: hints.tokens.cardHeight
+                            height: panel.cardHeight
                         }
                     }
                 }
@@ -164,10 +175,15 @@ OverlayWindow {
                     textFormat: Text.PlainText
                     color: hints.tokens.text
                     font.pixelSize: hints.tokens.fontBody
+                    width: hints.dock.upright ? panel.cardWidth : implicitWidth
+                    wrapMode: Text.WordWrap
                 }
-                Row {
+                Grid {
+                    id: keyList
                     anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: hints.tokens.spaceExtraLarge
+                    columns: hints.dock.upright ? 1 : 3
+                    columnSpacing: hints.tokens.spaceExtraLarge
+                    rowSpacing: hints.tokens.spaceMedium
 
                     KeyHint {
                         objectName: "hintOlder"

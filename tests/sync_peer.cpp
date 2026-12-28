@@ -8,6 +8,7 @@
 #include <iostream>
 #include <string>
 
+#include "bar_side.h"
 #include "device_sync.h"
 
 namespace {
@@ -28,7 +29,8 @@ void reportState(DeviceSync &sync) {
                            : sync.confirming()             ? QStringLiteral("confirming")
                                                            : QStringLiteral("-");
     const auto kind = yours.count() ? yours.data(yours.index(0), DeviceList::KindRole).value<DeviceKind::Kind>() : DeviceKind::Unknown;
-    report({"state", question, code, status, DeviceKind::nameOf(kind)});
+    const auto side = yours.count() ? yours.data(yours.index(0), DeviceList::BarSideRole).value<Qt::Edge>() : Qt::TopEdge;
+    report({"state", question, code, status, DeviceKind::nameOf(kind), BarSide::nameOf(side)});
 }
 
 void obey(DeviceSync &sync, const QStringList &words) {
@@ -49,6 +51,8 @@ void obey(DeviceSync &sync, const QStringList &words) {
         sync.sharePrivate(fromHex(first));
     else if (command == "sync")
         sync.setSync(first, words.value(2) == "on");
+    else if (command == "bar")
+        sync.setBarSide(BarSide::fromName(first));
     else if (command == "remove")
         sync.remove(first);
     else

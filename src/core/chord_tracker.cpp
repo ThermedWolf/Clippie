@@ -2,6 +2,25 @@
 
 #include <utility>
 
+namespace {
+
+Qt::Edges directionOf(int key) {
+    switch (key) {
+    case ChordTracker::LeftKey:
+        return Qt::LeftEdge;
+    case ChordTracker::UpKey:
+        return Qt::TopEdge;
+    case ChordTracker::RightKey:
+        return Qt::RightEdge;
+    case ChordTracker::DownKey:
+        return Qt::BottomEdge;
+    default:
+        return {};
+    }
+}
+
+} // namespace
+
 void ChordTracker::setKeys(Modifiers chord, int historyKey, const QSet<int> &taken) {
     m_chord = chord;
     m_historyKey = historyKey;
@@ -10,7 +29,7 @@ void ChordTracker::setKeys(Modifiers chord, int historyKey, const QSet<int> &tak
 }
 
 ChordTracker::Outcome ChordTracker::press(int key, Modifiers held, qint64 now, bool wasDown) {
-    if (m_catchesArrows && !held && !wasDown && (key == LeftKey || key == RightKey || key == DownKey)) {
+    if (!held && !wasDown && (m_caughtArrows & directionOf(key))) {
         m_swallowed << key;
         return {Action::MoveInBar, true};
     }

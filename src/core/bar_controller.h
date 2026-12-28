@@ -24,7 +24,7 @@ class BarController : public QObject {
 public:
     enum Mode { Strip, Buttons, Question, Row, Grid };
     Q_ENUM(Mode)
-    // From left to right.
+    // From left to right, or from top to bottom.
     enum Button { HistoryButton, PauseButton, ClearButton, SettingsButton };
     Q_ENUM(Button)
 
@@ -39,6 +39,11 @@ public:
     int columns() const { return Columns; }
     void setClipCount(int count);
     void setQuestionWaiting(bool waiting);
+    // The edge the bar sits on. The arrow key that points away from it shows more, the
+    // one that points to it goes back, and the other two select.
+    void setSide(Qt::Edge side);
+    // The arrow keys that do something on the hovered bar, each as the edge it points to.
+    Qt::Edges usedArrows() const { return Qt::Edges(Qt::TopEdge | Qt::BottomEdge | Qt::LeftEdge | Qt::RightEdge) & ~Qt::Edges(m_side); }
 
     Q_INVOKABLE void setHovered(bool hovered);
     Q_INVOKABLE void toggleHistory();
@@ -59,10 +64,15 @@ signals:
     void settingsRequested();
 
 private:
+    void move(Qt::Edge direction);
+    void step(int distance);
+    void showMore();
+    void goBack();
     void setMode(Mode mode);
     void select(int index);
     void activateButton(int button);
 
+    Qt::Edge m_side = Qt::TopEdge;
     Mode m_mode = Strip;
     int m_selected = 0;
     int m_activeButton = -1;

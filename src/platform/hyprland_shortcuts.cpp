@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 #include "hyprctl.h"
@@ -27,14 +28,30 @@ QString sessionScript() {
     return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
 }
 
-// As the script calls them, by keycode. They are used on their own.
-const QHash<int, QString> &arrows() {
-    static const QHash<int, QString> names{{113, "Left"}, {114, "Right"}, {116, "Down"}};
-    return names;
-}
+struct Arrow {
+    int keycode;
+    const char *name; // As the script calls it.
+    Qt::Edge direction;
+    void (Shortcuts::*pressed)();
+};
+
+// They are used on their own, without other keys.
+constexpr Arrow Arrows[]{{113, "Left", Qt::LeftEdge, &Shortcuts::leftPressed},
+                         {114, "Right", Qt::RightEdge, &Shortcuts::rightPressed},
+                         {111, "Up", Qt::TopEdge, &Shortcuts::upPressed},
+                         {116, "Down", Qt::BottomEdge, &Shortcuts::downPressed}};
 
 bool isArrow(const QString &key) {
-    return arrows().values().contains(key);
+    return std::any_of(std::begin(Arrows), std::end(Arrows), [&](const Arrow &arrow) { return key == QLatin1String(arrow.name); });
+}
+
+// The Lua table with those the bar uses.
+QString arrowTable(Qt::Edges arrows) {
+    QString table;
+    for (const Arrow &arrow : Arrows)
+        if (arrows & arrow.direction)
+            table += QStringLiteral("%1 = true, ").arg(QLatin1String(arrow.name));
+    return QStringLiteral("{ %1}").arg(table);
 }
 
 // The key part of a binding, always spelled the same way. Configs may name keys
@@ -44,9 +61,9 @@ QString keyOf(const QJsonObject &bind) {
     if (digit >= 1 && digit <= Shortcuts::PasteShortcuts)
         return QString::number(digit);
     const QString key = bind.value("key").toString();
-    for (const auto [code, name] : arrows().asKeyValueRange())
-        if (bind.value("keycode").toInt() == code || key.compare(name, Qt::CaseInsensitive) == 0)
-            return name;
+    for (const Arrow &arrow : Arrows)
+        if (bind.value("keycode").toInt() == arrow.keycode || key.compare(QLatin1String(arrow.name), Qt::CaseInsensitive) == 0)
+            return QString::fromLatin1(arrow.name);
     return key.size() == 1 ? key.toUpper() : key;
 }
 
@@ -125,11 +142,11 @@ void HyprlandShortcuts::applyKeys() {
 void HyprlandShortcuts::applyArrows() {
     // Calls that overlap could arrive in the wrong order and leave the arrow keys
     // with the bar. finishAdding() comes back here.
-    if (m_adding || !m_added || m_arrowsCaught == catchesArrows())
+    if (m_adding || !m_added || m_arrowsCaught == caughtArrows())
         return;
     m_adding = true;
-    m_arrowsCaught = catchesArrows();
-    const QString script = QStringLiteral("if clippie then clippie.catch_arrows(%1) end").arg(catchesArrows() ? "true" : "false");
+    m_arrowsCaught = caughtArrows();
+    const QString script = QStringLiteral("if clippie then clippie.catch_arrows(%1) end").arg(arrowTable(caughtArrows()));
     Hyprctl::run(this, m_hyprctl, {"eval", script}, [this](bool told, const QByteArray &) {
         if (told) {
             finishRun();
@@ -196,12 +213,9 @@ void HyprlandShortcuts::handleMessage(const QByteArray &message) {
         if (number >= 1 && number <= PasteShortcuts)
             emit copyPicked(number - 1, areaIn(words));
     } else if (name == "arrow" && words.size() == 2) {
-        if (words.at(1) == "Left")
-            emit leftPressed();
-        else if (words.at(1) == "Right")
-            emit rightPressed();
-        else if (words.at(1) == "Down")
-            emit downPressed();
+        for (const Arrow &arrow : Arrows)
+            if (words.at(1) == arrow.name)
+                emit (this->*arrow.pressed)();
     } else if (name == "drag-start") {
         emit dragStarted();
     } else if (name == "drag-move") {
@@ -249,7 +263,7 @@ QString HyprlandShortcuts::startScript(const QStringList &taken) const {
 
 void HyprlandShortcuts::finishAdding(bool added, const QStringList &taken) {
     if (added)
-        m_arrowsCaught = false; // How the script starts.
+        m_arrowsCaught = Qt::Edges(); // How the script starts.
     const bool again = m_addAgain;
     finishRun();
     if (again)
