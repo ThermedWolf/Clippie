@@ -162,6 +162,10 @@ private:
         }
         if (message != WM_LBUTTONDOWN)
             return;
+        if (m_dragging) { // Its release was missed, for example on the lock screen.
+            m_dragging = false;
+            m_hidden.clear();
+        }
         const auto outcome = m_tracker.press(ChordTracker::DragKey, held(), now());
         if (outcome.action != ChordTracker::Action::StartDrag)
             return;
@@ -269,6 +273,7 @@ void WindowsShortcuts::startDrag() {
 
 void WindowsShortcuts::finishDrag(int distance) {
     // A plain click selects nothing, and some editors copy the whole line then.
-    if (distance >= QGuiApplication::styleHints()->startDragDistance())
+    // The hook counts real pixels, and Qt scaled ones.
+    if (distance >= QGuiApplication::styleHints()->startDragDistance() * qGuiApp->devicePixelRatio())
         emit dragFinished(QRect(m_dragStart, QCursor::pos()).normalized());
 }
