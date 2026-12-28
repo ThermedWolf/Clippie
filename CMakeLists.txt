@@ -138,11 +138,14 @@ endif()
 install(TARGETS clippie RUNTIME DESTINATION bin)
 if(WIN32)
     # Everything Clippie needs goes beside it, for the installer to pick up.
-    qt_generate_deploy_qml_app_script(TARGET clippie OUTPUT_SCRIPT deploy_script NO_TRANSLATIONS)
+    # The tool leaves out Qt's OpenSSL plugin unless told otherwise. Windows' own
+    # encryption, which Qt then uses, cannot make the connections between devices.
+    qt_generate_deploy_qml_app_script(TARGET clippie OUTPUT_SCRIPT deploy_script NO_TRANSLATIONS
+        DEPLOY_TOOL_OPTIONS --force-openssl)
     install(SCRIPT ${deploy_script})
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION bin)
     include(InstallRequiredSystemLibraries)
-    # Qt loads OpenSSL by name at the first connection, which no deploy tool notices.
+    # That plugin loads OpenSSL itself by name, at the first connection.
     cmake_path(GET OPENSSL_INCLUDE_DIR PARENT_PATH openssl_folder)
     install(FILES ${openssl_folder}/bin/libcrypto-3-x64.dll ${openssl_folder}/bin/libssl-3-x64.dll DESTINATION bin)
     install(FILES ${openssl_folder}/license.txt DESTINATION licenses RENAME openssl.txt)

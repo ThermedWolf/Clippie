@@ -36,5 +36,5 @@ Commands and architecture are in `CLAUDE.md`.
 - A layer surface shown before it has a size ends the app. `Main.qml` sets `visible` in `Component.onCompleted`. The offscreen tests cannot catch this, so also start the app on Hyprland after changing a window.
 - Ids and names in discovery packets can be faked. Never send anything because of one alone; check `peerId()` after the handshake.
 - Omarchy's firewall drops broadcasts, also those from this computer itself. `DeviceFinder` therefore also calls on `127.255.255.255`, which the tests rely on.
-- Windows: Qt loads the OpenSSL DLLs only at the first connection, so a missing one shows no error at start. `installer_test.ps1` checks it.
+- Windows: `windeployqt` leaves out Qt's OpenSSL plugin and DLLs, and a missing one shows no error until the first connection. `installer_test.ps1` checks it.
 - When testing live with injected keys, first check that your own test window is active. Otherwise the keys reach whatever the user is doing.
