@@ -106,10 +106,6 @@ int main(int argc, char *argv[]) {
         SingleInstance::sendToRunning(socketName(), command);
         return 0;
     }
-    SingleInstance instance(socketName(), lockPath());
-    if (!instance.becomeFirst(command))
-        return 0;
-    quitOnTerminationSignals(app);
     // Runs after everything below is gone: the new Clippie must find neither this one's
     // lock nor its shortcuts.
     bool updated = false;
@@ -117,6 +113,10 @@ int main(int argc, char *argv[]) {
         if (updated)
             QProcess::startDetached(program, {});
     });
+    SingleInstance instance(socketName(), lockPath());
+    if (!instance.becomeFirst(command))
+        return 0;
+    quitOnTerminationSignals(app);
 
     Settings settings(settingsPath());
     Translator translator;

@@ -14,11 +14,13 @@ BarQuestion {
             return qsTr("Installing… Your system may ask for your password.");
         case Updater.Failed:
             return qsTr("The update was not installed. Try again, or do it at the next start.");
+        case Updater.SystemTooOld:
+            return qsTr("Your system needs its own updates first. Install those, then try again.");
         default:
             return qsTr("Download and install it now? Clippie then starts again by itself.");
         }
     }
-    acceptText: updater.state === Updater.Failed ? qsTr("Try again") : qsTr("Update")
+    acceptText: updater.state === Updater.Failed || updater.state === Updater.SystemTooOld ? qsTr("Try again") : qsTr("Update")
     declineText: updater.state === Updater.Downloading ? qsTr("Cancel") : qsTr("Not now")
     onAccepted: updater.accept()
     onDeclined: updater.decline()

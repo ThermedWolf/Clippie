@@ -58,7 +58,7 @@ Commands and architecture are in `CLAUDE.md`.
 - Omarchy's firewall drops broadcasts, also those from this computer itself. `DeviceFinder` therefore also calls on `127.255.255.255`, which the tests rely on.
 - Windows: `windeployqt` leaves out Qt's OpenSSL plugin and DLLs, and a missing one shows no error until the first connection. `installer_test.ps1` checks it.
 - The sync protocol exists twice: `src/sync/` and `android/.../sync/`. Change both, and run `bin/test` and `bin/android test`.
-- The Arch package is built with Omarchy's packages, which are older than Arch's. A program does not start with an older Qt than it was built with, so `PKGBUILD` also makes `pacman` refuse that.
+- The Arch package is built with Omarchy's packages, which are older than Arch's. A program does not start with an older Qt than it was built with, so `PKGBUILD` also makes `pacman` refuse that. `pacman -U` may instead upgrade only Qt or glibc, which can break the desktop, so `Updater` asks it first what it would do.
 - After an update on Linux, the new Clippie may only start once the old one is gone. Otherwise it hands its command to the old one and quits.
 - Android: only the screen with focus and the active keyboard can read the clipboard, and reading it elsewhere gives nothing, without an error. Writing always works.
 - Android: the preview of a new copy is recognised by its view name (`clipboard_ui`), since its window has no title. A second copy while it shows gives no event, so `CopyWatcher` looks again when it closes. On Android 17 the selection menu belongs to the system and reports no taps.

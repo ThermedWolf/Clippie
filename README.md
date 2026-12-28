@@ -131,11 +131,11 @@ Start Clippie from the app menu. From its first start on, it also starts when yo
 At each start, Clippie asks GitHub whether there is a newer release. If so, the bar asks whether to install it. After **Update** it downloads the file, checks that it arrived unchanged, installs it and starts again:
 
 - **Windows**: with Clippie's own installer, which shows its progress.
-- **Omarchy and Arch Linux**: with `pacman`, after your password. If your system has older versions of Qt than the release needs, `pacman` refuses and nothing changes; update your system first.
+- **Omarchy and Arch Linux**: with `pacman`, after your password. If the release needs newer versions of packages you have, such as Qt, Clippie changes nothing and asks you to update your system first.
 
 After **Not now**, it asks again at the next start. A copy you built with `bin/build` or `bin/install` does not look for updates.
 
-The Android app looks when you open it. It only downloads the new version: tap the notification to install it. After an answer it waits a day before it asks again. An app you signed with another key cannot be updated this way.
+The Android app looks when you open it. It only downloads the new version: tap the notification to install it. The first time, Android asks whether Clippie may install apps. After an answer it waits a day before it asks again. An app you signed with another key cannot be updated this way.
 
 ## Your data
 

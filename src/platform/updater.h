@@ -28,16 +28,21 @@ class Updater : public QObject {
     Q_PROPERTY(int percent READ percent NOTIFY changed)
 
 public:
-    enum State { Idle, Available, Downloading, Installing, Failed };
+    // SystemTooOld: the new version needs newer system packages than this computer has.
+    enum State { Idle, Available, Downloading, Installing, Failed, SystemTooOld };
     Q_ENUM(State)
 
     struct Options {
         QString currentVersion;
         // For the download. Emptied at every check.
         QString folder;
-        // Tests pass their own server, and a stand-in for pkexec.
+        // Tests pass their own server, and stand-ins for pacman and pkexec.
         QUrl latestRelease{QStringLiteral("https://api.github.com/repos/ThermedWolf/Clippie/releases/latest")};
         QString elevate = QStringLiteral("pkexec");
+        // Its full path, because it also runs as administrator.
+        QString pacman = QStringLiteral("/usr/bin/pacman");
+        // Where pacman keeps a folder for each installed package.
+        QString packages = QStringLiteral("/var/lib/pacman/local");
         // At login the network is often not there yet. After these it gives up until the next start.
         QList<int> retriesMs{30'000, 120'000, 600'000};
     };
@@ -73,6 +78,7 @@ private:
     void saveArrived();
     void finishDownload(QNetworkReply *reply);
     void install();
+    bool upgradesOthers(const QByteArray &names) const;
     void setState(State state);
 
     Options m_options;
@@ -81,6 +87,8 @@ private:
     QPointer<QNetworkReply> m_download;
     QFile m_file;
     QCryptographicHash m_hash{QCryptographicHash::Sha256};
+    // Asks pacman what it would do, without doing it.
+    QProcess m_plan;
     QProcess m_process;
     State m_state = Idle;
     int m_percent = 0;

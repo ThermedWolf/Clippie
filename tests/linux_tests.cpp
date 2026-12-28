@@ -59,9 +59,19 @@ private slots:
 
     void installsAnUpdateWithPacman() {
         QTemporaryDir directory;
+        QVERIFY(QDir(directory.path()).mkpath("packages/clippie-1.0.0-1"));
+        QVERIFY(QDir(directory.path()).mkpath("packages/qt6-base-6.12.1-1"));
+        // A stand-in pacman that would install these packages.
+        const auto plan = [&](const QByteArray &names, int code = 0) {
+            const QString path = directory.filePath("pacman-" + QString::fromLatin1(names).replace(u' ', u'_') + QString::number(code));
+            write(path, "#!/bin/sh\nprintf '%s\\n' " + names + "\nexit " + QByteArray::number(code) + "\n");
+            QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+            return path;
+        };
         FakeGitHub github("v2.0.0", "clippie-2.0.0-1-x86_64.pkg.tar.zst", "the package");
         const Updater::Options options{.currentVersion = "1.0.0", .folder = directory.filePath("update"),
-                                       .latestRelease = github.url("/latest"), .elevate = fakeHyprctl(directory, {})};
+                                       .latestRelease = github.url("/latest"), .elevate = fakeHyprctl(directory, {}),
+                                       .pacman = plan("clippie"), .packages = directory.filePath("packages")};
         Updater updater(options);
         QSignalSpy installed(&updater, &Updater::installed);
         updater.check();
@@ -73,7 +83,7 @@ private slots:
         QTRY_COMPARE(installed.count(), 1);
         QVERIFY(!updater.asking());
         const QString package = options.folder + "/clippie-update-x86_64.pkg.tar.zst";
-        QCOMPARE(logOf(directory), "/usr/bin/pacman -U --noconfirm " + package.toUtf8() + '\n');
+        QCOMPARE(logOf(directory), options.pacman.toUtf8() + " -U --noconfirm " + package.toUtf8() + '\n');
         QFile file(package);
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), QByteArray("the package"));
@@ -87,6 +97,25 @@ private slots:
         refused.accept();
         QTRY_COMPARE(refused.state(), Updater::Failed);
         QCOMPARE(never.count(), 0);
+
+        // Whatever else is installed stays as it is; something new may come along.
+        const auto outcomeOf = [&](const QString &pacman) {
+            auto changed = options;
+            changed.pacman = pacman;
+            Updater planned(changed);
+            planned.check();
+            const auto settled = [&] { return planned.state() == Updater::SystemTooOld || planned.state() == Updater::Idle; };
+            if (!QTest::qWaitFor([&] { return planned.state() == Updater::Available; }))
+                return Updater::Failed;
+            planned.accept();
+            return QTest::qWaitFor(settled) ? planned.state() : Updater::Failed;
+        };
+        QFile::remove(directory.filePath("log"));
+        QCOMPARE(outcomeOf(plan("qt6-base clippie")), Updater::SystemTooOld);
+        QCOMPARE(outcomeOf(plan("", 1)), Updater::SystemTooOld); // Not to be had at all.
+        QCOMPARE(logOf(directory), QByteArray()); // So nobody is asked for a password.
+        QCOMPARE(outcomeOf(plan("qt6 clippie")), Updater::Idle);
+        QVERIFY(!logOf(directory).isEmpty());
     }
 
     void opensTheFirewallOnlyWhenNeeded() {

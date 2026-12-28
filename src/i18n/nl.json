@@ -112,6 +112,7 @@
     "Downloading… %1%": "Downloaden… %1%",
     "Installing… Your system may ask for your password.": "Installeren… Je systeem kan om je wachtwoord vragen.",
     "The update was not installed. Try again, or do it at the next start.": "De update is niet geïnstalleerd. Probeer het opnieuw, of doe het bij de volgende start.",
+    "Your system needs its own updates first. Install those, then try again.": "Je systeem heeft eerst zelf updates nodig. Installeer die en probeer het dan opnieuw.",
     "Try again": "Opnieuw proberen",
     "Update": "Bijwerken"
 }

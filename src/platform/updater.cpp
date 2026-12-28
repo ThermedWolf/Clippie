@@ -4,7 +4,9 @@
 #include <QFileInfo>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRegularExpression>
 #include <QTimer>
+#include <algorithm>
 #include <chrono>
 
 namespace {
@@ -22,6 +24,16 @@ QNetworkRequest requestFor(const QUrl &url) {
 
 Updater::Updater(const Options &options, QObject *parent)
     : QObject(parent), m_options(options), m_file(options.folder + QStringLiteral("/clippie-update") + fileSuffix()) {
+    connect(&m_plan, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        if (status != QProcess::NormalExit || code != 0 || upgradesOthers(m_plan.readAllStandardOutput()))
+            setState(SystemTooOld);
+        else
+            m_process.start(m_options.elevate, {m_options.pacman, "-U", "--noconfirm", m_file.fileName()});
+    });
+    connect(&m_plan, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            setState(Failed);
+    });
     connect(&m_process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         if (status != QProcess::NormalExit || code != 0)
             return setState(Failed);
@@ -35,6 +47,7 @@ Updater::Updater(const Options &options, QObject *parent)
 }
 
 Updater::~Updater() {
+    m_plan.disconnect(this);
     // The user is quitting. An update that ends now must not start Clippie again.
     m_process.disconnect(this);
 }
@@ -86,7 +99,7 @@ void Updater::readAnswer(QNetworkReply *reply) {
 }
 
 void Updater::accept() {
-    if (m_state != Available && m_state != Failed)
+    if (m_state != Available && m_state != Failed && m_state != SystemTooOld)
         return;
     m_percent = 0;
     m_hash.reset();
@@ -134,9 +147,20 @@ void Updater::install() {
     setState(started ? Idle : Failed);
 #else
     setState(Installing);
-    // Its full path, because this runs as administrator.
-    m_process.start(m_options.elevate, {"/usr/bin/pacman", "-U", "--noconfirm", m_file.fileName()});
+    m_plan.start(m_options.pacman, {"-U", "--print", "--print-format", "%n", m_file.fileName()});
 #endif
+}
+
+// pacman would also bring newer versions of the packages that Clippie needs. Upgrading Qt or
+// glibc without the rest can break the desktop, so that is left to a full update of the system.
+bool Updater::upgradesOthers(const QByteArray &names) const {
+    const QStringList installed = QDir(m_options.packages).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    const QStringList planned = QString::fromUtf8(names).split(u'\n', Qt::SkipEmptyParts);
+    return std::ranges::any_of(planned, [&](const QString &name) {
+        // The folders are called name-version-release.
+        const QRegularExpression folder(QStringLiteral("\\A%1-[^-]+-[^-]+\\z").arg(QRegularExpression::escape(name)));
+        return name != QLatin1String("clippie") && !installed.filter(folder).isEmpty();
+    });
 }
 
 void Updater::decline() {
