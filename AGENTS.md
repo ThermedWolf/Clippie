@@ -1,29 +1,24 @@
-# Clippie: notes for agents
+# Clippie: rules for agents
 
-Qt Quick front end, C++20 core. `bin/test` builds and runs everything; `cmake --build ~/.cache/clippie-build --target clippie_core_qmllint` must stay free of warnings.
-
-## Layout
-
-- `src/core/`: storage, history model, bar state (`BarController`), theme. No platform code.
-- `src/platform/`: clipboard, overlay window, Hyprland shortcut, single instance. Linux-only code sits behind `CLIPPIE_LINUX_DESKTOP`.
-- `src/qml/`: layout only. Every color, size and duration comes from `Tokens.qml`.
+Commands and architecture are in `CLAUDE.md`.
 
 ## Rules
 
 - Idle must cost nothing: react to events, never poll.
-- Never log copied text.
-- Never edit the user's Hyprland config. Shortcuts are added at run time, re-added after `configreloaded`, and never replace someone else's binding.
-- Build output stays outside this folder, which Syncthing shares between machines.
+- Never log copied text, and never pass it as a program argument, which other users can read.
+- Never edit the user's Hyprland config, and never replace a shortcut something else already uses.
 
 ## Decisions
 
-- Pasting (phase 2): typing animation only for short single-line text. Multi-line text, long text and terminals get a real paste, because a typed line break acts as Enter.
-- Windows (phase 4): accept only the left Alt key for Ctrl+Alt. AltGr is also delivered as Ctrl+Alt, and AltGr+5 types € on US-International.
+- Typing animation only for short single-line text outside terminals. A typed line break acts as Enter, which sends chat messages and runs commands.
+- Pasting with `Ctrl+Alt+1`–`9` does not reorder the history. Choosing a copy in the history moves it to the front.
+- Rounded shapes are Clippie's own look, so `Tokens.qml` ignores the desktop's corner setting and follows only its colors.
 - Text only. No images or files.
+- Windows: accept only the left Alt key for Ctrl+Alt. AltGr is also delivered as Ctrl+Alt, and AltGr+5 types € on US-International.
 
-## Wayland traps
+## Traps
 
-- A layer surface shown before it has a size kills the app. `Main.qml` sets `visible` in `Component.onCompleted`, and the offscreen tests cannot catch a regression, so start the app on Hyprland after touching the window.
-- The bar's surface keeps one size and only its panel animates. `inputArea` limits which part takes the pointer.
-- The shortcut uses `hl.dsp.event(...)`, which arrives on Hyprland's `.socket2.sock` as `custom>>clippie:history`.
-- When testing with injected keys, first check that the bar is open. Otherwise the keys go to the user's active window.
+- `hyprland_session.lua` must not start with a comment: hyprctl reads `--` as a flag.
+- Remove bindings through their handles, as `clippie.stop()` does. `hl.unbind(key)` also removes the user's own binding on that key.
+- A layer surface shown before it has a size ends the app. `Main.qml` sets `visible` in `Component.onCompleted`. The offscreen tests cannot catch this, so also start the app on Hyprland after changing a window.
+- When testing live with injected keys, first check that your own test window is active. Otherwise the keys reach whatever the user is doing.
