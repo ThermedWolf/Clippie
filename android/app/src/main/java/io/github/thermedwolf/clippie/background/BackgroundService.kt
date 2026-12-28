@@ -19,7 +19,7 @@ import io.github.thermedwolf.clippie.quick.EdgeHandle
 
 /**
  * Keeps Clippie running while its screen is closed: to receive copies, to show the
- * edge handle, or for a moment to send one copy.
+ * edge handle, or for a moment to send one copy or to clear a password.
  */
 class BackgroundService : Service() {
     /** What there is to do in the background. */
@@ -109,7 +109,7 @@ class BackgroundService : Service() {
     }
 
     private fun stopIfDone() {
-        if (!work.isNeeded && !isSending)
+        if (!work.isNeeded && !isSending && !clippie.clipboard.holdsPrivate)
             stopSelf()
     }
 
@@ -139,12 +139,18 @@ class BackgroundService : Service() {
             if (work.isNeeded)
                 start(context, Intent(context, BackgroundService::class.java))
             else
-                running?.refresh() // It stops itself, once it is done sending too.
+                running?.refresh() // It stops itself, once nothing else needs it.
         }
 
         /** Without the service, Android may freeze Clippie before the copy is on its way. */
         fun sendBriefly(context: Context) =
             start(context, Intent(context, BackgroundService::class.java).setAction(ACTION_SEND_BRIEFLY))
+
+        /** Without the service, Android may freeze Clippie before it clears a received password. */
+        fun keepUntilPrivateIsGone(context: Context) {
+            if (running == null)
+                start(context, Intent(context, BackgroundService::class.java))
+        }
 
         private fun start(context: Context, intent: Intent) {
             try {

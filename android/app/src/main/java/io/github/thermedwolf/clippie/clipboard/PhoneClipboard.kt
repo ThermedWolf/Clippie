@@ -24,12 +24,16 @@ class FoundCopy(
  * The clipboard of the phone. Any app may write to it, but Android only lets the
  * app on screen and the active keyboard read it. Used on the main thread.
  */
-class PhoneClipboard(context: Context) {
+class PhoneClipboard(context: Context, private val onPrivateGone: () -> Unit) {
     val manager: ClipboardManager = context.getSystemService(ClipboardManager::class.java)
     private val power = context.getSystemService(PowerManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private var awake: PowerManager.WakeLock? = null
     private val forgetPrivate = Runnable(::clearPrivate)
+
+    /** Clippie must keep running until this is false, or the password stays. */
+    var holdsPrivate = false
+        private set
 
     /** Null when there is no text, or when Clippie may not look right now. */
     fun read(): FoundCopy? {
@@ -46,23 +50,27 @@ class PhoneClipboard(context: Context) {
 
     /** False when Android refuses it, which it does for very long texts. */
     fun place(text: String): Boolean {
-        stopForgetting()
-        return set(ClipData.newPlainText(LABEL, text))
+        val isPlaced = set(ClipData.newPlainText(LABEL, text))
+        if (isPlaced && holdsPrivate)
+            stopForgetting()
+        return isPlaced
     }
 
-    /** Leaves the clipboard again after [PRIVATE_MS]. */
-    fun placePrivate(text: String) {
-        stopForgetting()
+    /** Leaves the clipboard again after [PRIVATE_MS]. False when Android refuses it. */
+    fun placePrivate(text: String): Boolean {
         val clip = ClipData.newPlainText(LABEL, text)
         clip.description.extras = PersistableBundle().apply { putBoolean(SENSITIVE, true) }
         if (!set(clip))
-            return
+            return false
+        stopCounting()
         // A sleeping phone would stop counting, and keep the password until long after it wakes.
         awake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "clippie:private").apply {
             setReferenceCounted(false)
             acquire(PRIVATE_MS + 1000)
         }
         main.postDelayed(forgetPrivate, PRIVATE_MS)
+        holdsPrivate = true
+        return true
     }
 
     private fun set(clip: ClipData): Boolean = try {
@@ -82,6 +90,12 @@ class PhoneClipboard(context: Context) {
     }
 
     private fun stopForgetting() {
+        stopCounting()
+        holdsPrivate = false
+        onPrivateGone()
+    }
+
+    private fun stopCounting() {
         main.removeCallbacks(forgetPrivate)
         awake?.release()
         awake = null

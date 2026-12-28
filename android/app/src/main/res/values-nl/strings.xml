@@ -15,6 +15,7 @@
     <string name="not_copied">⚠ Deze tekst kon niet worden gekopieerd.</string>
     <string name="saved">Bewaard in Clippie</string>
     <string name="private_sent">Privékopie naar je apparaten gestuurd, niet bewaard</string>
+    <string name="private_not_sent">Privékopie niet gestuurd: er is geen apparaat verbonden</string>
     <string name="private_ignored">Deze kopie is als privé gemarkeerd en wordt niet bewaard</string>
     <string name="already_saved">Deze kwam al uit Clippie</string>
     <string name="too_long">Deze tekst is te lang voor Clippie</string>

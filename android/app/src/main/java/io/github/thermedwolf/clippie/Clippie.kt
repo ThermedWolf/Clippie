@@ -1,6 +1,7 @@
 package io.github.thermedwolf.clippie
 
 import android.content.Context
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.provider.Settings
 import io.github.thermedwolf.clippie.background.BackgroundService
@@ -11,6 +12,7 @@ import io.github.thermedwolf.clippie.clipboard.PhoneClipboard
 import io.github.thermedwolf.clippie.history.Clip
 import io.github.thermedwolf.clippie.history.History
 import io.github.thermedwolf.clippie.history.HistoryStore
+import io.github.thermedwolf.clippie.sync.DeviceStatus
 import io.github.thermedwolf.clippie.sync.DeviceStorage
 import io.github.thermedwolf.clippie.sync.DeviceSync
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +28,7 @@ import java.io.File
 enum class SaveResult(val message: Int) {
     SAVED(R.string.saved),
     PRIVATE_SENT(R.string.private_sent),
+    PRIVATE_NOT_SENT(R.string.private_not_sent),
     PRIVATE_IGNORED(R.string.private_ignored),
     ALREADY_SAVED(R.string.already_saved),
     TOO_LONG(R.string.too_long),
@@ -39,13 +42,15 @@ class Clippie(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val preferences = Preferences(context)
-    val clipboard = PhoneClipboard(context)
+    val clipboard = PhoneClipboard(context, onPrivateGone = ::continueInBackground)
     val history = History(HistoryStore(context), preferences, scope)
     val sync = DeviceSync(
         AndroidIdentity.loadOrCreate(), DeviceStorage(File(context.filesDir, "devices.json")),
         DeviceSync.Options(phoneName()), Receiver(),
     )
     private val network = NetworkWatcher(context, sync::lookAround)
+    private val broadcasts = context.getSystemService(WifiManager::class.java)
+        ?.createMulticastLock("clippie:devices")?.apply { setReferenceCounted(false) }
     private val reasons = mutableSetOf<Reason>()
 
     init {
@@ -91,7 +96,18 @@ class Clippie(private val context: Context) {
 
     private fun applyReasons() {
         network.setWatching(reasons.isNotEmpty())
+        hearBroadcasts(Reason.APP_ON_SCREEN in reasons || Reason.SENDING in reasons)
         sync.setActive(reasons.isNotEmpty())
+    }
+
+    // Costs battery, so not all the time: in the background, the phone calls out
+    // itself and its devices then connect to it.
+    private fun hearBroadcasts(hear: Boolean) {
+        val lock = broadcasts ?: return
+        if (hear)
+            lock.acquire()
+        else if (lock.isHeld)
+            lock.release()
     }
 
     /** Saves a text the user picked, and sends it to the other devices. */
@@ -113,10 +129,14 @@ class Clippie(private val context: Context) {
     }
 
     private fun savePrivate(text: String): SaveResult {
-        if (!preferences.choices.value.sharesPrivate || sync.state.value.yours.isEmpty())
+        val allowed = sync.state.value.yours.filter { it.sync && it.sharesPrivate }
+        if (!preferences.choices.value.sharesPrivate || allowed.isEmpty())
             return SaveResult.PRIVATE_IGNORED
         if (!DeviceSync.isUsable(text))
             return SaveResult.TOO_LONG
+        // A private copy never waits for a device that is away.
+        if (allowed.none { it.status == DeviceStatus.CONNECTED })
+            return SaveResult.PRIVATE_NOT_SENT
         sync.sharePrivate(text)
         return SaveResult.PRIVATE_SENT
     }
@@ -147,7 +167,10 @@ class Clippie(private val context: Context) {
         }
 
         override fun privateCopyReceived(text: String) {
-            scope.launch { clipboard.placePrivate(text) }
+            scope.launch {
+                if (clipboard.placePrivate(text))
+                    BackgroundService.keepUntilPrivateIsGone(context)
+            }
         }
     }
 

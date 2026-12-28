@@ -25,7 +25,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        clippie.letGo(Clippie.Reason.APP_ON_SCREEN)
+        // Turning the phone replaces this screen at once, and must not end adding a device.
+        if (!isChangingConfigurations)
+            clippie.letGo(Clippie.Reason.APP_ON_SCREEN)
         super.onStop()
     }
 }

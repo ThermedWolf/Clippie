@@ -16,6 +16,7 @@
     <string name="not_copied">⚠ This text could not be copied.</string>
     <string name="saved">Saved in Clippie</string>
     <string name="private_sent">Private copy sent to your devices, not saved</string>
+    <string name="private_not_sent">Private copy not sent: no device is connected</string>
     <string name="private_ignored">This copy is marked as private, so it is not saved</string>
     <string name="already_saved">This one came from Clippie</string>
     <string name="too_long">This text is too long for Clippie</string>
