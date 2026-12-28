@@ -59,6 +59,8 @@ Terminals ignore a drag with Ctrl+Alt held, so on Hyprland the script takes that
 
 **Device sync:** each device has its own key and self-signed certificate (`device.pem`); its id is the certificate's fingerprint. Each device also tells its kind (desktop, laptop or phone), only for its picture in the settings. Discovery packets prove nothing, so `DeviceSync` trusts only the id that the TLS handshake proves. Both sides start with `hello`; the pairing messages are `commit`, `number`, `reveal`, then `accept` from both sides, or `decline`. Only `ClipboardMonitor::textCopied` is shared (and `privateTextCopied` when the user allows it), and received copies are placed with `setTextWithoutSaving` (private ones with `setPrivateText`), so nothing goes around in circles. `sync_tests` runs several `DeviceSync` objects over real connections in one process.
 
+**Updates:** `Updater` asks GitHub for the latest release at the start, and `UpdateQuestion.qml` shows its question in the bar. `Release` picks the file by the end of its name, so keep the names in `.github/workflows/release.yml` as they are. On Linux `pacman` installs it through `pkexec`, and `main.cpp` starts the new Clippie after everything of the old one is gone. On Windows the installer quits Clippie and starts it again (`/RELAUNCH=yes`). On Android, `update/Updates` only downloads.
+
 **The Android app** (`android/`, Kotlin and Compose) shares no code with the desktop. `Clippie.kt` creates and connects every part, as `main.cpp` does here.
 
 - `sync/` is a port of `src/sync/` and has no Android code in it, so its tests run on the computer. `bin/android test` also builds `tests/sync_peer.cpp`, which runs the desktop's own `DeviceSync`, and `DesktopTest` pairs and shares with that.
@@ -67,6 +69,8 @@ Terminals ignore a drag with Ctrl+Alt held, so on Hyprland the script takes that
 - `quick/` has the small screens over another app, the Quick Settings tiles and the edge handle. `keyboard/` is the keyboard with copies.
 
 **The bar's window keeps one size** and only the panel inside it animates. `OverlayWindow.inputArea` limits which part takes the pointer.
+
+**Releases** are built by `.github/workflows/release.yml` when a `v*` tag is pushed; `README.md` has the steps.
 
 **Windows builds** run on GitHub (`.github/workflows/windows.yml`), which builds the installer (`share/windows/clippie.iss`) and tests it with `tests/installer_test.ps1`. `windows_tests` starts the real `clippie.exe` and presses real keys, so it needs a desktop and nobody typing.
 

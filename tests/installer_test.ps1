@@ -16,8 +16,11 @@ Add-Type -Namespace Native -Name Window -MemberDefinition @'
 public static extern IntPtr FindWindow(string windowClass, string title);
 '@
 function Test-Bar { [Native.Window]::FindWindow([NullString]::Value, 'Clippie') -ne [IntPtr]::Zero }
-function Install {
-    $setup = Start-Process $Installer '/VERYSILENT /SUPPRESSMSGBOXES' -Wait -PassThru
+function Install([string] $extra = '') {
+    # Not -Wait: that also waits for the Clippie the installer starts.
+    $setup = Start-Process $Installer "/VERYSILENT /SUPPRESSMSGBOXES $extra" -PassThru
+    $null = $setup.Handle # Without it, the exit code is lost.
+    $setup.WaitForExit()
     Assert ($setup.ExitCode -eq 0) 'the installer finishes'
 }
 
@@ -55,6 +58,12 @@ Assert $clippie.HasExited 'an update quits the running Clippie'
 $clippie = Start-Process $program -PassThru
 Start-Sleep 3
 Assert (-not $clippie.HasExited -and (Test-Bar)) 'the updated Clippie runs'
+
+# As Clippie does it itself.
+Install '/NORESTART /RELAUNCH=yes'
+Start-Sleep 5
+Assert $clippie.HasExited 'its own update quits the running Clippie'
+Assert (@(Get-Process clippie -ErrorAction SilentlyContinue).Count -eq 1 -and (Test-Bar)) 'its own update starts Clippie again'
 
 Start-Process "$env:LOCALAPPDATA\Programs\Clippie\unins000.exe" '/VERYSILENT' -Wait
 Start-Sleep 3

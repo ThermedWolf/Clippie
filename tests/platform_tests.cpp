@@ -7,17 +7,93 @@
 #include <QLockFile>
 #include <QtTest>
 #include <future>
+#include <memory>
 
 #include "autostart.h"
 #include "clipboard_monitor.h"
 #include "single_instance.h"
 #include "text_paster.h"
+#include "fake_github.h"
 #include "this_computer.h"
+#include "updater.h"
 
 class PlatformTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void offersOnlyNewerVersions() {
+        QTemporaryDir directory;
+        FakeGitHub github("v0.10.0", "clippie" + Updater::fileSuffix(), "new");
+        const auto stateFor = [&](const QString &current) {
+            Updater updater({.currentVersion = current, .folder = directory.filePath("update"), .latestRelease = github.url("/latest")});
+            updater.check();
+            QTest::qWait(300);
+            return updater.state();
+        };
+        QCOMPARE(stateFor("0.9.0"), Updater::Available);
+        QCOMPARE(stateFor("0.10.0"), Updater::Idle);
+        QCOMPARE(stateFor("0.11.0"), Updater::Idle);
+    }
+
+    void looksAgainWhenThereIsNoNetworkYet() {
+        QTemporaryDir directory;
+        auto github = std::make_unique<FakeGitHub>("v2.0.0", "clippie" + Updater::fileSuffix(), "new");
+        const QUrl latest = github->url("/latest");
+        const quint16 port = github->serverPort();
+        github->close();
+        Updater updater({.currentVersion = "1.0.0", .folder = directory.filePath("update"), .latestRelease = latest, .retriesMs = {500}});
+        updater.check();
+        QTest::qWait(200);
+        QVERIFY(!updater.asking());
+        QVERIFY(github->listen(QHostAddress::LocalHost, port));
+        QTRY_COMPARE(updater.state(), Updater::Available);
+    }
+
+    void refusesAChangedDownload() {
+        QTemporaryDir directory;
+        FakeGitHub github("v2.0.0", "clippie" + Updater::fileSuffix(), "new");
+        Updater updater({.currentVersion = "1.0.0", .folder = directory.filePath("update"), .latestRelease = github.url("/latest"),
+                         .elevate = "true"});
+        QSignalSpy installed(&updater, &Updater::installed);
+        updater.check();
+        QTRY_COMPARE(updater.state(), Updater::Available);
+        for (const char *content : {"bad", "much longer than it should be", ""}) {
+            github.replaceFile(content);
+            updater.accept();
+            QCOMPARE(updater.state(), Updater::Downloading);
+            QTRY_COMPARE(updater.state(), Updater::Failed);
+        }
+        QCOMPARE(installed.count(), 0);
+        updater.decline();
+        QVERIFY(!updater.asking());
+    }
+
+    void stopsADownload() {
+        QTemporaryDir directory;
+        FakeGitHub github("v2.0.0", "clippie" + Updater::fileSuffix(), "new");
+        github.stallFile();
+        Updater updater({.currentVersion = "1.0.0", .folder = directory.filePath("update"), .latestRelease = github.url("/latest")});
+        updater.check();
+        QTRY_COMPARE(updater.state(), Updater::Available);
+        updater.accept();
+        QTest::qWait(100);
+        QCOMPARE(updater.state(), Updater::Downloading);
+        updater.decline();
+        QTest::qWait(100);
+        QCOMPARE(updater.state(), Updater::Idle);
+    }
+
+    void onlyUpdatesInstalledCopies() {
+        QTemporaryDir directory;
+        QVERIFY(!Updater::canInstall(directory.filePath("bin/clippie.exe"), "1.0.0"));
+        QVERIFY(!Updater::canInstall("/usr/bin/clippie", "0.0.0"));
+#ifdef Q_OS_WIN
+        QFile uninstaller(directory.filePath("unins000.exe"));
+        QVERIFY(QDir(directory.path()).mkdir("bin") && uninstaller.open(QIODevice::WriteOnly));
+        QVERIFY(Updater::canInstall(directory.filePath("bin/clippie.exe"), "1.0.0"));
+#endif
+    }
+
     // Windows gives a text back with other line breaks than it was placed with.
     void placedTextIsRecognised() {
         QVERIFY(ClipboardMonitor::isSameText("a\r\nb", "a\nb"));

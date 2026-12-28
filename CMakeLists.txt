@@ -24,6 +24,7 @@ qt_add_qml_module(clippie_core
         src/core/history_model.h src/core/history_model.cpp
         src/core/history_store.h src/core/history_store.cpp
         src/core/private_file.h src/core/private_file.cpp
+        src/core/release.h src/core/release.cpp
         src/core/settings.h src/core/settings.cpp
         src/core/theme.h src/core/theme.cpp
         src/core/translator.h src/core/translator.cpp
@@ -36,6 +37,7 @@ qt_add_qml_module(clippie_core
         src/platform/single_instance.h src/platform/single_instance.cpp
         src/platform/text_paster.h src/platform/text_paster.cpp
         src/platform/this_computer.h src/platform/this_computer.cpp
+        src/platform/updater.h src/platform/updater.cpp
         src/sync/device_finder.h src/sync/device_finder.cpp
         src/sync/device_identity.h src/sync/device_identity.cpp
         src/sync/device_kind.h src/sync/device_kind.cpp
@@ -72,6 +74,7 @@ qt_add_qml_module(clippie_core
         src/qml/SettingsText.qml
         src/qml/SettingField.qml
         src/qml/Tokens.qml
+        src/qml/UpdateQuestion.qml
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Clippie
 )

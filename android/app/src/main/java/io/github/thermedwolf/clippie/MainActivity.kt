@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         clippie.keepConnected(Clippie.Reason.APP_ON_SCREEN)
         clippie.continueInBackground()
+        clippie.updates.look()
     }
 
     override fun onStop() {

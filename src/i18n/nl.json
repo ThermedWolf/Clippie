@@ -106,5 +106,13 @@
     "Private copies too": "Ook privékopieën",
     "Send private copies to your devices": "Privékopieën naar je apparaten sturen",
     "Passwords and other copies that an app marks as private. They are never saved, and leave the other device's clipboard after %1 seconds.": "Wachtwoorden en andere kopieën die een app als privé markeert. Ze worden nooit bewaard en verdwijnen na %1 seconden van het klembord van het andere apparaat.",
-    "Private copies too, for %1": "Ook privékopieën, voor %1"
+    "Private copies too, for %1": "Ook privékopieën, voor %1",
+    "Clippie %1 is available": "Clippie %1 is beschikbaar",
+    "Download and install it now? Clippie then starts again by itself.": "Nu downloaden en installeren? Clippie start daarna vanzelf opnieuw.",
+    "Downloading… %1%": "Downloaden… %1%",
+    "Installing… Your system may ask for your password.": "Installeren… Je systeem kan om je wachtwoord vragen.",
+    "The update was not installed. Try again, or do it at the next start.": "De update is niet geïnstalleerd. Probeer het opnieuw, of doe het bij de volgende start.",
+    "Your system needs its own updates first. Install those, then try again.": "Je systeem heeft eerst zelf updates nodig. Installeer die en probeer het dan opnieuw.",
+    "Try again": "Opnieuw proberen",
+    "Update": "Bijwerken"
 }

@@ -15,6 +15,7 @@ import io.github.thermedwolf.clippie.history.HistoryStore
 import io.github.thermedwolf.clippie.sync.DeviceStatus
 import io.github.thermedwolf.clippie.sync.DeviceStorage
 import io.github.thermedwolf.clippie.sync.DeviceSync
+import io.github.thermedwolf.clippie.update.Updates
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,6 +44,7 @@ class Clippie(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val preferences = Preferences(context)
     val clipboard = PhoneClipboard(context, onPrivateGone = ::continueInBackground)
+    val updates = Updates(context, preferences, scope)
     val history = History(HistoryStore(context), preferences, scope)
     val sync = DeviceSync(
         AndroidIdentity.loadOrCreate(), DeviceStorage(File(context.filesDir, "devices.json")),

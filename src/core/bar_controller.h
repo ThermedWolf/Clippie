@@ -7,7 +7,7 @@
 // What the bar shows and which copy is selected:
 //   Strip   -> the thin resting bar
 //   Buttons -> opened by hovering
-//   Question -> a new device or the firewall needs an answer
+//   Question -> a new device, the firewall or an update needs an answer
 //   Row     -> one row of recent copies, opened with the shortcut or a button
 //   Grid    -> several rows of copies
 class BarController : public QObject {

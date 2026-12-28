@@ -9,6 +9,7 @@
 #include "bar_controller.h"
 #include "clipboard_monitor.h"
 #include "device_sync.h"
+#include "fake_github.h"
 #include "firewall.h"
 #include "history_model.h"
 #include "history_store.h"
@@ -18,6 +19,7 @@
 #include "shortcuts.h"
 #include "text_paster.h"
 #include "theme.h"
+#include "updater.h"
 
 Q_IMPORT_QML_PLUGIN(ClippiePlugin)
 
@@ -53,6 +55,8 @@ struct Bar {
     DeviceSync devices{{directory.path(), "Orko", 0, false}};
     // Agreeing runs "false", so it always fails here.
     Firewall firewall{47653, directory.path(), "false"};
+    FakeGitHub github{"v2.0.0", "clippie" + Updater::fileSuffix(), "new"};
+    Updater updater{{.currentVersion = "1.0.0", .folder = directory.filePath("update"), .latestRelease = github.url("/latest")}};
     QStringList warnings;
     QQmlApplicationEngine engine;
     OverlayWindow *window = nullptr;
@@ -81,6 +85,7 @@ struct Bar {
             {"autostart", QVariant::fromValue(&autostart)},
             {"devices", QVariant::fromValue(&devices)},
             {"firewall", QVariant::fromValue(&firewall)},
+            {"updater", QVariant::fromValue(&updater)},
         });
         if (load)
             loadWindow();
@@ -93,7 +98,7 @@ struct Bar {
     }
 
     QQuickItem *item(const char *name) const { return window->findChild<QQuickItem *>(name); }
-    // Both questions have the same parts.
+    // All questions have the same parts.
     QQuickItem *question(const char *name, const char *part) const { return item(name)->findChild<QQuickItem *>(part); }
     QQuickWindow *settingsWindow() const {
         auto *loader = item("settingsLoader");
@@ -648,6 +653,31 @@ private slots:
         openTab(bar.settingsWindow(), "tab-devices");
         QQuickItem *settings = bar.settingsWindow()->contentItem();
         QTRY_VERIFY(findVisual(settings, "firewallAllow") && findVisual(settings, "firewallAllow")->isVisible());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void asksToUpdate() {
+        Bar bar(1);
+        QObject::connect(&bar.updater, &Updater::changed, &bar.controller,
+                         [&] { bar.controller.setQuestionWaiting(bar.updater.asking()); });
+        QVERIFY(QTest::qWaitForWindowExposed(bar.window));
+        const auto part = [&](const char *name) { return bar.question("updateQuestion", name); };
+        const auto textOf = [&](const char *name) { return part(name)->property("text").toString(); };
+        bar.github.stallFile();
+        bar.updater.check();
+        QTRY_COMPARE(bar.controller.mode(), BarController::Question);
+        QCOMPARE(textOf("questionTitle"), QStringLiteral("Clippie 2.0.0 is available"));
+        QTRY_COMPARE(bar.item("panel")->width(), double(bar.window->inputArea().width()));
+
+        QTRY_VERIFY(part("acceptButton")->isEnabled());
+        Bar::click(bar.window, part("acceptButton"));
+        QCOMPARE(bar.updater.state(), Updater::Downloading);
+        QCOMPARE(textOf("questionDetail"), QStringLiteral("Downloading… 0%"));
+        QVERIFY(!part("acceptButton")->isEnabled());
+        QCOMPARE(textOf("declineButton"), QStringLiteral("Cancel"));
+        QTRY_COMPARE(bar.item("panel")->width(), double(bar.window->inputArea().width()));
+        Bar::click(bar.window, part("declineButton"));
+        QCOMPARE(bar.controller.mode(), BarController::Strip);
         QCOMPARE(bar.warnings, QStringList());
     }
 

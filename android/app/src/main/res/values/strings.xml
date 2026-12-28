@@ -102,4 +102,9 @@
     <string name="backspace">Backspace</string>
     <string name="enter">Enter</string>
     <string name="special_use" translatable="false">Shows the handle at the edge of the screen that the user turned on.</string>
+    <string name="update_title">Clippie %1$s is available</string>
+    <string name="update_explained">Download it now? You then install it yourself, and keep your history and devices.</string>
+    <string name="download">Download</string>
+    <string name="update_downloading">Downloading. Tap the notification once it is done to install the update.</string>
+    <string name="update_not_downloaded">⚠ The update could not be downloaded.</string>
 </resources>

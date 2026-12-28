@@ -10,6 +10,8 @@ Item {
     required property string acceptText
     required property string declineText
 
+    // The answer was yes, and is being carried out.
+    property bool busy: false
     // It can appear right under a click meant for something else.
     property bool ready: false
 
@@ -56,7 +58,7 @@ Item {
                 objectName: "acceptButton"
                 tokens: question.tokens
                 primary: true
-                enabled: question.ready
+                enabled: question.ready && !question.busy
                 text: question.acceptText
                 onClicked: question.accepted()
             }

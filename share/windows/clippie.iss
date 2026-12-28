@@ -35,6 +35,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\bin\clippie.exe"; Description: "{cm:LaunchProgram,Clippie}"; Flags: postinstall nowait skipifsilent
+; Clippie updates itself with /SILENT /RELAUNCH=yes.
+Filename: "{app}\bin\clippie.exe"; Flags: nowait; Check: UpdatesItself
 
 [UninstallRun]
 Filename: "{app}\bin\clippie.exe"; Parameters: "--quit"; RunOnceId: "QuitClippie"
@@ -42,6 +44,11 @@ Filename: "{app}\bin\clippie.exe"; Parameters: "--quit"; RunOnceId: "QuitClippie
 [Code]
 const
   QuitTimeMs = 1500;
+
+function UpdatesItself: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|no}') = 'yes');
+end;
 
 { Windows cannot replace a program while it runs. }
 procedure QuitClippie;
