@@ -17,10 +17,17 @@ OverlayWindow {
     required property Autostart autostart
     required property DeviceSync devices
     required property Firewall firewall
+    required property Updater updater
 
     readonly property int mode: controller.mode
     // A device that asks goes first, because its request expires.
-    readonly property BarQuestion question: devices.requestName !== "" || !firewall.asking ? request : firewallQuestion
+    readonly property BarQuestion question: {
+        if (devices.requestName !== "")
+            return request;
+        if (firewall.asking)
+            return firewallQuestion;
+        return updater.asking ? updateQuestion : request;
+    }
     readonly property int targetWidth: {
         if (controller.browsing)
             return width;
@@ -166,6 +173,23 @@ OverlayWindow {
                 enabled: window.mode === BarController.Question && window.question === this && !firewall.working
                 tokens: designTokens
                 firewall: window.firewall
+
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: designTokens.durationFast
+                    }
+                }
+            }
+
+            UpdateQuestion {
+                id: updateQuestion
+                objectName: "updateQuestion"
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: opacity > 0
+                opacity: window.mode === BarController.Question && window.question === this ? 1 : 0
+                enabled: window.mode === BarController.Question && window.question === this && updater.state !== Updater.Installing
+                tokens: designTokens
+                updater: window.updater
 
                 Behavior on opacity {
                     NumberAnimation {

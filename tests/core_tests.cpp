@@ -12,6 +12,7 @@
 #include "history_model.h"
 #include "chord_tracker.h"
 #include "history_store.h"
+#include "release.h"
 #include "settings.h"
 #include "translator.h"
 
@@ -196,6 +197,27 @@ private slots:
         settings.setHistoryKey("");
         QCOMPARE(changed.count(), 0);
         QCOMPARE(settings.modifiers(), QStringList({"CTRL", "ALT"}));
+    }
+
+    void readsReleases() {
+        const QByteArray digest(64, 'a');
+        const auto read = [&](const QByteArray &tag, const QByteArray &sum, const QByteArray &size = "5") {
+            return Release::fromGitHub("{\"tag_name\": \"" + tag + "\", \"assets\": [{\"name\": \"clippie-0.5.0.apk\"}, {\"name\": "
+                                       "\"ClippieSetup-0.5.0.exe\", \"size\": " + size + ", \"digest\": \"" + sum
+                                       + "\", \"browser_download_url\": \"https://example.com/setup\"}]}", ".exe");
+        };
+        const auto release = read("v0.5.0", "sha256:" + digest);
+        QVERIFY(release);
+        QCOMPARE(release->version, QVersionNumber(0, 5, 0));
+        QCOMPARE(release->file, QUrl("https://example.com/setup"));
+        QCOMPARE(release->sha256.toHex(), digest);
+        QVERIFY(!read("nightly", "sha256:" + digest));
+        QVERIFY(!read("v0.5.0-beta", "sha256:" + digest));
+        QVERIFY(!read("v0.5.0", "")); // Never something that cannot be checked.
+        QVERIFY(!read("v0.5.0", "sha256:aa"));
+        QVERIFY(!read("v0.5.0", "sha256:" + digest, "0"));
+        QVERIFY(!Release::fromGitHub(R"({"tag_name": "v0.5.0", "assets": []})", ".exe")); // Still being built.
+        QVERIFY(!Release::fromGitHub("<html>", ".exe"));
     }
 
     void translatesToDutchAndBack() {

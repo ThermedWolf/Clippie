@@ -9,9 +9,11 @@
 
 #include "autostart.h"
 #include "clipboard_monitor.h"
+#include "fake_github.h"
 #include "firewall.h"
 #include "hyprland_paster.h"
 #include "hyprland_shortcuts.h"
+#include "updater.h"
 
 // What Clippie does on a Linux desktop, with stand-ins for Hyprland's tools.
 class LinuxTests : public QObject {
@@ -53,6 +55,38 @@ private slots:
         QVERIFY(!allows("### tuple ### allow any 47653 0.0.0.0/0 any 0.0.0.0/0 out\n"));
         QVERIFY(!allows("### tuple ### allow udp 53317 0.0.0.0/0 any 0.0.0.0/0 in\n"));
         QVERIFY(!allows("*filter\n"));
+    }
+
+    void installsAnUpdateWithPacman() {
+        QTemporaryDir directory;
+        FakeGitHub github("v2.0.0", "clippie-2.0.0-1-x86_64.pkg.tar.zst", "the package");
+        const Updater::Options options{.currentVersion = "1.0.0", .folder = directory.filePath("update"),
+                                       .latestRelease = github.url("/latest"), .elevate = fakeHyprctl(directory, {})};
+        Updater updater(options);
+        QSignalSpy installed(&updater, &Updater::installed);
+        updater.check();
+        QTRY_COMPARE(updater.state(), Updater::Available);
+        QCOMPARE(updater.version(), QStringLiteral("2.0.0"));
+        QCOMPARE(logOf(directory), QByteArray()); // Nothing happens before the yes.
+        QVERIFY(!QFile::exists(options.folder));
+        updater.accept();
+        QTRY_COMPARE(installed.count(), 1);
+        QVERIFY(!updater.asking());
+        const QString package = options.folder + "/clippie-update-x86_64.pkg.tar.zst";
+        QCOMPARE(logOf(directory), "/usr/bin/pacman -U --noconfirm " + package.toUtf8() + '\n');
+        QFile file(package);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("the package"));
+
+        auto refusing = options;
+        refusing.elevate = "false";
+        Updater refused(refusing);
+        QSignalSpy never(&refused, &Updater::installed);
+        refused.check();
+        QTRY_COMPARE(refused.state(), Updater::Available);
+        refused.accept();
+        QTRY_COMPARE(refused.state(), Updater::Failed);
+        QCOMPARE(never.count(), 0);
     }
 
     void opensTheFirewallOnlyWhenNeeded() {

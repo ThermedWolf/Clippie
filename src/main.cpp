@@ -1,6 +1,8 @@
 #include <QCommandLineParser>
 #include <QGuiApplication>
+#include <QProcess>
 #include <QQmlApplicationEngine>
+#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QtQml/qqmlextensionplugin.h>
@@ -17,6 +19,7 @@
 #include "platform/quit_signals.h"
 #include "platform/single_instance.h"
 #include "platform/this_computer.h"
+#include "platform/updater.h"
 #include "sync/device_sync.h"
 #ifdef Q_OS_WIN
 #include "platform/windows_paster.h"
@@ -107,6 +110,13 @@ int main(int argc, char *argv[]) {
     if (!instance.becomeFirst(command))
         return 0;
     quitOnTerminationSignals(app);
+    // Runs after everything below is gone: the new Clippie must find neither this one's
+    // lock nor its shortcuts.
+    bool updated = false;
+    const auto startAgain = qScopeGuard([&updated, program = app.applicationFilePath()] {
+        if (updated)
+            QProcess::startDetached(program, {});
+    });
 
     Settings settings(settingsPath());
     Translator translator;
@@ -132,6 +142,7 @@ int main(int argc, char *argv[]) {
                         .name = QSysInfo::machineHostName().section(u'.', 0, 0),
                         .kind = ThisComputer::kind()});
     Firewall firewall(DeviceFinder::DefaultPort);
+    Updater updater({.currentVersion = app.applicationVersion(), .folder = dataFolder() + QStringLiteral("/update")});
 
     const auto applySettings = [&] {
         translator.setLanguage(settings.language());
@@ -170,10 +181,15 @@ int main(int argc, char *argv[]) {
             devices.forgetWaitingCopies();
     });
     const auto showQuestions = [&] {
-        bar.setQuestionWaiting(!devices.requestName().isEmpty() || firewall.asking());
+        bar.setQuestionWaiting(!devices.requestName().isEmpty() || firewall.asking() || updater.asking());
     };
     QObject::connect(&devices, &DeviceSync::pairingChanged, &bar, showQuestions);
     QObject::connect(&firewall, &Firewall::changed, &bar, showQuestions);
+    QObject::connect(&updater, &Updater::changed, &bar, showQuestions);
+    QObject::connect(&updater, &Updater::installed, &app, [&] {
+        updated = true;
+        app.quit();
+    });
     QObject::connect(&firewall, &Firewall::answered, &settings, &Settings::setFirewallAnswered);
     QObject::connect(&firewall, &Firewall::opened, &devices, &DeviceSync::search);
     if (!settings.firewallAnswered())
@@ -220,6 +236,7 @@ int main(int argc, char *argv[]) {
         {"autostart", QVariant::fromValue(&autostart)},
         {"devices", QVariant::fromValue(&devices)},
         {"firewall", QVariant::fromValue(&firewall)},
+        {"updater", QVariant::fromValue(&updater)},
     });
     QObject::connect(&translator, &Translator::changed, &engine, [&] {
         engine.retranslate();
@@ -233,5 +250,7 @@ int main(int argc, char *argv[]) {
         return 1;
     if (command == SettingsCommand)
         bar.openSettings();
+    if (Updater::canInstall(app.applicationFilePath(), app.applicationVersion()))
+        updater.check();
     return app.exec();
 }
