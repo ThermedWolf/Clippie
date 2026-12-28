@@ -54,7 +54,7 @@ class Preferences(context: Context) {
         get() = file.getBoolean(HANDLE_ON_LEFT, false)
         set(value) = file.edit { putBoolean(HANDLE_ON_LEFT, value) }
 
-    /** When the clipboard changed that the keyboard saw last, so it takes each copy once. */
+    /** When the copy was made that Clippie saw last, so it saves each one by itself only once. */
     var lastSeenCopy: Long
         get() = file.getLong(LAST_SEEN_COPY, 0)
         set(value) = file.edit { putLong(LAST_SEEN_COPY, value) }

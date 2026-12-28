@@ -56,7 +56,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Not exported: another app must not make Clippie save what is on the clipboard. -->
+        <!-- Not exported: only Clippie's own buttons open it. -->
         <activity
             android:name=".quick.SaveClipboardActivity"
             android:excludeFromRecents="true"
@@ -77,6 +77,18 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice|specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="@string/special_use" />
+        </service>
+
+        <!-- Off until the user turns it on in Android's settings. -->
+        <service
+            android:name=".background.CopyWatcher"
+            android:exported="true"
+            android:label="@string/watcher_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/copy_watcher" />
         </service>
 
         <service

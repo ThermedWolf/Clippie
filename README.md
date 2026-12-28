@@ -41,8 +41,10 @@ A phone has no bar and no shortcuts, and Android only lets the app on screen or 
 
 **To save a text on the phone**, and send it to your computers:
 
-- Select it and choose **Save in Clippie** in the menu, or use **Share**. Some apps hide the menu entry.
-- Or copy as usual, and then tap **Save what I copied** in Quick Settings or in Clippie's notification.
+- Turn on **Save what you copy automatically** in the settings, and copy as usual. Android then warns that Clippie can see your screen. Clippie uses that only to notice a new copy: by the preview Android shows of it, or by a tap on a button such as "Copy". Android may say each time that Clippie pasted from your clipboard. If you copy several texts within a few seconds, it may only save the first and the last. A password is saved and sent like any other text if the app it came from does not mark it as private.
+- Without that, Clippie saves your latest copy when you open it or its history.
+- Or select it and choose **Save in Clippie** in the menu, or use **Share**. Some apps hide the menu entry.
+- Or tap **Save what I copied** in Quick Settings or in Clippie's notification, for a copy that was missed.
 
 **To paste an older copy:**
 
@@ -51,7 +53,7 @@ A phone has no bar and no shortcuts, and Android only lets the app on screen or 
 - **Handle at the edge of the screen**: the same, by tapping or pulling a thin strip. Hold it to move it, also to the other side.
 - Or open Clippie itself.
 
-The keyboard, both buttons and the handle are off until you turn them on in the settings. Texts longer than 200,000 characters are not kept on the phone. After 30 seconds a password from another device is cleared from the phone's clipboard, together with anything you copied after it: Clippie cannot see that from the background.
+Saving automatically, the keyboard, both buttons and the handle are off until you turn them on in the settings. Texts longer than 200,000 characters are not kept on the phone. After 30 seconds a password from another device is cleared from the phone's clipboard, together with anything you copied after it: Clippie cannot see that from the background.
 
 ## Your devices
 

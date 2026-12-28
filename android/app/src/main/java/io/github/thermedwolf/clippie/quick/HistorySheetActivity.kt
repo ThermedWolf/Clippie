@@ -27,6 +27,7 @@ import io.github.thermedwolf.clippie.clippie
 import io.github.thermedwolf.clippie.history.Clip
 import io.github.thermedwolf.clippie.ui.ClipList
 import io.github.thermedwolf.clippie.ui.ClippieTheme
+import io.github.thermedwolf.clippie.ui.SaveNewCopyOnFocus
 import io.github.thermedwolf.clippie.ui.Space
 import kotlinx.coroutines.launch
 
@@ -43,6 +44,7 @@ class HistorySheetActivity : ComponentActivity() {
     private fun HistorySheet() {
         val history by clippie.history.state.collectAsStateWithLifecycle()
         ModalBottomSheet(onDismissRequest = ::finish) {
+            SaveNewCopyOnFocus(clippie)
             Row(Modifier.fillMaxWidth().padding(horizontal = Space.large), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     stringResource(R.string.history), Modifier.weight(1f).semantics { heading() },

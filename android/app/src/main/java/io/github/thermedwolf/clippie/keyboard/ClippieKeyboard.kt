@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
 class ClippieKeyboard : InputMethodService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val owner = ViewOwner()
-    private val copied = ClipboardManager.OnPrimaryClipChangedListener(::takeNewCopy)
+    private val copied = ClipboardManager.OnPrimaryClipChangedListener { clippie.saveNewCopy() }
     private var isLocked by mutableStateOf(false)
 
     override fun onCreate() {
@@ -63,7 +63,7 @@ class ClippieKeyboard : InputMethodService() {
         // Also asked for on the lock screen, where nobody may read the history.
         isLocked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
         owner.moveTo(Lifecycle.State.RESUMED)
-        takeNewCopy()
+        clippie.saveNewCopy()
     }
 
     override fun onWindowHidden() {
@@ -73,15 +73,6 @@ class ClippieKeyboard : InputMethodService() {
 
     // It would cover the very field that is being filled in.
     override fun onEvaluateFullscreenMode() = false
-
-    /** Each copy once: one from before a cleared history must not come back. */
-    private fun takeNewCopy() {
-        val copy = clippie.clipboard.read() ?: return
-        if (copy.timestamp <= clippie.preferences.lastSeenCopy)
-            return
-        clippie.preferences.lastSeenCopy = copy.timestamp
-        clippie.save(copy)
-    }
 
     private fun type(clip: Clip) {
         scope.launch { clippie.history.text(clip)?.let { currentInputConnection?.commitText(it, 1) } }

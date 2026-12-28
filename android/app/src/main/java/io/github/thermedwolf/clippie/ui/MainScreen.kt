@@ -54,6 +54,7 @@ fun MainScreen(clippie: Clippie) {
     val history by clippie.history.state.collectAsStateWithLifecycle()
     val devices by clippie.sync.state.collectAsStateWithLifecycle()
     val messages = remember { SnackbarHostState() }
+    SaveNewCopyOnFocus(clippie)
     BackHandler(page != Page.HISTORY) { page = Page.HISTORY }
 
     Scaffold(

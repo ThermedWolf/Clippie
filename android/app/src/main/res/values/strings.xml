@@ -70,7 +70,15 @@
     <string name="notification_explained">It has a button to save what you copied, and tells you when another device wants to be added.</string>
     <string name="allow">Allow</string>
     <string name="saving">Saving a copy</string>
-    <string name="saving_explained">Android does not let Clippie see what you copy. Select text and choose “Save in Clippie” in the menu, use Share, or copy as usual and tap the button below.</string>
+    <string name="saving_explained">Clippie saves your latest copy when you open it. You can also select text and choose “Save in Clippie” in the menu, or use Share.</string>
+    <string name="watcher_name">Clippie: save what you copy</string>
+    <string name="watcher_summary">Saves what you copy in other apps</string>
+    <string name="watcher_description">Clippie notices when you copy something, by the preview Android shows of it or a tap on a button such as “Copy”. It then reads the clipboard and saves the text. It does not save or send anything else on your screen.</string>
+    <string name="watcher_title">Save what you copy automatically</string>
+    <string name="watcher_explained">Copy as usual in any app and it is saved here. Android calls this an accessibility service.</string>
+    <string name="watcher_on">Turned on. If it misses a copy, open Clippie or use the button below.</string>
+    <string name="watcher_permission_title">Let Clippie notice your copies</string>
+    <string name="watcher_permission_explained">Android will warn that Clippie can see your screen and your taps. Clippie uses that only to notice that you copied something, and then saves the copied text and sends it to your devices. That includes a password if the app it came from does not mark it as private.\n\nOn the next screen, choose “Clippie: save what you copy” and turn it on. If Android refuses, open Android’s settings for the Clippie app, tap ⋮ and allow restricted settings. Then try again.</string>
     <string name="save_tile_explained">A button in Quick Settings.</string>
     <string name="pasting">Pasting</string>
     <string name="keyboard_name">Clippie keyboard</string>
