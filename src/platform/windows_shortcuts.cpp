@@ -78,22 +78,28 @@ bool isPointerOverText() {
     return GetCursorInfo(&pointer) && pointer.hCursor == LoadCursorW(nullptr, IDC_IBEAM);
 }
 
-// The active window in Qt's coordinates. Those start at the same corner of each
+// How long the animation of a paste may wait to hear where the user types.
+constexpr int FieldLimitMs = 100;
+
+// From real pixels to Qt's coordinates. Those start at the same corner of each
 // screen as those of Windows, but are scaled from there.
-QRect activeWindowArea() {
-    const auto app = WindowsInput::activeApp();
-    RECT window{};
-    if (app.kind == WindowsInput::ActiveApp::Kind::None || !GetWindowRect(app.window, &window))
-        return {};
-    const QRect real(QPoint(window.left, window.top), QPoint(window.right - 1, window.bottom - 1));
+QRect onDesktop(const QRect &real) {
     const auto screens = QGuiApplication::screens();
     for (const QScreen *screen : screens) {
         const QPoint corner = screen->geometry().topLeft();
         const qreal scale = screen->devicePixelRatio();
         if (QRect(corner, screen->geometry().size() * scale).contains(real.center()))
-            return QRect(corner + (real.topLeft() - corner) / scale, real.size() / scale);
+            return QRect(corner + (real.topLeft() - corner) / scale, (real.size() / scale).expandedTo({1, 1}));
     }
     return {};
+}
+
+QRect activeWindowArea() {
+    const auto app = WindowsInput::activeApp();
+    RECT window{};
+    if (app.kind == WindowsInput::ActiveApp::Kind::None || !GetWindowRect(app.window, &window))
+        return {};
+    return onDesktop(QRect(QPoint(window.left, window.top), QPoint(window.right - 1, window.bottom - 1)));
 }
 
 } // namespace
@@ -344,6 +350,15 @@ private:
 
 WindowsShortcuts::WindowsShortcuts(QObject *parent) : Shortcuts(parent), m_hooks(std::make_unique<Hooks>(*this)) {
     connect(&m_hold, &QTimer::timeout, this, &WindowsShortcuts::checkHold);
+    m_fieldLimit.setSingleShot(true);
+    m_fieldLimit.setInterval(FieldLimitMs);
+    connect(&m_fieldLimit, &QTimer::timeout, this, &WindowsShortcuts::announcePicks);
+    connect(&m_finder, &WindowsField::Finder::found, this, [this](int search, const QRect &area) {
+        if (search != m_search)
+            return;
+        m_field = area;
+        announcePicks();
+    });
 }
 
 WindowsShortcuts::~WindowsShortcuts() = default;
@@ -389,6 +404,19 @@ void WindowsShortcuts::watchHold(bool chordHeld) {
         return;
     m_holdStart = QCursor::pos();
     m_hold.start(HoldMs);
+    lookForField();
+}
+
+void WindowsShortcuts::lookForField() {
+    announcePicks(); // Those of the previous time belong to the place found then.
+    m_field = {};
+    m_searchedWindow = GetForegroundWindow();
+    DWORD processId = 0;
+    GetWindowThreadProcessId(m_searchedWindow, &processId);
+    if (!aimsAtField() || !m_searchedWindow || processId == GetCurrentProcessId())
+        return;
+    m_searching = true;
+    m_search = m_finder.look(m_searchedWindow);
 }
 
 // After announcing the hold, this keeps looking whether the pointer moves. The hook
@@ -415,7 +443,25 @@ void WindowsShortcuts::endHold() {
 void WindowsShortcuts::pick(int index) {
     m_hold.stop();
     m_holdAnnounced = false; // The pop-up closes itself for this.
-    emit copyPicked(index, activeWindowArea());
+    m_waitingPicks << index;
+    if (!m_searching)
+        announcePicks();
+    else if (!m_fieldLimit.isActive())
+        m_fieldLimit.start();
+}
+
+// With the place where the user types, or the whole window when that is not known.
+void WindowsShortcuts::announcePicks() {
+    m_fieldLimit.stop();
+    m_searching = false;
+    const QList<int> picks = std::exchange(m_waitingPicks, {});
+    if (picks.isEmpty())
+        return;
+    const bool sameWindow = m_searchedWindow == GetForegroundWindow();
+    const QRect field = sameWindow && !m_field.isEmpty() ? onDesktop(m_field) : QRect();
+    const QRect target = field.isEmpty() ? activeWindowArea() : field;
+    for (const int index : picks)
+        emit copyPicked(index, target);
 }
 
 void WindowsShortcuts::startDrag() {
