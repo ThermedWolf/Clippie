@@ -196,6 +196,16 @@ private slots:
         setEditorText(L"");
     }
 
+    // A failed check leaves the keys down, which would fail the next tests too.
+    void cleanup() {
+        for (const int virtualKey : {VK_LMENU, VK_LCONTROL}) {
+            if (!(GetAsyncKeyState(virtualKey) & 0x8000))
+                continue;
+            INPUT release = keyInput(virtualKey, false);
+            SendInput(1, &release, sizeof release);
+        }
+    }
+
     void cleanupTestCase() {
         for (QProcess *process : {&m_clippie, &m_target}) {
             process->kill();
@@ -262,6 +272,7 @@ private slots:
         // The user is about to drag.
         key(VK_LCONTROL, true);
         key(VK_LMENU, true);
+        QTest::qWait(150); // Clippie has to see where the pointer was.
         moveMouse(340, EditorTop + 250);
         QTest::qWait(800);
         QVERIFY(!popUp());
