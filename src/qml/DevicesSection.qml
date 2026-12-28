@@ -152,6 +152,15 @@ SettingsSection {
                     text: found.name
                 }
                 ChoiceButton {
+                    objectName: "nearbyConfirm"
+                    tokens: section.tokens
+                    visible: found.asked && section.devices.confirming
+                    text: qsTr("Yes, add it")
+                    Accessible.role: Accessible.Button
+                    Accessible.checkable: false
+                    onClicked: section.devices.confirmAdding()
+                }
+                ChoiceButton {
                     objectName: "nearbyAdd"
                     tokens: section.tokens
                     enabled: found.asked || section.devices.askedId === ""
@@ -167,7 +176,12 @@ SettingsSection {
                 tokens: section.tokens
                 Layout.fillWidth: true
                 visible: found.asked
-                text: section.devices.pairingCode === "" ? qsTr("Connecting…") : qsTr("Now accept on %1. It should show %2.").arg(found.name).arg(section.devices.pairingCode)
+                text: {
+                    if (section.devices.pairingCode === "")
+                        return qsTr("Connecting…");
+                    const sentence = section.devices.confirming ? qsTr("%1 accepted. Does it really show %2?") : qsTr("Now accept on %1. It should show %2.");
+                    return sentence.arg(found.name).arg(section.devices.pairingCode);
+                }
                 Accessible.role: Accessible.AlertMessage
                 Accessible.name: text
             }

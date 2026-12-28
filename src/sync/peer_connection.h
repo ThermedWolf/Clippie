@@ -28,6 +28,7 @@ public:
     // Proven by the other side; empty until secured().
     QString peerId() const { return m_peerId; }
     QHostAddress address() const { return m_socket.peerAddress(); }
+    quint16 port() const { return m_socket.peerPort(); }
     qint64 age() const { return m_since.elapsed(); }
     void setTrusted() { m_largestMessage = LargestMessage; }
 

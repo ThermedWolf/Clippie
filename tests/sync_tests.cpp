@@ -2,6 +2,7 @@
 #include <QFileInfo>
 #include <QSignalSpy>
 #include <QSslSocket>
+#include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -56,8 +57,35 @@ private:
     static void pair(Computer &a, Computer &b) {
         ask(a, b);
         b.sync->acceptRequest();
+        QTRY_VERIFY(a.sync->confirming());
+        a.sync->confirmAdding();
         QTRY_VERIFY(a.connected() && b.connected());
     }
+
+    // Speaks the protocol by hand, to do what a real Clippie never would.
+    class Attacker : public QTcpServer {
+    public:
+        QTemporaryDir folder;
+        DeviceIdentity identity = DeviceIdentity::loadOrCreate(folder.filePath("device.pem"));
+        std::function<void(PeerConnection &)> onSecured;
+        std::function<void(PeerConnection &, const QCborMap &)> onMessage = [](auto &, const auto &) {};
+        QStringList messages;
+
+        Attacker() { listen(QHostAddress::LocalHost); }
+        FoundDevice asFound(const QString &name) const { return {identity.id(), name, QHostAddress::LocalHost, serverPort()}; }
+        static QCborMap hello() { return {{"type", "hello"}, {"version", 1}, {"name", "Wiz"}, {"known", false}}; }
+
+    protected:
+        void incomingConnection(qintptr descriptor) override {
+            auto *connection = new PeerConnection(identity, this);
+            connect(connection, &PeerConnection::secured, this, [this, connection] { onSecured(*connection); });
+            connect(connection, &PeerConnection::received, this, [this, connection](const QCborMap &message) {
+                messages << message.value("type").toString();
+                onMessage(*connection, message);
+            });
+            connection->accept(descriptor);
+        }
+    };
 
 private slots:
     void usesOpenSsl() { QCOMPARE(QSslSocket::activeBackend(), QStringLiteral("openssl")); }
@@ -93,9 +121,9 @@ private slots:
     void packetsAreCheckedAndNamesCleaned() {
         const QString id(64, 'a');
         bool asks = false;
-        const auto found = DeviceFinder::readPacket(DeviceFinder::packetFor({id, "Wiz\n<b>", {}, 5}, true), &asks);
+        const auto found = DeviceFinder::readPacket(DeviceFinder::packetFor({id, "Wiz\n%1<b>", {}, 5}, true), &asks);
         QCOMPARE(found.id, id);
-        QCOMPARE(found.name, QStringLiteral("Wiz<b>"));
+        QCOMPARE(found.name, QStringLiteral("Wiz1<b>"));
         QVERIFY(asks && found.port == 5);
         QCOMPARE(DeviceFinder::cleanName(QString(500, 'x')).size(), DeviceFinder::LongestName);
         for (const QByteArray &bad : {QByteArray("no json"), QByteArray(5000, 'x'), DeviceFinder::packetFor({"short", "x", {}, 5}, false),
@@ -121,7 +149,14 @@ private slots:
         QCOMPARE(orko.sync->pairingCode(), wiz.sync->pairingCode());
         QCOMPARE(orko.sync->askedId(), wiz.sync->id());
         QCOMPARE(orko.sync->yours()->count() + wiz.sync->yours()->count(), 0); // Nothing before the yes.
+        orko.sync->confirmAdding(); // Not before the other side accepted.
         wiz.sync->acceptRequest();
+        QVERIFY(wiz.sync->requestName().isEmpty());
+        QTRY_VERIFY(orko.sync->confirming());
+        QCOMPARE(orko.sync->yours()->count() + wiz.sync->yours()->count(), 0); // Both have to agree.
+        orko.sync->search();
+        QCOMPARE(orko.sync->nearby()->count(), 1); // Still there to confirm.
+        orko.sync->confirmAdding();
         QTRY_VERIFY(orko.connected() && wiz.connected());
         QCOMPARE(orko.yours(DeviceList::NameRole).toString(), QStringLiteral("Wiz"));
         QCOMPARE(orko.sync->nearby()->count(), 0);
@@ -158,6 +193,94 @@ private slots:
         QTRY_VERIFY(wiz.sync->requestName().isEmpty());
         wiz.sync->acceptRequest();
         QCOMPARE(wiz.sync->yours()->count(), 0);
+
+        orko.sync->add(wiz.sync->id()); // Nor can the question be brought back over and over.
+        QTRY_VERIFY(orko.sync->askedId().isEmpty());
+        QVERIFY(wiz.sync->requestName().isEmpty());
+    }
+
+    void cancellingAfterTheAcceptAddsNothing() {
+        Computer orko("Orko"), wiz("Wiz");
+        ask(orko, wiz);
+        wiz.sync->acceptRequest();
+        QTRY_VERIFY(orko.sync->confirming());
+        orko.sync->cancelAdding();
+        QTRY_VERIFY(wiz.sync->problem().contains("Orko did not answer"));
+        QCOMPARE(orko.sync->yours()->count() + wiz.sync->yours()->count(), 0);
+    }
+
+    // With a number from before our commitment, someone in between could make
+    // both screens show the same code.
+    void aNumberSentTooEarlyIsRefused_data() {
+        QTest::addColumn<bool>("helloAfterwards");
+        QTest::newRow("no hello") << false;
+        QTest::newRow("hello afterwards") << true;
+    }
+    void aNumberSentTooEarlyIsRefused() {
+        QFETCH(bool, helloAfterwards);
+        Computer orko("Orko");
+        Attacker attacker;
+        attacker.onSecured = [&](PeerConnection &connection) {
+            connection.send({{"type", "number"}, {"value", QByteArray(PairingCode::NumberSize, 'x')}});
+            if (helloAfterwards)
+                connection.send(Attacker::hello());
+        };
+        orko.sync->deviceFound(attacker.asFound("Wiz"));
+        orko.sync->add(attacker.identity.id());
+        QTRY_VERIFY(orko.sync->askedId().isEmpty());
+        QVERIFY(!attacker.messages.contains("reveal"));
+        QCOMPARE(orko.sync->yours()->count(), 0);
+    }
+
+    void aFakeDeviceCannotAcceptItself() {
+        Computer orko("Orko");
+        Attacker attacker;
+        attacker.onSecured = [](PeerConnection &connection) { connection.send(Attacker::hello()); };
+        attacker.onMessage = [](PeerConnection &connection, const QCborMap &message) {
+            if (message.value("type").toString() == "commit")
+                connection.send({{"type", "number"}, {"value", QByteArray(PairingCode::NumberSize, 'x')}});
+            else if (message.value("type").toString() == "reveal")
+                connection.send({{"type", "accept"}});
+        };
+        orko.sync->deviceFound(attacker.asFound("Wiz"));
+        orko.sync->add(attacker.identity.id());
+        QTRY_VERIFY(orko.sync->confirming());
+        orko.sync->share("private");
+        QTest::qWait(200);
+        QCOMPARE(orko.sync->yours()->count(), 0);
+        QVERIFY(!attacker.messages.contains("copy"));
+        orko.sync->cancelAdding();
+        QCOMPARE(orko.sync->yours()->count(), 0);
+    }
+
+    void fakePacketsDoNotChangeWhatIsSaved() {
+        Computer orko("Orko"), wiz("Wiz");
+        pair(orko, wiz);
+        const auto saved = [&] {
+            QFile file(orko.folder.filePath("devices.ini"));
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        const QByteArray before = saved();
+        QVERIFY(before.contains(QByteArray::number(wiz.sync->port())));
+        orko.sync->deviceFound({wiz.sync->id(), "Fake", QHostAddress("127.0.0.9"), 9});
+        QCOMPARE(saved(), before);
+        QVERIFY(orko.connected());
+        orko.sync->deviceFound({QString(64, 'a'), "Far away", QHostAddress("203.0.113.5"), 9});
+        QCOMPARE(orko.sync->nearby()->count(), 0);
+    }
+
+    void oneAddressCannotTakeEveryPlace() {
+        Computer orko("Orko");
+        std::vector<std::unique_ptr<QTcpSocket>> idle;
+        for (int i = 0; i < 6; ++i) {
+            idle.push_back(std::make_unique<QTcpSocket>());
+            idle.back()->connectToHost(QHostAddress::LocalHost, orko.sync->port());
+            QVERIFY(idle.back()->waitForConnected());
+        }
+        const auto open = [&] {
+            return std::count_if(idle.begin(), idle.end(), [](const auto &socket) { return socket->state() == QAbstractSocket::ConnectedState; });
+        };
+        QTRY_COMPARE(open(), 3);
     }
 
     void anUnreachableDeviceIsReported() {
@@ -317,6 +440,11 @@ private slots:
         orko.sync->setDiscoverable(false);
         QVERIFY(orko.sync->port() != 0); // Its own devices still reach it.
         QVERIFY(orko.connected());
+
+        Computer hidden("Hidden"), other("Other");
+        hidden.sync->setDiscoverable(false);
+        pair(hidden, other);
+        QVERIFY(hidden.sync->port() != 0);
     }
 };
 

@@ -35,7 +35,9 @@ These are the default shortcuts. The keys you hold and the history letter can be
 
 1. Open **Settings** on one device. Under **Your devices** it lists the devices on your network that run Clippie.
 2. Choose **Add** next to one. Its bar then asks whether to accept, and both screens show a code.
-3. If the codes are the same, choose **Accept** there. From then on, both devices share what you copy.
+3. If the codes are the same, choose **Accept** there and then **Yes, add it** on the first device. From then on, both devices share what you copy.
+
+If the codes differ, or the other device asks nothing at all, someone else on the network is pretending to be it: choose **Decline** or **Cancel**.
 
 Each device has its own switch to stop syncing, in both directions, and **Remove** ends it on both sides. A device that was off gets the last 9 copies it missed in its history. Clearing the history on one device leaves the others as they are.
 
@@ -91,12 +93,12 @@ Your settings are in `~/.config/clippie/settings.ini`. On Windows these files ar
 
 ## Roadmap
 
-1. **Bar and history** (done on Hyprland)
-2. **Copy and paste** (done on Hyprland)
-3. **Settings** (done on Hyprland)
+1. **Bar and history** (done)
+2. **Copy and paste** (done)
+3. **Settings** (done)
 4. **Windows** (done)
 5. **Device sync** (done)
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The Windows installer also contains Qt and OpenSSL; their licenses are in the `licenses` folder of the installed app.

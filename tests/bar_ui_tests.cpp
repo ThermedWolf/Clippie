@@ -287,6 +287,11 @@ private slots:
         QTRY_VERIFY(text("nearbyCode").contains(wiz.pairingCode()));
 
         wiz.acceptRequest();
+        QTRY_VERIFY(find("nearbyConfirm") && find("nearbyConfirm")->isVisible());
+        QVERIFY(text("nearbyCode").contains("Does it really show " + wiz.pairingCode()));
+        QCOMPARE(orko.devices.yours()->count() + wiz.yours()->count(), 0);
+        QTest::qWait(50);
+        Bar::click(settings, find("nearbyConfirm"));
         QTRY_COMPARE(text("deviceStatus"), QStringLiteral("Connected"));
         QTest::qWait(50);
         Bar::click(settings, find("deviceSync"));
@@ -316,8 +321,14 @@ private slots:
         QTRY_COMPARE(wiz.item("panel")->height(), double(wiz.window->inputArea().height()));
         QTRY_COMPARE(wiz.item("panel")->width(), double(wiz.window->inputArea().width()));
 
-        Bar::click(wiz.window, wiz.question("deviceRequest", "acceptButton"));
+        QQuickItem *accept = wiz.question("deviceRequest", "acceptButton");
+        Bar::click(wiz.window, accept); // Too soon to be meant for this question.
+        QCOMPARE(wiz.controller.mode(), BarController::Question);
+        QTRY_VERIFY(accept->isEnabled());
+        Bar::click(wiz.window, accept);
         QCOMPARE(wiz.controller.mode(), BarController::Strip);
+        QTRY_VERIFY(orko.confirming());
+        orko.confirmAdding();
         QTRY_COMPARE(orko.yours()->count(), 1);
         QCOMPARE(wiz.warnings, QStringList());
     }
@@ -339,6 +350,7 @@ private slots:
         QVERIFY(bar.window->inputArea().height() > 60);
         QVERIFY(part("questionDetail")->property("text").toString().contains("47653"));
 
+        QTRY_VERIFY(part("acceptButton")->isEnabled());
         Bar::click(bar.window, part("acceptButton"));
         QTRY_VERIFY(part("questionDetail")->property("text").toString().startsWith("The firewall was not changed"));
         QCOMPARE(bar.controller.mode(), BarController::Question); // It can be tried again.

@@ -10,11 +10,26 @@ Item {
     required property string acceptText
     required property string declineText
 
+    // It can appear right under a click meant for something else.
+    property bool ready: false
+
     signal accepted
     signal declined
 
     implicitWidth: content.implicitWidth + 2 * tokens.spaceExtraLarge
     implicitHeight: content.implicitHeight + 2 * tokens.spaceExtraLarge
+
+    onVisibleChanged: {
+        ready = false;
+        if (visible)
+            readyDelay.restart();
+    }
+
+    Timer {
+        id: readyDelay
+        interval: question.tokens.durationQuestionDelay
+        onTriggered: question.ready = true
+    }
 
     Column {
         id: content
@@ -44,6 +59,7 @@ Item {
                 objectName: "acceptButton"
                 tokens: question.tokens
                 primary: true
+                enabled: question.ready
                 text: question.acceptText
                 onClicked: question.accepted()
             }

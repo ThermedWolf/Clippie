@@ -73,11 +73,12 @@ FoundDevice DeviceFinder::readPacket(const QByteArray &packet, bool *asks) {
     return {id, cleanName(fields.value("name").toString()), {}, quint16(port)};
 }
 
-// Names come from strangers: no line breaks, hidden characters or endless text.
+// Names come from strangers: no line breaks, hidden characters or endless
+// text, and no "%", which would be filled in when the name is put in a sentence.
 QString DeviceFinder::cleanName(const QString &name) {
     QString clean;
     for (const QChar c : name)
-        if (c.isPrint())
+        if (c.isPrint() && c != u'%')
             clean += c;
     return clean.simplified().left(LongestName);
 }

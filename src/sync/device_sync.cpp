@@ -19,9 +19,10 @@ constexpr int SearchMs = 3500;
 constexpr int PairingLimitMs = 90000;
 constexpr int StrangerLimitMs = 15000;
 constexpr int MostStrangers = 8;
+constexpr int MostFromOneAddress = 3;
 constexpr int MostNearby = 50;
-// After a refusal, strangers cannot keep asking.
-constexpr int DeclineRestMs = 30000;
+// After a request that came to nothing, strangers cannot ask again at once.
+constexpr int RefusalRestMs = 30000;
 constexpr int ConfirmLimitMs = 10000;
 // After these it waits until the device calls out, or until there is a new copy.
 constexpr int RetryDelaysMs[]{1000, 5000, 20000};
@@ -60,7 +61,8 @@ DeviceSync::DeviceSync(const Options &options, QObject *parent)
     m_pairingLimit.setSingleShot(true);
     m_pairingLimit.setInterval(PairingLimitMs);
     connect(&m_pairingLimit, &QTimer::timeout, this, [this] {
-        endPairing(m_pairing.asking ? QT_TR_NOOP("%1 did not answer.") : nullptr);
+        const bool otherIsSilent = m_pairing.asking ? !m_pairing.agreedThere : m_pairing.agreedHere;
+        endPairing(otherIsSilent ? QT_TR_NOOP("%1 did not answer.") : nullptr);
     });
     m_searching.setSingleShot(true);
     m_searching.setInterval(SearchMs);
@@ -96,7 +98,7 @@ QString DeviceSync::problem() const {
 }
 
 QString DeviceSync::requestName() const {
-    return m_pairing.asking || m_pairing.code.isEmpty() ? QString() : m_pairing.name;
+    return m_pairing.asking || m_pairing.agreedHere || m_pairing.code.isEmpty() ? QString() : m_pairing.name;
 }
 
 QString DeviceSync::askedId() const {
@@ -130,7 +132,8 @@ void DeviceSync::updateNetwork() {
 }
 
 void DeviceSync::search() {
-    m_nearby.clear();
+    // The one being added stays, or it could no longer be confirmed.
+    m_nearby.removeIf([this](const auto &device) { return device.key() != askedId(); });
     updateLists();
     m_searching.start();
     emit searchingChanged();
@@ -138,18 +141,20 @@ void DeviceSync::search() {
     m_finder.callOut();
 }
 
+// Anyone on the network can send these, so nothing here is saved or trusted.
 void DeviceSync::deviceFound(const FoundDevice &found) {
+    if (!isOnLocalNetwork(found.address))
+        return;
     const auto device = m_devices.find(found.id);
     if (device != m_devices.end()) {
-        const bool moved = device->address != found.address || device->port != found.port;
         device->address = found.address;
         device->port = found.port;
         device->retries = 0;
-        if (moved)
-            saveDevices();
         connectDevice(found.id);
         return;
     }
+    if (found.id == askedId())
+        return;
     if (found.name.isEmpty())
         m_nearby.remove(found.id);
     else if (m_nearby.contains(found.id) || m_nearby.size() < MostNearby)
@@ -161,7 +166,12 @@ void DeviceSync::deviceFound(const FoundDevice &found) {
 
 void DeviceSync::takeConnection(qintptr descriptor) {
     PeerConnection *connection = newConnection();
-    if (!connection->accept(descriptor) || m_strangers.size() > MostStrangers || !isOnLocalNetwork(connection->address()))
+    const bool accepted = connection->accept(descriptor);
+    const auto fromSameAddress = std::count_if(m_strangers.cbegin(), m_strangers.cend(), [connection](const auto *other) {
+        return !other->isOutgoing() && other->address() == connection->address();
+    });
+    if (!accepted || m_strangers.size() > MostStrangers || fromSameAddress > MostFromOneAddress
+        || !isOnLocalNetwork(connection->address()))
         connection->abort();
 }
 
@@ -225,8 +235,8 @@ void DeviceSync::handleHello(PeerConnection *connection, const QCborMap &message
     // It removed us while we were away. Its key proves that this is really it.
     if (m_devices.contains(id))
         forgetDevice(id);
-    if (m_pairing.connection == connection && m_pairing.asking && m_pairing.number.isEmpty()) {
-        m_pairing.number = PairingCode::randomNumber();
+    if (m_pairing.connection == connection && m_pairing.asking && !m_pairing.committed) {
+        m_pairing.committed = true;
         connection->send(messageOf(Commit, PairingCode::commitment(m_pairing.number)));
     } else if (!name.isEmpty()) {
         connection->setProperty("name", name);
@@ -255,9 +265,11 @@ void DeviceSync::connectionClosed(PeerConnection *connection) {
     }
     if (m_pairing.connection == connection) {
         const bool answered = !m_pairing.code.isEmpty();
-        endPairing(!m_pairing.asking ? nullptr
-                   : answered        ? QT_TR_NOOP("%1 did not accept.")
-                                     : QT_TR_NOOP("%1 could not be reached. Its firewall may be blocking Clippie."));
+        if (!m_pairing.asking)
+            endPairing(m_pairing.agreedHere ? QT_TR_NOOP("%1 did not answer.") : nullptr);
+        else
+            endPairing(answered ? QT_TR_NOOP("%1 did not accept. You can ask again in half a minute.")
+                                : QT_TR_NOOP("%1 could not be reached. Its firewall may be blocking Clippie."));
     }
     updateLists();
 }
@@ -298,11 +310,16 @@ void DeviceSync::adopt(const QString &id, PeerConnection *connection) {
         current->finish();
     }
     device.connection = connection;
+    // Only now is the address known to be right. The port is that of the listening side.
+    device.address = connection->address();
+    if (connection->isOutgoing())
+        device.port = connection->port();
     device.retries = 0;
     device.retry->stop();
     m_strangers.removeOne(connection);
     connection->setTrusted();
     connection->send(messageOf(Sync, device.sync));
+    saveDevices();
     updateLists();
 }
 
@@ -361,6 +378,10 @@ void DeviceSync::sendWaiting(Device &device) {
 }
 
 void DeviceSync::sendCopy(Device &device, const QString &text, bool late) {
+    if (!device.connection) { // It broke while an earlier copy was being sent.
+        device.waiting << text;
+        return;
+    }
     const qint64 sequence = ++m_lastCopy;
     QCborMap message = messageOf(Copy, text);
     message.insert(Sequence, sequence);
@@ -434,13 +455,16 @@ void DeviceSync::forgetDevice(const QString &id) {
 
 void DeviceSync::add(const QString &id) {
     const auto found = m_nearby.constFind(id);
-    if (found == m_nearby.constEnd() || m_pairing.connection)
+    if (found == m_nearby.constEnd() || m_pairing.asking)
         return;
+    if (m_pairing.connection)
+        endPairing(); // What the user asks for goes before a stranger's question.
     setProblem(nullptr);
     m_pairing = {};
     m_pairing.id = id;
     m_pairing.name = found->name;
     m_pairing.asking = true;
+    m_pairing.number = PairingCode::randomNumber();
     m_pairing.connection = newConnection();
     m_pairingLimit.start();
     emit pairingChanged();
@@ -455,16 +479,17 @@ void DeviceSync::handlePairing(PeerConnection *connection, const QCborMap &messa
     const bool rightSize = value.size() == PairingCode::NumberSize;
     if (type == Commit && rightSize && !current && !connection->isOutgoing()) {
         const QString name = connection->property("name").toString();
-        const bool resting = m_lastDecline.isValid() && m_lastDecline.elapsed() < DeclineRestMs;
+        const bool resting = m_lastRefusal.isValid() && m_lastRefusal.elapsed() < RefusalRestMs;
         if (m_pairing.connection || resting || name.isEmpty() || !m_discoverable) {
             connection->send(messageOf(Decline));
             connection->finish();
             return;
         }
-        m_pairing = {connection, connection->peerId(), name, PairingCode::randomNumber(), value, {}, false};
+        m_pairing = {connection, connection->peerId(), name, PairingCode::randomNumber(), value, {}};
         m_pairingLimit.start();
         connection->send(messageOf(Number, m_pairing.number));
-    } else if (type == Number && rightSize && current && m_pairing.asking && m_pairing.code.isEmpty()) {
+    } else if (type == Number && rightSize && current && m_pairing.committed && m_pairing.code.isEmpty()) {
+        // Its number must come after our commitment, or it could choose one that gives the code it wants.
         m_pairing.code = PairingCode::codeFor({m_identity.id(), m_pairing.number}, {m_pairing.id, value});
         connection->send(messageOf(Reveal, m_pairing.number));
         emit pairingChanged();
@@ -475,10 +500,14 @@ void DeviceSync::handlePairing(PeerConnection *connection, const QCborMap &messa
         }
         m_pairing.code = PairingCode::codeFor({m_pairing.id, value}, {m_identity.id(), m_pairing.number});
         emit pairingChanged();
-    } else if (type == Accept && current && m_pairing.asking && !m_pairing.code.isEmpty()) {
-        addDevice(connection, m_pairing.name);
+    } else if (type == Accept && current && !m_pairing.code.isEmpty() && !m_pairing.agreedThere
+               && (m_pairing.asking || m_pairing.agreedHere)) {
+        m_pairing.agreedThere = true;
+        m_pairingLimit.start();
+        emit pairingChanged();
+        finishPairing();
     } else if (type == Decline && current && m_pairing.asking) {
-        endPairing(QT_TR_NOOP("%1 did not accept."));
+        endPairing(QT_TR_NOOP("%1 did not accept. You can ask again in half a minute."));
     } else {
         connection->abort();
     }
@@ -487,14 +516,28 @@ void DeviceSync::handlePairing(PeerConnection *connection, const QCborMap &messa
 void DeviceSync::acceptRequest() {
     if (requestName().isEmpty())
         return;
+    m_pairing.agreedHere = true;
+    m_pairingLimit.start();
     m_pairing.connection->send(messageOf(Accept));
-    addDevice(m_pairing.connection, m_pairing.name);
+    emit pairingChanged();
+}
+
+void DeviceSync::confirmAdding() {
+    if (!confirming())
+        return;
+    m_pairing.agreedHere = true;
+    m_pairing.connection->send(messageOf(Accept));
+    finishPairing();
+}
+
+void DeviceSync::finishPairing() {
+    if (m_pairing.agreedHere && m_pairing.agreedThere)
+        addDevice(m_pairing.connection, m_pairing.name);
 }
 
 void DeviceSync::declineRequest() {
     if (requestName().isEmpty())
         return;
-    m_lastDecline.start();
     m_pairing.connection->send(messageOf(Decline));
     endPairing();
 }
@@ -512,7 +555,7 @@ void DeviceSync::addDevice(PeerConnection *connection, const QString &name) {
     device.port = found.port ? found.port : m_options.port;
     m_pairing = {};
     m_pairingLimit.stop();
-    saveDevices();
+    updateNetwork(); // A device that hides may not be listening yet.
     adopt(id, connection);
     emit pairingChanged();
 }
@@ -522,6 +565,8 @@ void DeviceSync::endPairing(const char *problem) {
     m_pairingLimit.stop();
     if (ended.connection)
         ended.connection->finish();
+    if (!ended.asking)
+        m_lastRefusal.start();
     if (problem)
         setProblem(problem, ended.name);
     emit pairingChanged();

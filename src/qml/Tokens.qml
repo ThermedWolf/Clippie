@@ -70,4 +70,5 @@ QtObject {
     readonly property int durationPanel: animated ? 220 : 0
     readonly property int durationFlight: 380
     readonly property int durationFlash: 500
+    readonly property int durationQuestionDelay: 600
 }

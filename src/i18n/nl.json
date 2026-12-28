@@ -74,7 +74,6 @@
     "No other devices found. Clippie must be running there, on the same network, and firewalls must allow port %1.": "Geen andere apparaten gevonden. Clippie moet daar aanstaan, op hetzelfde netwerk, en firewalls moeten poort %1 toestaan.",
     "Let other devices find this one": "Andere apparaten mogen dit apparaat vinden",
     "%1 did not answer.": "%1 antwoordde niet.",
-    "%1 did not accept.": "%1 heeft niet geaccepteerd.",
     "%1 could not be reached. Its firewall may be blocking Clippie.": "%1 is niet bereikbaar. De firewall daar houdt Clippie misschien tegen.",
     "Sharing between devices is not available: the key of this device could not be made.": "Delen tussen apparaten is niet beschikbaar: de sleutel van dit apparaat kon niet worden gemaakt.",
     "Other devices cannot reach this one: the network is not available.": "Andere apparaten kunnen dit apparaat niet bereiken: het netwerk is niet beschikbaar.",
@@ -86,5 +85,8 @@
     "Allow": "Toestaan",
     "Not now": "Niet nu",
     "⚠ The firewall was not changed.": "⚠ De firewall is niet aangepast.",
-    "⚠ The firewall on this computer blocks your other devices.": "⚠ De firewall van deze computer houdt je andere apparaten tegen."
+    "⚠ The firewall on this computer blocks your other devices.": "⚠ De firewall van deze computer houdt je andere apparaten tegen.",
+    "%1 did not accept. You can ask again in half a minute.": "%1 heeft niet geaccepteerd. Over een halve minuut kun je het opnieuw vragen.",
+    "Yes, add it": "Ja, toevoegen",
+    "%1 accepted. Does it really show %2?": "%1 heeft geaccepteerd. Staat daar echt %2?"
 }

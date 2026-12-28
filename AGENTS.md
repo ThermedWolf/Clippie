@@ -19,7 +19,7 @@ Commands and architecture are in `CLAUDE.md`.
 - Text only. No images or files.
 - `share/clippie.svg` is the logo. `share/windows/clippie.ico` is made from it (16 to 256 px), so change both together.
 - A new version number goes into both `CMakeLists.txt` and `share/arch/PKGBUILD`; `bin/package` stops when they differ.
-- Sync is automatic between devices the user added; there is no share button. A device is added only after someone accepts it on that device.
+- Sync is automatic between devices the user added; there is no share button. A device is added only after someone accepts it on that device and then confirms the code on the asking one. Without that second step a stranger can pose as the device and accept itself.
 - A received copy is never passed on to a third device, and clearing the history stays on that device.
 - The firewall is only opened after the user agrees, in the bar at the first start or later in the settings. `Firewall` reads the rules of `ufw`, so it does not ask when the port is open already.
 - Copies a device missed go into its history only, never on its clipboard.
@@ -37,6 +37,7 @@ Commands and architecture are in `CLAUDE.md`.
 - `hyprland_session.lua` must not start with a comment: hyprctl reads `--` as a flag.
 - Remove bindings through their handles, as `clippie.stop()` does. `hl.unbind(key)` also removes the user's own binding on that key.
 - A layer surface shown before it has a size ends the app. `Main.qml` sets `visible` in `Component.onCompleted`. The offscreen tests cannot catch this, so also start the app on Hyprland after changing a window.
+- Pairing: the other side's number counts only after our own commitment went out, or it can pick one that forges the code. When changing the protocol, test it with the `Attacker` in `sync_tests`, not only with two honest devices.
 - Ids and names in discovery packets can be faked. Never send anything because of one alone; check `peerId()` after the handshake.
 - Omarchy's firewall drops broadcasts, also those from this computer itself. `DeviceFinder` therefore also calls on `127.255.255.255`, which the tests rely on.
 - Windows: `windeployqt` leaves out Qt's OpenSSL plugin and DLLs, and a missing one shows no error until the first connection. `installer_test.ps1` checks it.

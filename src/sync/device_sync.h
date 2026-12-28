@@ -16,8 +16,9 @@
 class PeerConnection;
 
 // Shares copies between the user's own devices, directly and encrypted. A device
-// becomes the user's own once someone accepts it there. After that they find
-// each other by themselves.
+// becomes the user's own once it is accepted there and confirmed here: each side
+// has to see that the codes match, or a stranger could pose as the other. After
+// that they find each other by themselves.
 class DeviceSync : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -29,6 +30,8 @@ class DeviceSync : public QObject {
     Q_PROPERTY(QString requestName READ requestName NOTIFY pairingChanged)
     // The nearby device this one asked, and is waiting for.
     Q_PROPERTY(QString askedId READ askedId NOTIFY pairingChanged)
+    // The asked device accepted; the user still has to compare the codes here.
+    Q_PROPERTY(bool confirming READ confirming NOTIFY pairingChanged)
     // Shown on both devices; empty until it is known.
     Q_PROPERTY(QString pairingCode READ pairingCode NOTIFY pairingChanged)
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
@@ -51,6 +54,7 @@ public:
     bool searching() const { return m_searching.isActive(); }
     QString requestName() const;
     QString askedId() const;
+    bool confirming() const { return m_pairing.asking && m_pairing.agreedThere; }
     QString pairingCode() const { return m_pairing.code; }
     QString problem() const;
 
@@ -64,6 +68,7 @@ public:
 
     Q_INVOKABLE void search();
     Q_INVOKABLE void add(const QString &id);
+    Q_INVOKABLE void confirmAdding();
     Q_INVOKABLE void cancelAdding();
     Q_INVOKABLE void acceptRequest();
     Q_INVOKABLE void declineRequest();
@@ -104,6 +109,9 @@ private:
         QByteArray commitment; // Of the asking device's number.
         QString code;
         bool asking = false;
+        bool committed = false;
+        bool agreedHere = false;
+        bool agreedThere = false;
     };
     class Server : public QTcpServer {
     public:
@@ -135,6 +143,7 @@ private:
     void forgetDevice(const QString &id);
     Device &createDevice(const QString &id, const QString &name);
 
+    void finishPairing();
     void endPairing(const char *problem = nullptr);
     void setProblem(const char *problem, const QString &name = {});
     void loadDevices();
@@ -151,7 +160,7 @@ private:
     QList<PeerConnection *> m_strangers;
     Pairing m_pairing;
     QTimer m_pairingLimit;
-    QElapsedTimer m_lastDecline;
+    QElapsedTimer m_lastRefusal;
     QTimer m_searching;
     qint64 m_lastCopy = 0;
     DeviceList m_yours;
