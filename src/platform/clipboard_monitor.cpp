@@ -38,6 +38,16 @@ bool isPrivate(const QMimeData &data) {
     return allowed.count('\0') == allowed.size();
 }
 
+std::optional<QString> textIn(const QMimeData &data) {
+    // Qt describes copied files as text, but they are not.
+    if (!data.hasText() || (data.hasUrls() && !data.hasFormat(QStringLiteral("text/plain"))))
+        return std::nullopt;
+    const QString text = data.text();
+    if (text.size() > ClipboardMonitor::MaxTextLength || text.trimmed().isEmpty())
+        return std::nullopt;
+    return text;
+}
+
 auto *systemClipboard() {
 #ifdef CLIPPIE_LINUX_DESKTOP
     return KSystemClipboard::instance();
@@ -48,7 +58,7 @@ auto *systemClipboard() {
 
 } // namespace
 
-ClipboardMonitor::ClipboardMonitor(QObject *parent) : QObject(parent) {
+ClipboardMonitor::ClipboardMonitor(QObject *parent, int privateTextMs) : QObject(parent) {
     auto *clipboard = systemClipboard();
     connect(clipboard, &std::remove_pointer_t<decltype(clipboard)>::changed, this, [this](QClipboard::Mode mode) {
         if (mode == QClipboard::Clipboard)
@@ -59,8 +69,20 @@ ClipboardMonitor::ClipboardMonitor(QObject *parent) : QObject(parent) {
     m_selectionSettle.setSingleShot(true);
     m_selectionSettle.setInterval(SelectionSettleMs);
     connect(&m_selectionSettle, &QTimer::timeout, this, &ClipboardMonitor::copySelection);
+    m_forgetPrivate.setSingleShot(true);
+    m_forgetPrivate.setInterval(privateTextMs);
+    connect(&m_forgetPrivate, &QTimer::timeout, this, [this] {
+        m_privateText.clear();
+        systemClipboard()->clear(QClipboard::Clipboard);
+    });
     m_copyRequested.setSingleShot(true);
     m_copyRequested.setInterval(CopyLimitMs);
+}
+
+// Windows keeps what an app copied after that app ends.
+ClipboardMonitor::~ClipboardMonitor() {
+    if (m_forgetPrivate.isActive())
+        systemClipboard()->clear(QClipboard::Clipboard);
 }
 
 void ClipboardMonitor::setPaused(bool paused) {
@@ -79,6 +101,20 @@ void ClipboardMonitor::setText(const QString &text) {
 void ClipboardMonitor::setTextWithoutSaving(const QString &text) {
     m_textNotToSave = text;
     setText(text);
+}
+
+void ClipboardMonitor::setPrivateText(const QString &text) {
+    m_privateText = text;
+    m_forgetPrivate.start();
+    auto *data = new QMimeData;
+    data->setText(text);
+#ifdef Q_OS_WIN
+    data->setData(ExcludedFormat, QByteArray(1, '\0'));
+    data->setData(HistoryAllowedFormat, QByteArray(sizeof(DWORD), '\0'));
+#else
+    data->setData(PasswordHintFormat, "secret");
+#endif
+    systemClipboard()->setMimeData(data, QClipboard::Clipboard);
 }
 
 void ClipboardMonitor::beginSelection() {
@@ -109,15 +145,11 @@ void ClipboardMonitor::copySelection() {
 }
 
 std::optional<QString> ClipboardMonitor::textToKeep(const QMimeData *data) {
-    if (!data || !data->hasText() || isPrivate(*data))
+    if (!data)
         return std::nullopt;
-    // Qt describes copied files as text, but they are not.
-    if (data->hasUrls() && !data->hasFormat(QStringLiteral("text/plain")))
-        return std::nullopt;
-    const QString text = data->text();
-    if (text.size() > MaxTextLength || text.trimmed().isEmpty())
-        return std::nullopt;
-    return text;
+    // The mark is looked for last: a clipboard that was busy may hide it at first.
+    const auto text = textIn(*data);
+    return text && !isPrivate(*data) ? text : std::nullopt;
 }
 
 bool ClipboardMonitor::isSameText(QString placed, QString text) {
@@ -129,11 +161,38 @@ void ClipboardMonitor::readClipboard() {
     const auto notToSave = std::exchange(m_textNotToSave, std::nullopt);
     const bool dragged = m_copyRequested.isActive();
     m_copyRequested.stop();
-    if (m_paused && !dragged)
+    // A password placed here still has to be followed, or it could stay forever.
+    if (m_paused && !dragged && !m_forgetPrivate.isActive())
         return;
-    const auto text = textToKeep(systemClipboard()->mimeData(QClipboard::Clipboard));
+    const QMimeData *data = systemClipboard()->mimeData(QClipboard::Clipboard);
+    if (data && isPrivate(*data)) {
+        privateTextFound(*data);
+        return;
+    }
+    stopForgetting();
+    const auto text = textToKeep(data);
     if (text && dragged)
         emit selectionCopied(*text, m_selectionArea);
     if (text && !m_paused && !(notToSave && isSameText(*notToSave, *text)))
         emit textCopied(*text);
+}
+
+void ClipboardMonitor::privateTextFound(const QMimeData &data) {
+    const bool placedHere = m_forgetPrivate.isActive();
+    if (!placedHere && !m_reportsPrivate)
+        return;
+    const auto text = textIn(data);
+    // Not sent back, however often the system reports it. When it cannot be read,
+    // it is still cleared later: better too much than a password left behind.
+    if (placedHere && (!text || isSameText(m_privateText, *text)))
+        return;
+    stopForgetting();
+    if (text && m_reportsPrivate && !m_paused)
+        emit privateTextCopied(*text);
+}
+
+// Something else is on the clipboard now, and that must not be cleared.
+void ClipboardMonitor::stopForgetting() {
+    m_forgetPrivate.stop();
+    m_privateText.clear();
 }

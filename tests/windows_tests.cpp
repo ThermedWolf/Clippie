@@ -10,6 +10,7 @@
 #include <thread>
 
 #include "autostart.h"
+#include "clipboard_monitor.h"
 #include "theme.h"
 #include "windows_shortcuts.h"
 
@@ -372,6 +373,10 @@ private slots:
         QTest::qWait(300);
         copyPassword(L"hunter3");
         keepClipboardBusy();
+        ClipboardMonitor receiver(nullptr, 500); // Places a password as sync does.
+        receiver.setPrivateText("hunter4");
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("hunter4"));
+        QTRY_COMPARE(QGuiApplication::clipboard()->text(), QString());
         chord('1');
         QTRY_COMPARE(editorText(), QStringLiteral("public"));
     }

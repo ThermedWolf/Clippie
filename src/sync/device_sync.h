@@ -63,6 +63,11 @@ public:
     void setDiscoverable(bool discoverable);
     // Sends a copy to every device that syncs, now or once it is back.
     void share(const QString &text);
+    // Offers a password to the devices that may have it. It is only sent to those
+    // that answer at once: to a device that fell asleep, it would arrive much later.
+    void sharePrivate(const QString &text);
+    // After the user turned that off.
+    void forgetPrivateCopy();
     // After clearing the history: those copies must not turn up elsewhere.
     void forgetWaitingCopies();
 
@@ -73,6 +78,7 @@ public:
     Q_INVOKABLE void acceptRequest();
     Q_INVOKABLE void declineRequest();
     Q_INVOKABLE void setSync(const QString &id, bool sync);
+    Q_INVOKABLE void setSharesPrivate(const QString &id, bool shares);
     Q_INVOKABLE void remove(const QString &id);
 
     QString id() const { return m_identity.id(); }
@@ -85,12 +91,15 @@ signals:
     void problemChanged();
     // `late` copies were made while this device was away.
     void copyReceived(const QString &text, bool late);
+    // Never to be saved.
+    void privateCopyReceived(const QString &text);
 
 private:
     struct Device {
         QString name;
         bool sync = true;
         bool syncThere = true;
+        bool sharesPrivate = true; // Only counts when the user shares private copies at all.
         QHostAddress address;
         quint16 port = 0;
         PeerConnection *connection = nullptr;
@@ -138,6 +147,7 @@ private:
     void adopt(const QString &id, PeerConnection *connection);
     bool keepsNew(const PeerConnection &current, const PeerConnection &other) const;
     void sendWaiting(Device &device);
+    static bool mayHavePrivate(const Device &device);
     void sendCopy(Device &device, const QString &text, bool late);
     void addDevice(PeerConnection *connection, const QString &name);
     void forgetDevice(const QString &id);
@@ -163,6 +173,10 @@ private:
     QElapsedTimer m_lastRefusal;
     QTimer m_searching;
     qint64 m_lastCopy = 0;
+    // The password on offer.
+    QString m_privateCopy;
+    qint64 m_privateSequence = 0;
+    QTimer m_privateLimit;
     DeviceList m_yours;
     DeviceList m_nearbyList;
     // Kept in English and translated when shown, so it follows a language switch.

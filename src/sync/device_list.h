@@ -10,6 +10,7 @@ struct DeviceEntry {
     QString name;
     int status = 0; // A DeviceList::Status.
     bool sync = false;
+    bool sharesPrivate = false;
 };
 
 // Updates lines in place, so a switch in the settings keeps its focus.
@@ -20,7 +21,7 @@ class DeviceList : public QAbstractListModel {
     Q_PROPERTY(int count READ count NOTIFY countChanged)
 
 public:
-    enum Role { DeviceIdRole = Qt::UserRole + 1, NameRole, StatusRole, SyncRole };
+    enum Role { DeviceIdRole = Qt::UserRole + 1, NameRole, StatusRole, SyncRole, SharesPrivateRole };
     enum Status { NotConnected, Connected, TurnedOffThere };
     Q_ENUM(Status)
 

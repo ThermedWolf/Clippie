@@ -12,6 +12,7 @@ Settings::Settings(const QString &path, QObject *parent) : QObject(parent), m_fi
     setModifiers(m_file.value("modifiers", m_modifiers).toStringList());
     setHistoryKey(m_file.value("historyKey", m_historyKey).toString());
     setDiscoverable(m_file.value("discoverable", m_discoverable).toBool());
+    setSharePrivate(m_file.value("sharePrivate", m_sharePrivate).toBool());
 }
 
 bool Settings::isColor(const QString &text) {
@@ -60,6 +61,10 @@ void Settings::setHistoryKey(const QString &key) {
     const QString upper = key.toUpper();
     if (upper.size() == 1 && upper.at(0) >= u'A' && upper.at(0) <= u'Z')
         store(m_historyKey, upper, "historyKey");
+}
+
+void Settings::setSharePrivate(bool share) {
+    store(m_sharePrivate, share, "sharePrivate");
 }
 
 void Settings::setDiscoverable(bool discoverable) {

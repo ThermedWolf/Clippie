@@ -299,7 +299,17 @@ private slots:
         QTest::qWait(50);
         Bar::click(settings, find("nearbyConfirm"));
         QTRY_COMPARE(text("deviceStatus"), QStringLiteral("Connected"));
+        QVERIFY(!orko.settings.sharePrivate() && !find("deviceSharesPrivate")->isVisible());
+        QVERIFY(find("sharePrivateText")->property("text").toString().contains(
+            QString::number(ClipboardMonitor::PrivateTextMs / 1000)));
         QTest::qWait(50);
+        Bar::click(settings, find("sharePrivateSwitch"));
+        QVERIFY(orko.settings.sharePrivate());
+        QTRY_VERIFY(find("deviceSharesPrivate")->isVisible());
+        QTest::qWait(50);
+        Bar::click(settings, find("deviceSharesPrivate"));
+        const auto yours = orko.devices.yours();
+        QCOMPARE(yours->data(yours->index(0), DeviceList::SharesPrivateRole), QVariant(false));
         Bar::click(settings, find("deviceSync"));
         QTRY_COMPARE(wiz.yours()->data(wiz.yours()->index(0), DeviceList::StatusRole).toInt(), int(DeviceList::TurnedOffThere));
         QCOMPARE(text("deviceStatus"), QStringLiteral("Sync is turned off"));

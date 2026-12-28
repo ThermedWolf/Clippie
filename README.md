@@ -13,7 +13,7 @@ A clipboard manager for Linux and Windows: a thin bar at the top of your screen 
 - Browse your copies in one row or a larger grid, and paste one into the app you were using.
 - Hold `Ctrl+Alt` and drag over text to copy it; it flies into the bar.
 - Short single lines are typed out letter by letter. Multi-line or long text, and anything going into a terminal, is pasted at once.
-- Copies that a password manager marks as private are never saved or shared.
+- Copies that an app marks as private, as password managers do, are never saved. They are not shared either, unless you turn that on: for all your devices, or only some. The other device then clears them from its clipboard after 30 seconds. Clippie cannot recognise a password without that mark, such as one copied from a text file.
 - What you copy on one of your devices appears on the others by itself.
 - The bar follows the colors of your Omarchy theme or of Windows, or uses colors you pick.
 - In the settings you can also turn off each animation, change the shortcuts, choose Dutch or English, and start Clippie when you log in.

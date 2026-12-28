@@ -125,6 +125,9 @@ int main(int argc, char *argv[]) {
         shortcuts.setKeys(settings.modifiers(), settings.historyKey());
         paster.setTypingAnimated(settings.animateTyping());
         devices.setDiscoverable(settings.discoverable());
+        clipboard.setReportsPrivate(settings.sharePrivate());
+        if (!settings.sharePrivate())
+            devices.forgetPrivateCopy();
     };
     applySettings();
     QObject::connect(&settings, &Settings::changed, &app, applySettings);
@@ -140,6 +143,11 @@ int main(int argc, char *argv[]) {
         // A late copy must not replace what the user copied since.
         if (!late)
             clipboard.setTextWithoutSaving(text);
+    });
+    QObject::connect(&clipboard, &ClipboardMonitor::privateTextCopied, &devices, &DeviceSync::sharePrivate);
+    QObject::connect(&devices, &DeviceSync::privateCopyReceived, &clipboard, [&](const QString &text) {
+        if (!clipboard.paused())
+            clipboard.setPrivateText(text);
     });
     QObject::connect(&history, &HistoryModel::canUndoClearChanged, &devices, [&] {
         if (history.canUndoClear())
