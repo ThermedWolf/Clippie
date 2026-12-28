@@ -16,6 +16,7 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import io.github.thermedwolf.clippie.Preferences
 import io.github.thermedwolf.clippie.R
+import io.github.thermedwolf.clippie.sync.DeviceKind
 import kotlin.math.abs
 
 /**
@@ -26,6 +27,7 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
     private val windows = context.getSystemService(WindowManager::class.java)
     private val density = context.resources.displayMetrics.density
     private val view = HandleView(context)
+    private val arrival = CopyArrival(context)
     private val layout = WindowManager.LayoutParams(
         px(TOUCH_WIDTH), px(HEIGHT), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -43,10 +45,20 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
         return true
     }
 
-    fun hide() = windows.removeView(view)
+    fun hide() {
+        arrival.cancel()
+        windows.removeView(view)
+    }
+
+    /** A copy came in from a device of this kind. */
+    fun showArrival(from: DeviceKind) {
+        if (!view.isMoving)
+            arrival.show(from, layout, preferences.isHandleOnLeft)
+    }
 
     /** Again, after the screen turned or a move ended. */
     fun place() {
+        arrival.cancel()
         useSavedPlace()
         windows.updateViewLayout(view, layout)
         view.invalidate() // It may now be on the other side.
@@ -84,12 +96,14 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
         private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
         private val startMoving = Runnable {
             isMoving = true
+            arrival.cancel()
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         }
         private var startX = 0f
         private var startY = 0f
         private var startTop = 0
-        private var isMoving = false
+        var isMoving = false
+            private set
 
         init {
             contentDescription = context.getString(R.string.open_history)
@@ -137,21 +151,23 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
                         settle(event.rawX)
                     else if (isPull || isTap)
                         performClick()
+                    isMoving = false
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     removeCallbacks(startMoving)
                     if (isMoving)
                         place()
+                    isMoving = false
                 }
             }
             return true
         }
     }
 
-    private companion object {
+    companion object {
         /** Wider than what is drawn, to be easy to touch without covering much of the app. */
-        const val TOUCH_WIDTH = 24
-        const val STRIP_WIDTH = 6
-        const val HEIGHT = 96
+        private const val TOUCH_WIDTH = 24
+        internal const val STRIP_WIDTH = 6
+        private const val HEIGHT = 96
     }
 }

@@ -3,4 +3,8 @@
     <color name="logo">#2563D9</color>
     <color name="handle">#9CC4FF</color>
     <color name="handle_outline">#80000000</color>
+    <!-- The card that slides out of the handle, readable on any background as well. -->
+    <color name="arrival_card">#1B1E25</color>
+    <color name="arrival_line">#C3C7D1</color>
+    <color name="arrival_screen">#2C313B</color>
 </resources>

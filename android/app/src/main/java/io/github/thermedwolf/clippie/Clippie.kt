@@ -182,13 +182,18 @@ class Clippie(private val context: Context) {
             history.add(text)
             // A late copy must not replace what the user copied since.
             if (!late)
-                scope.launch { clipboard.place(text) }
+                scope.launch {
+                    if (clipboard.place(text))
+                        BackgroundService.showArrival(from)
+                }
         }
 
         override fun privateCopyReceived(text: String, from: DeviceKind) {
             scope.launch {
-                if (clipboard.placePrivate(text))
+                if (clipboard.placePrivate(text)) {
                     BackgroundService.keepUntilPrivateIsGone(context)
+                    BackgroundService.showArrival(from)
+                }
             }
         }
     }

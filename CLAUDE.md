@@ -66,7 +66,7 @@ Terminals ignore a drag with Ctrl+Alt held, so on Hyprland the script takes that
 - `sync/` is a port of `src/sync/` and has no Android code in it, so its tests run on the computer. `bin/android test` also builds `tests/sync_peer.cpp`, which runs the desktop's own `DeviceSync`, and `DesktopTest` pairs and shares with that.
 - `background/BackgroundService` runs only while there is work: receiving copies, showing the edge handle, or 20 seconds to send one copy. `Clippie.Reason` tracks why the connections are open.
 - `background/CopyWatcher` is the accessibility service that notices copies in other apps. It, the keyboard and Clippie's own screens all save through `Clippie.saveNewCopy`, which takes each copy once.
-- `quick/` has the small screens over another app, the Quick Settings tiles and the edge handle. `keyboard/` is the keyboard with copies.
+- `quick/` has the small screens over another app, the Quick Settings tiles and the edge handle. `CopyArrival` shows a received copy there, like `CopyArrival.qml`, but only while the handle is on screen. `DeviceDrawing` in `ui/` draws the device, for that card and for the devices page. `keyboard/` is the keyboard with copies.
 
 **The bar's window keeps one size** and only the panel inside it animates. `OverlayWindow.inputArea` limits which part takes the pointer.
 
