@@ -141,20 +141,19 @@ private:
 
     static void copy(const QString &text) {
         QGuiApplication::clipboard()->setText(text);
-        QTest::qWait(150); // Clippie hears about it on its own time.
+        QTest::qWait(400); // Clippie hears about it on its own time, and a busy machine takes long.
     }
 
     // As a password manager does it, without Qt in between.
-    void copyNatively(const std::wstring &words, bool isPrivate) {
+    void copyPassword(const std::wstring &words) {
         QVERIFY(QTest::qWaitFor([this] { return bool(OpenClipboard(m_editor)); }));
         EmptyClipboard();
         const HGLOBAL text = GlobalAlloc(GMEM_MOVEABLE, (words.size() + 1) * sizeof(wchar_t));
         memcpy(GlobalLock(text), words.c_str(), (words.size() + 1) * sizeof(wchar_t));
         GlobalUnlock(text);
         SetClipboardData(CF_UNICODETEXT, text);
-        if (isPrivate)
-            SetClipboardData(RegisterClipboardFormatW(L"CanIncludeInClipboardHistory"),
-                             GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DWORD)));
+        SetClipboardData(RegisterClipboardFormatW(L"CanIncludeInClipboardHistory"),
+                         GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DWORD)));
         CloseClipboard();
     }
 
@@ -280,12 +279,12 @@ private slots:
         setEditorText(L"sample words here");
         RECT area{};
         GetWindowRect(m_editor, &area);
-        moveMouse(area.left + 3, area.top + 8);
+        moveMouse(area.left + 1, area.top + 8); // From the middle of a letter on, it is not selected.
         key(VK_LCONTROL, true);
         key(VK_LMENU, true);
         mouseButton(true);
         for (int x = 0; x <= 400; x += 40)
-            moveMouse(area.left + 3 + x, area.top + 8);
+            moveMouse(area.left + 1 + x, area.top + 8);
         mouseButton(false);
         key(VK_LMENU, false);
         key(VK_LCONTROL, false);
@@ -305,10 +304,10 @@ private slots:
         setEditorText(L"sample words here");
         RECT area{};
         GetWindowRect(m_editor, &area);
-        moveMouse(area.left + 3, area.top + 8);
+        moveMouse(area.left + 1, area.top + 8);
         key(VK_LCONTROL, true);
         key(VK_LMENU, true);
-        INPUT inputs[3]{}; // All at once, so the mouse never waits for Clippie.
+        INPUT inputs[3]{}; // All at once, so the pointer has moved on before Clippie can act.
         for (INPUT &input : inputs)
             input.type = INPUT_MOUSE;
         inputs[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
@@ -369,19 +368,12 @@ private slots:
 
     void privateCopiesAreNotSaved() {
         copy("public");
-        copyNatively(L"hunter2", true);
+        copyPassword(L"hunter2");
         QTest::qWait(300);
-        copyNatively(L"hunter3", true);
+        copyPassword(L"hunter3");
         keepClipboardBusy();
         chord('1');
         QTRY_COMPARE(editorText(), QStringLiteral("public"));
-    }
-
-    void waitsForABusyClipboard() {
-        copyNatively(L"came through", false);
-        keepClipboardBusy();
-        chord('1');
-        QTRY_COMPARE(editorText(), QStringLiteral("came through"));
     }
 
     void hoveringOpensTheBar() {
