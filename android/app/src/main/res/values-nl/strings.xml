@@ -69,7 +69,15 @@
     <string name="notification_explained">Met een knop om te bewaren wat je kopieerde, en een seintje als een ander apparaat toegevoegd wil worden.</string>
     <string name="allow">Toestaan</string>
     <string name="saving">Een kopie bewaren</string>
-    <string name="saving_explained">Android laat Clippie niet zien wat je kopieert. Selecteer tekst en kies ‘Bewaar in Clippie’ in het menu, gebruik Delen, of kopieer gewoon en tik op de knop hieronder.</string>
+    <string name="saving_explained">Clippie bewaart je laatste kopie zodra je het opent. Je kunt ook tekst selecteren en ‘Bewaar in Clippie’ in het menu kiezen, of Delen gebruiken.</string>
+    <string name="watcher_name">Clippie: bewaar wat je kopieert</string>
+    <string name="watcher_summary">Bewaart wat je in andere apps kopieert</string>
+    <string name="watcher_description">Clippie merkt dat je iets kopieert aan het voorbeeld dat Android ervan toont, of aan een tik op een knop zoals ‘Kopiëren’. Daarna leest het je klembord en bewaart het de tekst. Verder bewaart of verstuurt het niets van je scherm.</string>
+    <string name="watcher_title">Automatisch bewaren wat je kopieert</string>
+    <string name="watcher_explained">Kopieer zoals altijd in elke app en het wordt hier bewaard. Android noemt dit een toegankelijkheidsservice.</string>
+    <string name="watcher_on">Staat aan. Mist Clippie een kopie, open Clippie dan of gebruik de knop hieronder.</string>
+    <string name="watcher_permission_title">Laat Clippie je kopieën opmerken</string>
+    <string name="watcher_permission_explained">Android waarschuwt dat Clippie je scherm en je tikken kan zien. Clippie gebruikt dat alleen om te merken dat je iets kopieerde, en bewaart dan de gekopieerde tekst.\n\nKies op het volgende scherm ‘Clippie: bewaar wat je kopieert’ en zet het aan. Weigert Android dat, open dan de Android-instellingen van de app Clippie, tik op ⋮ en sta beperkte instellingen toe. Probeer het daarna opnieuw.</string>
     <string name="save_tile_explained">Een knop in de snelle instellingen.</string>
     <string name="pasting">Plakken</string>
     <string name="keyboard_name">Clippie-toetsenbord</string>

@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
 import android.os.PowerManager
+import android.os.SystemClock
 
 /** Text found on the clipboard. */
 class FoundCopy(
@@ -29,11 +30,15 @@ class PhoneClipboard(context: Context, private val onPrivateGone: () -> Unit) {
     private val power = context.getSystemService(PowerManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private var awake: PowerManager.WakeLock? = null
+    private var placedAt = -JUST_MS
     private val forgetPrivate = Runnable(::clearPrivate)
 
     /** Clippie must keep running until this is false, or the password stays. */
     var holdsPrivate = false
         private set
+
+    /** Whether a change of the clipboard at this moment is most likely Clippie's own. */
+    val hasJustPlaced get() = SystemClock.elapsedRealtime() - placedAt < JUST_MS
 
     /** Null when there is no text, or when Clippie may not look right now. */
     fun read(): FoundCopy? {
@@ -75,6 +80,7 @@ class PhoneClipboard(context: Context, private val onPrivateGone: () -> Unit) {
 
     private fun set(clip: ClipData): Boolean = try {
         manager.setPrimaryClip(clip)
+        placedAt = SystemClock.elapsedRealtime()
         true
     } catch (_: RuntimeException) {
         false // TransactionTooLargeException, wrapped.
@@ -106,6 +112,7 @@ class PhoneClipboard(context: Context, private val onPrivateGone: () -> Unit) {
     private companion object {
         const val LABEL = "Clippie"
         const val PRIVATE_MS = 30_000L
+        const val JUST_MS = 1500L
         /** ClipDescription.EXTRA_IS_SENSITIVE, which older versions do not name but may carry. */
         const val SENSITIVE = "android.content.extra.IS_SENSITIVE"
     }

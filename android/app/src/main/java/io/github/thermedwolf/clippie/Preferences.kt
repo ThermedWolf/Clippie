@@ -49,7 +49,7 @@ class Preferences(context: Context) {
         get() = file.getFloat(HANDLE_POSITION, 0.35f)
         set(value) = file.edit { putFloat(HANDLE_POSITION, value) }
 
-    /** When the clipboard changed that the keyboard saw last, so it takes each copy once. */
+    /** When the copy was made that Clippie saw last, so it saves each one by itself only once. */
     var lastSeenCopy: Long
         get() = file.getLong(LAST_SEEN_COPY, 0)
         set(value) = file.edit { putLong(LAST_SEEN_COPY, value) }

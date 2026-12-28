@@ -45,6 +45,7 @@ fun SettingsPage(clippie: Clippie, modifier: Modifier) {
 
         SectionTitle(stringResource(R.string.saving))
         Explanation(stringResource(R.string.saving_explained))
+        WatcherRow()
         TileRow(R.string.save_clipboard, R.string.save_tile_explained, SaveTile::class.java, R.drawable.ic_copies)
 
         SectionTitle(stringResource(R.string.pasting))
@@ -59,6 +60,36 @@ fun SettingsPage(clippie: Clippie, modifier: Modifier) {
     }
 }
 
+/** Only the user can turn this on, in Android's settings, so first tell what it can see. */
+@Composable
+private fun WatcherRow() {
+    val context = LocalContext.current
+    val isOn = rememberCheckedOnReturn { isWatcherOn(context) }
+    var isExplaining by rememberSaveable { mutableStateOf(false) }
+    val openSettings = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+    ActionRow(
+        stringResource(R.string.watcher_title),
+        stringResource(if (isOn) R.string.watcher_on else R.string.watcher_explained),
+        stringResource(if (isOn) R.string.change else R.string.turn_on),
+    ) { if (isOn) openSettings() else isExplaining = true }
+    if (isExplaining)
+        PermissionDialog(R.string.watcher_permission_title, R.string.watcher_permission_explained, { isExplaining = false }, openSettings)
+}
+
+@Composable
+private fun PermissionDialog(@StringRes title: Int, @StringRes text: Int, onClose: () -> Unit, onContinue: () -> Unit) = AlertDialog(
+    onDismissRequest = onClose,
+    title = { Text(stringResource(title)) },
+    text = { Text(stringResource(text), Modifier.verticalScroll(rememberScrollState())) },
+    confirmButton = {
+        TextButton({
+            onClose()
+            onContinue()
+        }) { Text(stringResource(R.string.open_settings)) }
+    },
+    dismissButton = { TextButton(onClose) { Text(stringResource(R.string.not_now)) } },
+)
+
 /** Drawing over other apps needs a permission that Android only gives on a screen of its own. */
 @Composable
 private fun HandleSwitch(clippie: Clippie, isOn: Boolean) {
@@ -71,18 +102,9 @@ private fun HandleSwitch(clippie: Clippie, isOn: Boolean) {
         isExplaining = turnOn && !isAllowed
     }
     if (isExplaining)
-        AlertDialog(
-            onDismissRequest = { isExplaining = false },
-            title = { Text(stringResource(R.string.handle_permission_title)) },
-            text = { Text(stringResource(R.string.handle_permission_explained)) },
-            confirmButton = {
-                TextButton({
-                    isExplaining = false
-                    openOverlayPermission(context)
-                }) { Text(stringResource(R.string.open_settings)) }
-            },
-            dismissButton = { TextButton({ isExplaining = false }) { Text(stringResource(R.string.not_now)) } },
-        )
+        PermissionDialog(R.string.handle_permission_title, R.string.handle_permission_explained, { isExplaining = false }) {
+            openOverlayPermission(context)
+        }
 }
 
 /** Since Android 13 an app can offer its own tile; before, the user drags it there. */

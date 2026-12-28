@@ -125,11 +125,22 @@ class Clippie(private val context: Context) {
         return SaveResult.SAVED
     }
 
-    fun save(copy: FoundCopy?): SaveResult = when {
-        copy == null -> SaveResult.NOTHING
-        copy.isOurs -> SaveResult.ALREADY_SAVED
-        copy.isPrivate -> savePrivate(copy.text)
-        else -> save(copy.text)
+    fun save(copy: FoundCopy?): SaveResult {
+        if (copy == null)
+            return SaveResult.NOTHING
+        preferences.lastSeenCopy = copy.timestamp
+        return when {
+            copy.isOurs -> SaveResult.ALREADY_SAVED
+            copy.isPrivate -> savePrivate(copy.text)
+            else -> save(copy.text)
+        }
+    }
+
+    /** Without being asked, so each copy once: one from before a cleared history must not come back. */
+    fun saveNewCopy() {
+        val copy = clipboard.read() ?: return
+        if (copy.timestamp > preferences.lastSeenCopy)
+            save(copy)
     }
 
     private fun savePrivate(text: String): SaveResult {

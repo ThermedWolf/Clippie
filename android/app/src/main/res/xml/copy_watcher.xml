@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The preview that Android shows of a new copy is only recognised by its content, and without
+     flagRetrieveInteractiveWindows Android hides the content of every window but the active one. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeViewClicked|typeWindowStateChanged|typeWindowsChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/watcher_description"
+    android:settingsActivity="io.github.thermedwolf.clippie.MainActivity"
+    android:summary="@string/watcher_summary" />
