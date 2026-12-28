@@ -92,6 +92,8 @@ private:
     class Network : public QTcpServer {
     public:
         explicit Network(quint16 target) : m_target(target) { listen(QHostAddress::LocalHost); }
+        // The answer still gets through, and nothing after it.
+        void stopAfterAnswer() { m_stopsAfterAnswer = true; }
         void setWorking(bool working) {
             m_working = working;
             for (const auto &way : std::as_const(m_ways))
@@ -105,6 +107,10 @@ private:
             called->connectToHost(QHostAddress::LocalHost, m_target);
             join(caller, called);
             join(called, caller);
+            connect(called, &QTcpSocket::readyRead, this, [this] {
+                if (std::exchange(m_stopsAfterAnswer, false))
+                    m_working = false;
+            });
         }
 
     private:
@@ -119,6 +125,7 @@ private:
         }
         quint16 m_target;
         bool m_working = true;
+        bool m_stopsAfterAnswer = false;
         QList<std::pair<QTcpSocket *, QTcpSocket *>> m_ways;
     };
 
@@ -312,13 +319,36 @@ private slots:
         QTest::qWait(100);
         QCOMPARE(secrets.count(), 1);
 
+        network.stopAfterAnswer(); // Falling asleep right after asking for it.
+        orko.sync->sharePrivate("hunter3");
+        QTest::qWait(3500);
+        network.setWorking(true);
+        orko.sync->share("public 2");
+        QTRY_COMPARE(wiz.received(), QStringList({"public", "public 2"}));
+        QTest::qWait(100);
+        QCOMPARE(secrets.count(), 1);
+
+        network.setWorking(false); // Only the newest password is sent, and none after a newer copy.
+        orko.sync->sharePrivate("hunter3");
+        orko.sync->sharePrivate("hunter4");
+        network.setWorking(true);
+        QTRY_COMPARE(secrets.count(), 2);
+        QCOMPARE(secrets.at(1).at(0).toString(), QStringLiteral("hunter4"));
+        network.setWorking(false);
+        orko.sync->sharePrivate("hunter3");
+        orko.sync->share("public 3");
+        network.setWorking(true);
+        QTRY_COMPARE(wiz.received(), QStringList({"public", "public 2", "public 3"}));
+        QTest::qWait(200);
+        QCOMPARE(secrets.count(), 2);
+
         network.setWorking(false); // Changing one's mind while the offer is out.
         orko.sync->sharePrivate("hunter4");
         QTest::qWait(50);
         orko.sync->setSharesPrivate(wiz.sync->id(), false);
         network.setWorking(true);
         QTest::qWait(200);
-        QCOMPARE(secrets.count(), 1);
+        QCOMPARE(secrets.count(), 2);
     }
 
     void aDeviceThatIsAwayNeverGetsAPrivateCopy() {
