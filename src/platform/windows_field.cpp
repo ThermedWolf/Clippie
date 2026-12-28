@@ -11,7 +11,8 @@ using Microsoft::WRL::ComPtr;
 namespace WindowsField {
 namespace {
 
-// How long an app gets for each answer. Clippie also waits this long to quit.
+// How long an app gets for each answer. A search asks several things, and quitting
+// waits for it to end.
 constexpr DWORD AnswerLimitMs = 300;
 
 QRect fromWindows(const RECT &area) {

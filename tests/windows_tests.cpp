@@ -300,8 +300,10 @@ private slots:
         QVERIFY(editor.contains(atEnd));
 
         // The way for apps without a text cursor of Windows.
-        const QRect asked = WindowsField::Automation().inputField(m_window);
-        QVERIFY(!asked.isEmpty() && editor.contains(asked));
+        const WindowsField::Automation automation;
+        QRect asked;
+        QTRY_VERIFY(!(asked = automation.inputField(m_window)).isEmpty()); // It may be slow at first.
+        QVERIFY(editor.contains(asked));
 
         WindowsField::Finder finder;
         QSignalSpy found(&finder, &WindowsField::Finder::found);

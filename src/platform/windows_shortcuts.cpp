@@ -410,6 +410,7 @@ void WindowsShortcuts::watchHold(bool chordHeld) {
 void WindowsShortcuts::lookForField() {
     announcePicks(); // Those of the previous time belong to the place found then.
     m_field = {};
+    m_search = 0; // An answer still to come is about another window.
     m_searchedWindow = GetForegroundWindow();
     DWORD processId = 0;
     GetWindowThreadProcessId(m_searchedWindow, &processId);
@@ -450,7 +451,8 @@ void WindowsShortcuts::pick(int index) {
         m_fieldLimit.start();
 }
 
-// With the place where the user types, or the whole window when that is not known.
+// With the place where the user types, or the whole window when that is not known. A
+// window can span two screens, and the pop-up covers only the one with its middle.
 void WindowsShortcuts::announcePicks() {
     m_fieldLimit.stop();
     m_searching = false;
@@ -459,7 +461,9 @@ void WindowsShortcuts::announcePicks() {
         return;
     const bool sameWindow = m_searchedWindow == GetForegroundWindow();
     const QRect field = sameWindow && !m_field.isEmpty() ? onDesktop(m_field) : QRect();
-    const QRect target = field.isEmpty() ? activeWindowArea() : field;
+    const QRect window = activeWindowArea();
+    const bool sameScreen = QGuiApplication::screenAt(field.center()) == QGuiApplication::screenAt(window.center());
+    const QRect target = field.isEmpty() || !sameScreen ? window : field;
     for (const int index : picks)
         emit copyPicked(index, target);
 }
