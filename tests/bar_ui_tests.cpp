@@ -54,7 +54,8 @@ struct Bar {
     QQmlApplicationEngine engine;
     OverlayWindow *window = nullptr;
 
-    explicit Bar(int clips) {
+    // Without `load` the caller can first bring everything in a state, as main.cpp does.
+    explicit Bar(int clips, bool load = true) {
         store.open(directory.filePath("history.db"));
         for (int i = 1; i <= clips; ++i)
             store.add(QStringLiteral("clip %1").arg(i));
@@ -78,6 +79,11 @@ struct Bar {
             {"devices", QVariant::fromValue(&devices)},
             {"firewall", QVariant::fromValue(&firewall)},
         });
+        if (load)
+            loadWindow();
+    }
+
+    void loadWindow() {
         engine.loadFromModule("Clippie", "Main");
         if (!engine.rootObjects().isEmpty())
             window = qobject_cast<OverlayWindow *>(engine.rootObjects().constFirst());
@@ -333,8 +339,14 @@ private slots:
         QCOMPARE(wiz.warnings, QStringList());
     }
 
+    void asksToOpenTheFirewall_data() {
+        QTest::addColumn<bool>("beforeTheWindowExists");
+        QTest::newRow("at the start") << true;
+        QTest::newRow("later") << false;
+    }
     void asksToOpenTheFirewall() {
-        Bar bar(1);
+        QFETCH(bool, beforeTheWindowExists);
+        Bar bar(1, !beforeTheWindowExists);
         for (const auto &[name, content] : {std::pair("ufw.conf", "ENABLED=yes\n"), std::pair("user.rules", "*filter\n")}) {
             QFile file(bar.directory.filePath(name));
             QVERIFY(file.open(QIODevice::WriteOnly) && file.write(content) > 0);
@@ -342,6 +354,10 @@ private slots:
         QObject::connect(&bar.firewall, &Firewall::changed, &bar.controller,
                          [&] { bar.controller.setQuestionWaiting(bar.firewall.asking()); });
         const auto part = [&](const char *name) { return bar.question("firewallQuestion", name); };
+        if (beforeTheWindowExists) {
+            bar.firewall.ask();
+            bar.loadWindow();
+        }
         QVERIFY(QTest::qWaitForWindowExposed(bar.window));
         bar.firewall.ask();
         QCOMPARE(bar.controller.mode(), BarController::Question);

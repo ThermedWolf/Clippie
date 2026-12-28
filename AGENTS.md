@@ -38,6 +38,7 @@ Commands and architecture are in `CLAUDE.md`.
 - Remove bindings through their handles, as `clippie.stop()` does. `hl.unbind(key)` also removes the user's own binding on that key.
 - A layer surface shown before it has a size ends the app. `Main.qml` sets `visible` in `Component.onCompleted`. The offscreen tests cannot catch this, so also start the app on Hyprland after changing a window.
 - Pairing: the other side's number counts only after our own commitment went out, or it can pick one that forges the code. When changing the protocol, test it with the `Attacker` in `sync_tests`, not only with two honest devices.
+- Pairing: the rest after a failed request (`RefusalRestMs`) counts for everyone, also when no question was shown. It stops someone in between from trying until two codes are equal, so never make it depend on the address or the message.
 - Ids and names in discovery packets can be faked. Never send anything because of one alone; check `peerId()` after the handshake.
 - Omarchy's firewall drops broadcasts, also those from this computer itself. `DeviceFinder` therefore also calls on `127.255.255.255`, which the tests rely on.
 - Windows: `windeployqt` leaves out Qt's OpenSSL plugin and DLLs, and a missing one shows no error until the first connection. `installer_test.ps1` checks it.

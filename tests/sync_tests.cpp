@@ -209,6 +209,17 @@ private slots:
         QCOMPARE(orko.sync->yours()->count() + wiz.sync->yours()->count(), 0);
     }
 
+    void aDeviceLostAfterItsAcceptIsNotCalledARefusal() {
+        Computer orko("Orko"), wiz("Wiz");
+        ask(orko, wiz);
+        wiz.sync->acceptRequest();
+        QTRY_VERIFY(orko.sync->confirming());
+        wiz.sync.reset();
+        QTRY_VERIFY(!orko.sync->confirming());
+        QVERIFY(orko.sync->problem().contains("Wiz did not answer"));
+        QCOMPARE(orko.sync->yours()->count(), 0);
+    }
+
     // With a number from before our commitment, someone in between could make
     // both screens show the same code.
     void aNumberSentTooEarlyIsRefused_data() {

@@ -19,14 +19,11 @@ Item {
     implicitWidth: content.implicitWidth + 2 * tokens.spaceExtraLarge
     implicitHeight: content.implicitHeight + 2 * tokens.spaceExtraLarge
 
-    onVisibleChanged: {
-        ready = false;
-        if (visible)
-            readyDelay.restart();
-    }
+    onVisibleChanged: ready = false
 
     Timer {
-        id: readyDelay
+        // A binding, since a question can be there from the start and then never becomes visible.
+        running: question.visible
         interval: question.tokens.durationQuestionDelay
         onTriggered: question.ready = true
     }

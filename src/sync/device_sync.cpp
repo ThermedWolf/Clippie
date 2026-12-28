@@ -22,7 +22,8 @@ constexpr int GoodbyeLimitMs = 5000;
 constexpr int MostStrangers = 8;
 constexpr int MostFromOneAddress = 3;
 constexpr int MostNearby = 50;
-// After a request that came to nothing, strangers cannot ask again at once.
+// After a request that came to nothing, strangers cannot ask again at once. This
+// also keeps someone in between from trying until the codes happen to be equal.
 constexpr int RefusalRestMs = 30000;
 constexpr int ConfirmLimitMs = 10000;
 // After these it waits until the device calls out, or until there is a new copy.
@@ -266,8 +267,10 @@ void DeviceSync::connectionClosed(PeerConnection *connection) {
     }
     if (m_pairing.connection == connection) {
         const bool answered = !m_pairing.code.isEmpty();
-        if (!m_pairing.asking)
-            endPairing(m_pairing.agreedHere ? QT_TR_NOOP("%1 did not answer.") : nullptr);
+        if (m_pairing.agreedHere || m_pairing.agreedThere)
+            endPairing(QT_TR_NOOP("%1 did not answer."));
+        else if (!m_pairing.asking)
+            endPairing();
         else
             endPairing(answered ? QT_TR_NOOP("%1 did not accept. You can ask again in half a minute.")
                                 : QT_TR_NOOP("%1 could not be reached. Its firewall may be blocking Clippie."));

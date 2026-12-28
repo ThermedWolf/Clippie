@@ -48,6 +48,10 @@ PeerConnection::PeerConnection(const DeviceIdentity &identity, QObject *parent) 
     connect(&m_socket, &QSslSocket::errorOccurred, this, &PeerConnection::close);
 }
 
+PeerConnection::~PeerConnection() {
+    m_socket.disconnect(this); // It still reports its end while the other members are gone.
+}
+
 void PeerConnection::configure(const DeviceIdentity &identity) {
     QSslConfiguration configuration = QSslConfiguration::defaultConfiguration();
     configuration.setProtocol(QSsl::TlsV1_3OrLater);

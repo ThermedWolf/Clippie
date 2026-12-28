@@ -116,6 +116,11 @@ std::optional<QString> ClipboardMonitor::textToKeep(const QMimeData *data) {
     return text;
 }
 
+bool ClipboardMonitor::isSameText(QString placed, QString text) {
+    const QLatin1StringView windowsBreak("\r\n"), lineBreak("\n");
+    return placed.replace(windowsBreak, lineBreak) == text.replace(windowsBreak, lineBreak);
+}
+
 void ClipboardMonitor::readClipboard() {
     const auto notToSave = std::exchange(m_textNotToSave, std::nullopt);
     const bool dragged = m_copyRequested.isActive();
@@ -125,6 +130,6 @@ void ClipboardMonitor::readClipboard() {
     const auto text = textToKeep(systemClipboard()->mimeData(QClipboard::Clipboard));
     if (text && dragged)
         emit selectionCopied(*text, m_selectionArea);
-    if (text && !m_paused && text != notToSave)
+    if (text && !m_paused && !(notToSave && isSameText(*notToSave, *text)))
         emit textCopied(*text);
 }

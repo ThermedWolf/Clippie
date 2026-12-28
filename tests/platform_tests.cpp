@@ -14,6 +14,13 @@ class PlatformTests : public QObject {
     Q_OBJECT
 
 private slots:
+    // Windows gives a text back with other line breaks than it was placed with.
+    void placedTextIsRecognised() {
+        QVERIFY(ClipboardMonitor::isSameText("a\r\nb", "a\nb"));
+        QVERIFY(ClipboardMonitor::isSameText("a\nb", "a\nb"));
+        QVERIFY(!ClipboardMonitor::isSameText("a\nb", "a b"));
+    }
+
     void keepsOrdinaryText() {
         QMimeData data;
         data.setText(" hello\n");

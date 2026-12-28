@@ -35,6 +35,8 @@ public:
     // The text worth keeping, or nothing for blank, oversized, non-text and
     // password-manager copies.
     static std::optional<QString> textToKeep(const QMimeData *data);
+    // Whether `text` is what was placed, apart from the line breaks Windows changes.
+    static bool isSameText(QString placed, QString text);
 
 signals:
     void pausedChanged();

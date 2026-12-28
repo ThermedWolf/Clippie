@@ -20,6 +20,7 @@ public:
     static constexpr qsizetype LargestFromStranger = 4 * 1024;
 
     explicit PeerConnection(const DeviceIdentity &identity, QObject *parent = nullptr);
+    ~PeerConnection() override;
 
     void connectTo(const QHostAddress &address, quint16 port);
     bool accept(qintptr descriptor);
