@@ -47,7 +47,7 @@ fun newIdentity(): DeviceIdentity {
 private const val PASSWORD = "only-for-this-test"
 
 /** A phone on this computer. Only finding each other is done by hand. */
-class TestPhone(private val name: String, private val identity: DeviceIdentity = newIdentity()) : DeviceSync.Receiver, AutoCloseable {
+class TestPhone(private val name: String, private val identity: DeviceIdentity? = newIdentity()) : DeviceSync.Receiver, AutoCloseable {
     private val folder = Files.createTempDirectory("clippie-phone").toFile()
     val copies = CopyOnWriteArrayList<String>()
     val lateCopies = CopyOnWriteArrayList<String>()
@@ -64,13 +64,18 @@ class TestPhone(private val name: String, private val identity: DeviceIdentity =
     ).also {
         it.setDiscoverable(true)
         it.setActive(true)
-        eventually("$name listens") { it.port != 0 }
+        if (identity != null)
+            eventually("$name listens") { it.port != 0 }
     }
 
     fun restart() {
         sync.close()
         sync = start()
     }
+
+    /** As when the phone is full: a folder is in the way of the new file. */
+    fun blockSaving() = check(File(folder, "devices.json.new").mkdir())
+    fun allowSaving() = check(File(folder, "devices.json.new").delete())
 
     fun asFound() = FoundDevice(sync.id, name, sync.port, InetAddress.getLoopbackAddress())
 

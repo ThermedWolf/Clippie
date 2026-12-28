@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -57,12 +58,15 @@ fun DevicesPage(clippie: Clippie, modifier: Modifier) {
             }
 
         SectionTitle(stringResource(R.string.on_your_network))
-        NearbyDevices(state, clippie.sync)
+        val canSearch = state.problem?.kind != SyncProblem.Kind.NO_KEY
+        if (canSearch)
+            NearbyDevices(state, clippie.sync)
         state.problem?.let { Problem(it) }
-        OutlinedButton(
-            clippie.sync::search, Modifier.padding(horizontal = Space.large, vertical = Space.small),
-            enabled = !state.isSearching && state.asked == null,
-        ) { Text(stringResource(R.string.search_again)) }
+        if (canSearch)
+            OutlinedButton(
+                clippie.sync::search, Modifier.padding(horizontal = Space.large, vertical = Space.small),
+                enabled = !state.isSearching && state.asked == null,
+            ) { Text(stringResource(R.string.search_again)) }
         SwitchRow(stringResource(R.string.discoverable), choices.isDiscoverable) { on ->
             clippie.preferences.change { it.copy(isDiscoverable = on) }
         }
@@ -116,6 +120,7 @@ private fun NearbyDevices(state: SyncState, sync: DeviceSync) {
 private fun AskedDeviceRows(asked: AskedDevice, sync: DeviceSync) = Column(
     Modifier.fillMaxWidth().padding(horizontal = Space.large, vertical = Space.small), Arrangement.spacedBy(Space.small),
 ) {
+    var isCovered by remember(asked.id) { mutableStateOf(false) }
     Text(asked.name, style = MaterialTheme.typography.bodyLarge)
     val text = when {
         asked.code.isEmpty() -> stringResource(R.string.connecting)
@@ -125,9 +130,11 @@ private fun AskedDeviceRows(asked: AskedDevice, sync: DeviceSync) = Column(
     Text(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
         if (asked.isConfirming)
-            Button(sync::confirmAdding) { Text(stringResource(R.string.confirm_adding)) }
+            Button(sync::confirmAdding, Modifier.ignoreCoveredTouches { isCovered = true }) { Text(stringResource(R.string.confirm_adding)) }
         OutlinedButton(sync::cancelAdding) { Text(stringResource(R.string.cancel)) }
     }
+    if (isCovered && asked.isConfirming)
+        Warning(stringResource(R.string.screen_covered))
 }
 
 @Composable
@@ -137,9 +144,13 @@ private fun Problem(problem: SyncProblem) {
         SyncProblem.Kind.DID_NOT_ACCEPT -> stringResource(R.string.did_not_accept, problem.name)
         SyncProblem.Kind.NOT_REACHED -> stringResource(R.string.not_reached, problem.name)
         SyncProblem.Kind.NO_NETWORK -> stringResource(R.string.no_network)
+        SyncProblem.Kind.NO_KEY -> stringResource(R.string.no_key)
+        SyncProblem.Kind.NOT_SAVED -> stringResource(R.string.devices_not_saved)
     }
-    Text(
-        "⚠ $text", Modifier.padding(horizontal = Space.large, vertical = Space.small).semantics { liveRegion = LiveRegionMode.Polite },
-        color = MaterialTheme.colorScheme.error,
-    )
+    Warning(text, Modifier.padding(horizontal = Space.large, vertical = Space.small))
 }
+
+@Composable
+fun Warning(text: String, modifier: Modifier = Modifier) = Text(
+    "⚠ $text", modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error,
+)

@@ -3,6 +3,8 @@ package io.github.thermedwolf.clippie.ui
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -115,11 +117,24 @@ private fun OfferUndo(canUndo: Boolean, messages: SnackbarHostState, onUndo: () 
 
 /** The code guards against someone in between who poses as that device. */
 @Composable
-private fun RequestDialog(request: PairingRequest, onAccept: (String) -> Unit, onDecline: (String) -> Unit) = AlertDialog(
-    // Only the buttons answer, so a stray tap beside it does not refuse the device.
-    onDismissRequest = {},
-    title = { Text(stringResource(R.string.request_title, request.name)) },
-    text = { Text(stringResource(R.string.request_code, request.name, request.code)) },
-    confirmButton = { TextButton({ onAccept(request.code) }) { Text(stringResource(R.string.accept)) } },
-    dismissButton = { TextButton({ onDecline(request.code) }) { Text(stringResource(R.string.decline)) } },
-)
+private fun RequestDialog(request: PairingRequest, onAccept: (String) -> Unit, onDecline: (String) -> Unit) {
+    var isCovered by remember(request) { mutableStateOf(false) }
+    AlertDialog(
+        // Only the buttons answer, so a stray tap beside it does not refuse the device.
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.request_title, request.name)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                Text(stringResource(R.string.request_code, request.name, request.code))
+                if (isCovered)
+                    Warning(stringResource(R.string.screen_covered))
+            }
+        },
+        confirmButton = {
+            TextButton({ onAccept(request.code) }, Modifier.ignoreCoveredTouches { isCovered = true }) {
+                Text(stringResource(R.string.accept))
+            }
+        },
+        dismissButton = { TextButton({ onDecline(request.code) }) { Text(stringResource(R.string.decline)) } },
+    )
+}

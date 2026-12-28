@@ -96,9 +96,11 @@ class BackgroundService : Service() {
             clippie.keepConnected(Clippie.Reason.BACKGROUND)
         else
             clippie.letGo(Clippie.Reason.BACKGROUND)
-        if (work.showsHandle && handle == null)
+        // Not over Clippie itself: Android 10 would count it as covering the question to add a device.
+        val showsHandle = work.showsHandle && !clippie.isOnScreen
+        if (showsHandle && handle == null)
             handle = EdgeHandle(this, clippie.preferences).takeIf { it.show() }
-        else if (!work.showsHandle)
+        else if (!showsHandle)
             hideHandle()
         stopIfDone()
     }
@@ -139,7 +141,12 @@ class BackgroundService : Service() {
             if (work.isNeeded)
                 start(context, Intent(context, BackgroundService::class.java))
             else
-                running?.refresh() // It stops itself, once nothing else needs it.
+                refresh() // It stops itself, once nothing else needs it.
+        }
+
+        /** Looks again at what there is to do, if the service runs. */
+        fun refresh() {
+            running?.refresh()
         }
 
         /** Without the service, Android may freeze Clippie before the copy is on its way. */

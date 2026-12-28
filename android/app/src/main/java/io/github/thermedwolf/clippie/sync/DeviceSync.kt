@@ -15,7 +15,8 @@ import kotlin.concurrent.thread
  * Everything that is private here runs on the loop.
  */
 class DeviceSync(
-    private val identity: DeviceIdentity,
+    /** Without one, this device stays off the network. */
+    private val identity: DeviceIdentity?,
     private val storage: DeviceStorage,
     private val options: Options,
     private val receiver: Receiver,
@@ -36,10 +37,11 @@ class DeviceSync(
         fun privateCopyReceived(text: String)
     }
 
+    val id = identity?.id.orEmpty()
     private val ownName = DeviceFinder.cleanName(options.name)
     private val loop = SyncLoop()
     private val finder = DeviceFinder(loop, ::handleFound)
-    private val pairing = Pairing(loop, identity.id, PairingOwner())
+    private val pairing = Pairing(loop, id, PairingOwner())
     private val devices = sortedMapOf<String, YourDeviceLink>()
     private val nearby = mutableMapOf<String, FoundDevice>()
     private val strangers = mutableListOf<PeerConnection>()
@@ -57,8 +59,6 @@ class DeviceSync(
 
     private val shown = MutableStateFlow(SyncState())
     val state: StateFlow<SyncState> = shown.asStateFlow()
-
-    val id get() = identity.id
 
     /** Where the others reach this device; 0 while it is not listening. */
     val port get() = server?.localPort ?: 0
@@ -81,7 +81,7 @@ class DeviceSync(
 
     /** Whether the network may be used at all. Copies made in the meantime wait. */
     fun setActive(active: Boolean) = loop.run {
-        if (isActive == active)
+        if (isActive == active || identity == null)
             return@run
         isActive = active
         if (!active) {
@@ -157,6 +157,7 @@ class DeviceSync(
     fun add(id: String) = loop.run {
         val found = nearby[id] ?: return@run
         val address = found.address ?: return@run
+        val identity = identity ?: return@run
         if (pairing.asked != null)
             return@run
         problem = null
@@ -223,7 +224,7 @@ class DeviceSync(
         server = opened
         thread(name = "clippie-server", isDaemon = true) { takeConnections(opened) }
         if (options.findDevices) {
-            finder.start(identity.id, opened.localPort)
+            finder.start(id, opened.localPort)
             finder.callOut()
         }
     }
@@ -262,6 +263,7 @@ class DeviceSync(
     }
 
     private fun takeConnection(socket: Socket) {
+        val identity = identity ?: return socket.close()
         val address = socket.inetAddress
         val fromSameAddress = strangers.count { !it.isOutgoing && it.address == address }
         val isWelcome = isActive && address != null && LocalNetwork.contains(address)
@@ -312,17 +314,17 @@ class DeviceSync(
 
     private inner class Conversation : PeerConnection.Listener {
         override fun secured(connection: PeerConnection) {
-            val id = connection.peerId
+            val peer = connection.peerId
             val isWrongDevice = pairing.isWrongDevice(connection)
-                || devices.values.any { it.attempt === connection && it.id != id }
-            if (!isActive || isWrongDevice || id == identity.id) {
+                || devices.values.any { it.attempt === connection && it.id != peer }
+            if (!isActive || isWrongDevice || peer == id) {
                 connection.abort()
                 return
             }
             connection.send(
                 messageOf(
                     Type.HELLO, null,
-                    Field.VERSION to PROTOCOL_VERSION, Field.NAME to ownName, Field.KNOWN to (id in devices),
+                    Field.VERSION to PROTOCOL_VERSION, Field.NAME to ownName, Field.KNOWN to (peer in devices),
                 ),
             )
         }
@@ -401,6 +403,7 @@ class DeviceSync(
 
     private fun connect(device: YourDeviceLink) {
         val address = device.address
+        val identity = identity ?: return
         if (!isActive || device.connection != null || device.attempt != null || address == null || device.port == 0)
             return
         device.retry?.cancel()
@@ -423,7 +426,7 @@ class DeviceSync(
     private fun keepsNew(current: PeerConnection, other: PeerConnection): Boolean {
         if (current.age > SAME_MOMENT_MS || current.isOutgoing == other.isOutgoing)
             return true
-        return other.isOutgoing == identity.id < other.peerId
+        return other.isOutgoing == id < other.peerId
     }
 
     private fun adopt(device: YourDeviceLink, connection: PeerConnection) {
@@ -544,7 +547,16 @@ class DeviceSync(
         updateState()
     }
 
-    private fun save() = storage.save(devices.values.map { it.toSaved() })
+    /** The caller shows the new state, and with it whether this worked. */
+    private fun save() {
+        try {
+            storage.save(devices.values.map { it.toSaved() })
+            if (problem?.kind == SyncProblem.Kind.NOT_SAVED)
+                problem = null
+        } catch (_: IOException) {
+            problem = SyncProblem(SyncProblem.Kind.NOT_SAVED) // Most likely, the phone is full.
+        }
+    }
 
     private fun updateState() {
         shown.value = SyncState(
@@ -553,7 +565,7 @@ class DeviceSync(
             isSearching = searching != null,
             asked = pairing.asked,
             request = pairing.request,
-            problem = problem,
+            problem = if (identity == null) SyncProblem(SyncProblem.Kind.NO_KEY) else problem,
         )
     }
 

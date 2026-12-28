@@ -36,5 +36,5 @@ data class AskedDevice(
 data class PairingRequest(val name: String, val code: String)
 
 data class SyncProblem(val kind: Kind, val name: String = "") {
-    enum class Kind { DID_NOT_ANSWER, DID_NOT_ACCEPT, NOT_REACHED, NO_NETWORK }
+    enum class Kind { DID_NOT_ANSWER, DID_NOT_ACCEPT, NOT_REACHED, NO_NETWORK, NO_KEY, NOT_SAVED }
 }

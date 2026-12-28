@@ -55,5 +55,8 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     // The desktop's own sync code, to test against. bin/android sets it.
-    providers.environmentVariable("CLIPPIE_SYNC_PEER").orNull?.let { environment("CLIPPIE_SYNC_PEER", it) }
+    providers.environmentVariable("CLIPPIE_SYNC_PEER").orNull?.let {
+        environment("CLIPPIE_SYNC_PEER", it)
+        inputs.file(it) // Gradle ignores the variable, and would reuse results from without it or from older code.
+    }
 }

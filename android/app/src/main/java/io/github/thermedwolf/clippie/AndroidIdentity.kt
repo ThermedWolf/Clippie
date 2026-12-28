@@ -2,6 +2,7 @@ package io.github.thermedwolf.clippie
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Log
 import io.github.thermedwolf.clippie.sync.DeviceIdentity
 import java.math.BigInteger
 import java.security.KeyPairGenerator
@@ -20,7 +21,15 @@ object AndroidIdentity {
     private const val VALID_DAYS = 100 * 365L
     private const val CLOCK_SLACK_DAYS = 1L
 
-    fun loadOrCreate(): DeviceIdentity {
+    /** Null when the keystore does not work, which differs per phone in how it fails. Copies on the phone itself still work then. */
+    fun loadOrCreate(): DeviceIdentity? = try {
+        load()
+    } catch (error: Exception) {
+        Log.w("Clippie", "The key of this phone could not be used", error)
+        null
+    }
+
+    private fun load(): DeviceIdentity {
         val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
         if (!store.containsAlias(ALIAS))
             create()

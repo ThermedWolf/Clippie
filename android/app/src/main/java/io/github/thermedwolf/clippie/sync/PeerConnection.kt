@@ -7,6 +7,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.GeneralSecurityException
+import java.security.ProviderException
 import java.util.concurrent.LinkedBlockingQueue
 import javax.net.ssl.SSLSocket
 import kotlin.concurrent.thread
@@ -51,6 +52,8 @@ class PeerConnection private constructor(
                 // It broke or never worked. Either way it is over, and that is reported below.
             } catch (_: GeneralSecurityException) {
                 // The same: this device's key or the other's certificate cannot be used.
+            } catch (_: ProviderException) {
+                // The same, as Android's keystore reports it.
             } finally {
                 handshakeLimit.cancel()
                 closeSocket()

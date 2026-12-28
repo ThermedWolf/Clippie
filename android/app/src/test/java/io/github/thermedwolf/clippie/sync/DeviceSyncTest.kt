@@ -80,6 +80,37 @@ class DeviceSyncTest {
     }
 
     @Test
+    fun keepsWorkingWhenItCannotSave() {
+        val a = phone("A")
+        val b = phone("B")
+        a.blockSaving()
+        pair(a, b)
+        assertEquals(SyncProblem.Kind.NOT_SAVED, a.state.problem?.kind)
+        b.sync.share("still arrives")
+        eventually("the copy arrives") { a.copies.contains("still arrives") }
+
+        a.allowSaving()
+        a.sync.setSharesPrivate(b.sync.id, false)
+        eventually("the problem is gone") { a.state.problem == null }
+        a.restart()
+        assertEquals(b.sync.id, a.state.yours.single().id)
+    }
+
+    @Test
+    fun staysOffTheNetworkWithoutAKey() {
+        val broken = TestPhone("Broken", identity = null).also { open += it }
+        val other = phone("Other")
+        broken.sync.deviceFound(other.asFound())
+        broken.sync.search()
+        broken.sync.add(other.sync.id)
+        broken.sync.share("nowhere to go")
+        aMoment()
+        assertEquals(SyncProblem.Kind.NO_KEY, broken.state.problem?.kind)
+        assertEquals(0, broken.sync.port)
+        assertNull(broken.state.asked)
+    }
+
+    @Test
     fun turnsSyncOffInBothDirections() {
         val (a, b) = phone("A") to phone("B")
         pair(a, b)

@@ -60,6 +60,9 @@
     <string name="did_not_accept">%1$s did not accept. You can ask again in half a minute.</string>
     <string name="not_reached">%1$s could not be reached. Its firewall may be blocking Clippie.</string>
     <string name="no_network">Other devices cannot reach this one: the network is not available.</string>
+    <string name="no_key">Sharing between devices is not available: the key of this phone could not be used. Restart your phone to try again.</string>
+    <string name="devices_not_saved">The change to your devices could not be saved. Your phone may be full.</string>
+    <string name="screen_covered">Another app is covering part of the screen. Close it and tap again.</string>
     <string name="receiving">Receiving</string>
     <string name="receive_background">Receive copies while Clippie is closed</string>
     <string name="receive_background_explained">What you copy on your computers is ready to paste here. Uses some battery, and Android shows a silent notification. When off, Clippie catches up each time you open it.</string>

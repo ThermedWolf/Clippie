@@ -59,6 +59,9 @@
     <string name="did_not_accept">%1$s heeft niet geaccepteerd. Over een halve minuut kun je het opnieuw vragen.</string>
     <string name="not_reached">%1$s is niet bereikbaar. De firewall daar houdt Clippie misschien tegen.</string>
     <string name="no_network">Andere apparaten kunnen dit apparaat niet bereiken: het netwerk is niet beschikbaar.</string>
+    <string name="no_key">Delen tussen apparaten is niet beschikbaar: de sleutel van deze telefoon is niet bruikbaar. Start je telefoon opnieuw op om het nog eens te proberen.</string>
+    <string name="devices_not_saved">De wijziging aan je apparaten kon niet worden bewaard. Misschien is je telefoon vol.</string>
+    <string name="screen_covered">Een andere app bedekt een deel van het scherm. Sluit die en tik opnieuw.</string>
     <string name="receiving">Ontvangen</string>
     <string name="receive_background">Kopieën ontvangen als Clippie dicht is</string>
     <string name="receive_background_explained">Wat je op je computers kopieert, kun je hier meteen plakken. Kost wat batterij, en Android toont een stille melding. Als dit uit staat, haalt Clippie de gemiste kopieën op zodra je het opent.</string>

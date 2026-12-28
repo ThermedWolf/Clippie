@@ -72,10 +72,12 @@ class Clippie(private val context: Context) {
         }
         scope.launch {
             sync.state.map { it.request }.distinctUntilChanged().collect {
-                Notifications.showRequest(context, it.takeIf { Reason.APP_ON_SCREEN !in reasons })
+                Notifications.showRequest(context, it.takeIf { !isOnScreen })
             }
         }
     }
+
+    val isOnScreen get() = Reason.APP_ON_SCREEN in reasons
 
     fun keepConnected(reason: Reason) {
         reasons += reason
@@ -87,8 +89,10 @@ class Clippie(private val context: Context) {
     fun letGo(reason: Reason) {
         reasons -= reason
         applyReasons()
-        if (reason == Reason.APP_ON_SCREEN)
+        if (reason == Reason.APP_ON_SCREEN) {
             Notifications.showRequest(context, sync.state.value.request.takeIf { reasons.isNotEmpty() })
+            BackgroundService.refresh() // Brings the edge handle back.
+        }
     }
 
     /** Also after the user gave a permission that was missing before. */
@@ -96,7 +100,7 @@ class Clippie(private val context: Context) {
 
     private fun applyReasons() {
         network.setWatching(reasons.isNotEmpty())
-        hearBroadcasts(Reason.APP_ON_SCREEN in reasons || Reason.SENDING in reasons)
+        hearBroadcasts(isOnScreen || Reason.SENDING in reasons)
         sync.setActive(reasons.isNotEmpty())
     }
 
