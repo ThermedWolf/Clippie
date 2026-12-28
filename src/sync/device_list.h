@@ -4,6 +4,8 @@
 #include <QList>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+#include "device_kind.h"
+
 // One line in the settings: one of the user's devices, or one nearby.
 struct DeviceEntry {
     QString id;
@@ -11,6 +13,7 @@ struct DeviceEntry {
     int status = 0; // A DeviceList::Status.
     bool sync = false;
     bool sharesPrivate = false;
+    DeviceKind::Kind kind = DeviceKind::Unknown;
 };
 
 // Updates lines in place, so a switch in the settings keeps its focus.
@@ -21,7 +24,7 @@ class DeviceList : public QAbstractListModel {
     Q_PROPERTY(int count READ count NOTIFY countChanged)
 
 public:
-    enum Role { DeviceIdRole = Qt::UserRole + 1, NameRole, StatusRole, SyncRole, SharesPrivateRole };
+    enum Role { DeviceIdRole = Qt::UserRole + 1, NameRole, StatusRole, SyncRole, SharesPrivateRole, KindRole };
     enum Status { NotConnected, Connected, TurnedOffThere };
     Q_ENUM(Status)
 

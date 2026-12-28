@@ -66,11 +66,21 @@ SettingsSection {
             required property int status
             required property bool sync
             required property bool sharesPrivate
+            required property int kind
 
             objectName: "device-" + name
             Layout.fillWidth: true
             spacing: section.tokens.spaceExtraLarge
 
+            // The picture and the button line up with the switch, not with the text below it.
+            DevicePicture {
+                objectName: "devicePicture"
+                tokens: section.tokens
+                kind: device.kind
+                lit: device.sync && device.status === DeviceList.Connected
+                Layout.alignment: Qt.AlignTop
+                Layout.topMargin: (section.tokens.settingHeight - height) / 2
+            }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 0
@@ -114,6 +124,8 @@ SettingsSection {
                 objectName: "deviceRemove"
                 property bool sure: false
 
+                Layout.alignment: Qt.AlignTop
+                Layout.topMargin: (section.tokens.settingHeight - height) / 2
                 tokens: section.tokens
                 text: sure ? qsTr("Really remove?") : qsTr("Remove")
                 Accessible.role: Accessible.Button
@@ -166,6 +178,7 @@ SettingsSection {
 
             required property string deviceId
             required property string name
+            required property int kind
             readonly property bool asked: section.devices.askedId === deviceId
 
             objectName: "nearby-" + name
@@ -177,6 +190,11 @@ SettingsSection {
                 Layout.minimumHeight: section.tokens.settingHeight
                 spacing: section.tokens.spaceExtraLarge
 
+                DevicePicture {
+                    objectName: "nearbyPicture"
+                    tokens: section.tokens
+                    kind: found.kind
+                }
                 SettingsText {
                     tokens: section.tokens
                     Layout.fillWidth: true

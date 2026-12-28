@@ -22,6 +22,8 @@ QVariant DeviceList::data(const QModelIndex &index, int role) const {
         return device.sync;
     case SharesPrivateRole:
         return device.sharesPrivate;
+    case KindRole:
+        return device.kind;
     default:
         return {};
     }
@@ -29,7 +31,7 @@ QVariant DeviceList::data(const QModelIndex &index, int role) const {
 
 QHash<int, QByteArray> DeviceList::roleNames() const {
     return {{DeviceIdRole, "deviceId"}, {NameRole, "name"}, {StatusRole, "status"}, {SyncRole, "sync"},
-            {SharesPrivateRole, "sharesPrivate"}};
+            {SharesPrivateRole, "sharesPrivate"}, {KindRole, "kind"}};
 }
 
 void DeviceList::setDevices(const QList<DeviceEntry> &devices) {

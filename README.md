@@ -57,7 +57,7 @@ Saving automatically, the keyboard, both buttons and the handle are off until yo
 
 ## Your devices
 
-1. Open **Settings** on one device. Under **Your devices** it lists the devices on your network that run Clippie.
+1. Open **Settings** on one device and go to **Devices**. It lists the devices on your network that run Clippie.
 2. Choose **Add** next to one. Its bar then asks whether to accept, and both screens show a code.
 3. If the codes are the same, choose **Accept** there and then **Yes, add it** on the first device. From then on, both devices share what you copy.
 
@@ -67,7 +67,7 @@ Each device has its own switch to stop syncing, in both directions, and **Remove
 
 Finding and connecting uses port 47653 (TCP and UDP) on your local network, so a firewall must allow it on every device. Clippie takes care of that at its first start:
 
-- **Linux with `ufw`**, such as Omarchy: when the port is closed, the bar asks whether to open it. That needs your password. After **Not now**, you can still do it in the settings, under **Your devices**.
+- **Linux with `ufw`**, such as Omarchy: when the port is closed, the bar asks whether to open it. That needs your password. After **Not now**, you can still do it in the settings, under **Devices**.
 - **Windows** asks by itself: allow Clippie on private networks.
 
 With another firewall, open the port yourself. To do it by hand with `ufw`:
@@ -123,7 +123,7 @@ Start Clippie from the app menu. From its first start on, it also starts when yo
 
 Copies go only to the devices you added yourself, directly and encrypted, without a server in between. On each device they are saved unencrypted in `~/.local/share/clippie/history.db`, which only your user account can read. The key that identifies the device is beside it in `device.pem`; don't copy that file to another device.
 
-While **Let other devices find this one** is on, anyone on your network can see the name of your computer in their Clippie. With it off and no devices of your own, Clippie uses the network only while you search for devices in the settings.
+While **Let other devices find this one** is on, anyone on your network can see the name of your computer, and whether it is a laptop or a desktop, in their Clippie. With it off and no devices of your own, Clippie uses the network only while you search for devices in the settings.
 
 Your settings are in `~/.config/clippie/settings.ini`. On Windows these files are in `%LOCALAPPDATA%\clippie`; uninstalling leaves them there. Clearing the history overwrites the deleted text.
 

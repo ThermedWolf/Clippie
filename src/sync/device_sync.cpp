@@ -36,7 +36,7 @@ constexpr int SameMomentMs = 5000;
 // Field names and message types on the network.
 constexpr QLatin1StringView Type("type"), Hello("hello"), Commit("commit"), Number("number"), Reveal("reveal"),
     Accept("accept"), Decline("decline"), Remove("remove"), Sync("sync"), Copy("copy"), PrivateCopy("private"), Offer("offer"), Want("want"), Confirm("confirm"),
-    Value("value"), Name("name"), Version("version"), Known("known"), Late("late"), Sequence("sequence");
+    Value("value"), Name("name"), Kind("kind"), Version("version"), Known("known"), Late("late"), Sequence("sequence");
 
 QCborMap messageOf(QLatin1StringView type, const QCborValue &value = {}) {
     QCborMap message{{Type, type}};
@@ -70,7 +70,7 @@ bool isOnLocalNetwork(const QHostAddress &address) {
 
 DeviceSync::DeviceSync(const Options &options, QObject *parent)
     : QObject(parent), m_options(options),
-      m_identity(DeviceIdentity::loadOrCreate(options.folder + QStringLiteral("/device.pem"))), m_finder(options.port) {
+      m_identity(DeviceIdentity::loadOrCreate(options.folder + QStringLiteral("/device.pem"))), m_finder(options.port, options.kind) {
     m_options.name = DeviceFinder::cleanName(options.name);
     m_pairingLimit.setSingleShot(true);
     m_pairingLimit.setInterval(PairingLimitMs);
@@ -220,6 +220,7 @@ void DeviceSync::greet(PeerConnection *connection) {
     QCborMap hello = messageOf(Hello);
     hello.insert(Version, ProtocolVersion);
     hello.insert(Name, m_options.name);
+    hello.insert(Kind, DeviceKind::nameOf(m_options.kind));
     hello.insert(Known, m_devices.contains(id));
     connection->send(hello);
 }
@@ -242,13 +243,16 @@ void DeviceSync::handleHello(PeerConnection *connection, const QCborMap &message
         return;
     }
     const QString name = DeviceFinder::cleanName(message.value(Name).toString());
+    const DeviceKind::Kind kind = DeviceKind::fromName(message.value(Kind).toString());
     const bool knowsUs = message.value(Known).toBool();
     if (m_devices.contains(id) && knowsUs) {
         if (!name.isEmpty())
             m_devices[id].name = name;
+        m_devices[id].kind = kind;
         adopt(id, connection);
         return;
     }
+    connection->setProperty("kind", kind);
     // It removed us while we were away. Its key proves that this is really it.
     if (m_devices.contains(id))
         forgetDevice(id);
@@ -630,6 +634,7 @@ void DeviceSync::addDevice(PeerConnection *connection, const QString &name) {
     const QString id = connection->peerId();
     const FoundDevice found = m_nearby.take(id);
     Device &device = createDevice(id, name);
+    device.kind = connection->property("kind").value<DeviceKind::Kind>();
     device.address = connection->address();
     device.port = found.port ? found.port : m_options.port;
     m_pairing = {};
@@ -667,6 +672,7 @@ void DeviceSync::loadDevices() {
             continue;
         file.beginGroup(id);
         Device &device = createDevice(id, DeviceFinder::cleanName(file.value("name").toString()));
+        device.kind = DeviceKind::fromName(file.value("kind").toString());
         device.sync = file.value("sync", true).toBool();
         device.sharesPrivate = file.value("sharesPrivate", true).toBool();
         device.address = QHostAddress(file.value("address").toString());
@@ -684,6 +690,7 @@ void DeviceSync::saveDevices() const {
     for (auto it = m_devices.constBegin(); it != m_devices.constEnd(); ++it) {
         file.beginGroup(it.key());
         file.setValue("name", it->name);
+        file.setValue("kind", DeviceKind::nameOf(it->kind));
         file.setValue("sync", it->sync);
         file.setValue("sharesPrivate", it->sharesPrivate);
         file.setValue("address", it->address.toString());
@@ -698,11 +705,11 @@ void DeviceSync::updateLists() {
         const auto status = !it->connection ? DeviceList::NotConnected
                           : it->syncThere   ? DeviceList::Connected
                                             : DeviceList::TurnedOffThere;
-        yours << DeviceEntry{it.key(), it->name, status, it->sync, it->sharesPrivate};
+        yours << DeviceEntry{it.key(), it->name, status, it->sync, it->sharesPrivate, it->kind};
     }
     QList<DeviceEntry> nearby;
     for (const FoundDevice &found : std::as_const(m_nearby))
-        nearby << DeviceEntry{found.id, found.name, DeviceList::NotConnected, false, false};
+        nearby << DeviceEntry{found.id, found.name, DeviceList::NotConnected, false, false, found.kind};
     for (QList<DeviceEntry> *list : {&yours, &nearby})
         std::stable_sort(list->begin(), list->end(), [](const DeviceEntry &a, const DeviceEntry &b) {
             return a.name.localeAwareCompare(b.name) < 0;

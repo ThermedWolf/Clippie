@@ -18,7 +18,8 @@ constexpr int AnswerDelayMs = 150;
 const QHostAddress ThisComputer(QStringLiteral("127.255.255.255"));
 } // namespace
 
-DeviceFinder::DeviceFinder(quint16 port, QObject *parent) : QObject(parent), m_port(port) {
+DeviceFinder::DeviceFinder(quint16 port, DeviceKind::Kind kind, QObject *parent)
+    : QObject(parent), m_port(port), m_kind(kind) {
     connect(&m_socket, &QUdpSocket::readyRead, this, &DeviceFinder::readPackets);
     m_repeat.setSingleShot(true);
     m_repeat.setInterval(RepeatMs);
@@ -55,8 +56,11 @@ void DeviceFinder::callOut() {
 
 QByteArray DeviceFinder::packetFor(const FoundDevice &device, bool asks) {
     QJsonObject packet{{"clippie", ProtocolVersion}, {"id", device.id}, {"port", device.port}, {"asks", asks}};
-    if (!device.name.isEmpty())
+    // A device that does not want to be listed tells nothing about itself.
+    if (!device.name.isEmpty()) {
         packet.insert("name", device.name);
+        packet.insert("kind", DeviceKind::nameOf(device.kind));
+    }
     return QJsonDocument(packet).toJson(QJsonDocument::Compact);
 }
 
@@ -70,7 +74,8 @@ FoundDevice DeviceFinder::readPacket(const QByteArray &packet, bool *asks) {
         return {};
     if (asks)
         *asks = fields.value("asks").toBool();
-    return {id, cleanName(fields.value("name").toString()), {}, quint16(port)};
+    return {id, cleanName(fields.value("name").toString()), {}, quint16(port),
+            DeviceKind::fromName(fields.value("kind").toString())};
 }
 
 // Names come from strangers: no line breaks, hidden characters or endless
@@ -98,7 +103,7 @@ void DeviceFinder::readPackets() {
 }
 
 void DeviceFinder::broadcast(bool asks) {
-    const QByteArray packet = packetFor({m_id, m_name, {}, m_connectionPort}, asks);
+    const QByteArray packet = packetFor({m_id, m_name, {}, m_connectionPort, m_kind}, asks);
     m_socket.writeDatagram(packet, ThisComputer, m_port);
     const auto networks = QNetworkInterface::allInterfaces();
     for (const QNetworkInterface &network : networks) {

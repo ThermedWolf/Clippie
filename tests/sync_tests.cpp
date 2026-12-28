@@ -22,12 +22,14 @@ private:
     struct Computer {
         QTemporaryDir folder;
         QString name;
+        DeviceKind::Kind kind;
         std::unique_ptr<DeviceSync> sync;
         std::unique_ptr<QSignalSpy> copies;
 
-        explicit Computer(const QString &computerName) : name(computerName) { start(); }
+        explicit Computer(const QString &computerName, DeviceKind::Kind computerKind = DeviceKind::Unknown)
+            : name(computerName), kind(computerKind) { start(); }
         void start() {
-            sync = std::make_unique<DeviceSync>(DeviceSync::Options{folder.path(), name, 0, false});
+            sync = std::make_unique<DeviceSync>(DeviceSync::Options{folder.path(), name, 0, false, kind});
             sync->setDiscoverable(true);
             copies = std::make_unique<QSignalSpy>(sync.get(), &DeviceSync::copyReceived);
         }
@@ -163,10 +165,13 @@ private slots:
     void packetsAreCheckedAndNamesCleaned() {
         const QString id(64, 'a');
         bool asks = false;
-        const auto found = DeviceFinder::readPacket(DeviceFinder::packetFor({id, "Wiz\n%1<b>", {}, 5}, true), &asks);
+        const auto found = DeviceFinder::readPacket(DeviceFinder::packetFor({id, "Wiz\n%1<b>", {}, 5, DeviceKind::Laptop}, true), &asks);
         QCOMPARE(found.id, id);
         QCOMPARE(found.name, QStringLiteral("Wiz1<b>"));
         QVERIFY(asks && found.port == 5);
+        QCOMPARE(found.kind, DeviceKind::Laptop);
+        QVERIFY(!DeviceFinder::packetFor({id, "", {}, 5, DeviceKind::Laptop}, true).contains("laptop")); // It hides.
+        QCOMPARE(DeviceKind::fromName("toaster"), DeviceKind::Unknown);
         QCOMPARE(DeviceFinder::cleanName(QString(500, 'x')).size(), DeviceFinder::LongestName);
         for (const QByteArray &bad : {QByteArray("no json"), QByteArray(5000, 'x'), DeviceFinder::packetFor({"short", "x", {}, 5}, false),
                                       DeviceFinder::packetFor({id, "x", {}, 0}, false)})
@@ -464,8 +469,10 @@ private slots:
     }
 
     void devicesAreRememberedAndMissedCopiesArriveLate() {
-        Computer orko("Orko"), wiz("Wiz");
+        Computer orko("Orko", DeviceKind::Laptop), wiz("Wiz", DeviceKind::Desktop);
         pair(orko, wiz);
+        QCOMPARE(orko.yours(DeviceList::KindRole).toInt(), int(DeviceKind::Desktop));
+        QCOMPARE(wiz.yours(DeviceList::KindRole).toInt(), int(DeviceKind::Laptop));
 #ifndef Q_OS_WIN
         const auto permissions = QFileInfo(orko.folder.filePath("devices.ini")).permissions();
         QVERIFY(permissions & QFile::ReadOwner && !(permissions & (QFile::ReadGroup | QFile::ReadOther)));
@@ -476,6 +483,7 @@ private slots:
             orko.sync->share(QString::number(i));
         wiz.start();
         QCOMPARE(wiz.sync->yours()->count(), 1);
+        QCOMPARE(wiz.yours(DeviceList::KindRole).toInt(), int(DeviceKind::Laptop)); // Also before it is connected.
         orko.sync->deviceFound(wiz.asFound());
         QTRY_VERIFY(orko.connected() && wiz.connected());
         QTRY_COMPARE(wiz.copies->count(), DeviceSync::MostWaitingCopies);

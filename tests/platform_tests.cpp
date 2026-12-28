@@ -12,6 +12,7 @@
 #include "clipboard_monitor.h"
 #include "single_instance.h"
 #include "text_paster.h"
+#include "this_computer.h"
 
 class PlatformTests : public QObject {
     Q_OBJECT
@@ -66,6 +67,14 @@ private slots:
         QCOMPARE(TextPaster::typingDelay(1), 12);
         for (int length = 1; length <= TextPaster::MaxTypedLength; ++length)
             QVERIFY(TextPaster::typingDelay(length) >= 1 && TextPaster::typingDelay(length) * length <= 700);
+    }
+
+    void laptopsAreToldFromDesktops() {
+        for (const char *type : {"9\n", "10\n", "31\n"})
+            QCOMPARE(ThisComputer::kindFromChassis(type), DeviceKind::Laptop);
+        for (const char *type : {"3\n", "35\n", "", "unknown"})
+            QCOMPARE(ThisComputer::kindFromChassis(type), DeviceKind::Desktop);
+        QVERIFY(ThisComputer::kind() != DeviceKind::Unknown);
     }
 
     void autostartIsUnavailableFromABuildFolder() {

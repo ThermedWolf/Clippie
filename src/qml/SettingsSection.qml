@@ -1,12 +1,12 @@
 import QtQuick
 import QtQuick.Layouts
 
-// A titled group of settings.
+// A group of settings, with a title when its page has more than one.
 ColumnLayout {
     id: section
 
     required property Tokens tokens
-    required property string title
+    property string title: ""
 
     Layout.fillWidth: true
     spacing: tokens.spaceMedium
@@ -15,6 +15,7 @@ ColumnLayout {
         tokens: section.tokens
         Layout.fillWidth: true
         Layout.bottomMargin: section.tokens.spaceSmall
+        visible: text !== ""
         text: section.title
         font.pixelSize: section.tokens.fontHeading
         font.weight: Font.DemiBold
