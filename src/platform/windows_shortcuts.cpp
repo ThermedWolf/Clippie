@@ -120,12 +120,13 @@ private:
         const bool down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
         if (key == VK_LCONTROL && (info.scanCode & AltGrControlBit))
             return false;
-        const QMutexLocker locker(&m_mutex);
+        QMutexLocker locker(&m_mutex);
         if (modifierOf(key))
             return swallowsModifier(key, down);
         if (!down)
             return m_tracker.release(key);
         const auto outcome = m_tracker.press(key, held(), now());
+        locker.unlock(); // See dragWithoutModifiers.
         if (outcome.action != ChordTracker::Action::None)
             WindowsInput::Sequence().tapUnusedKey().send();
         if (outcome.action == ChordTracker::Action::OpenHistory)
@@ -149,7 +150,7 @@ private:
     }
 
     bool swallowsButton(WPARAM message) {
-        const QMutexLocker locker(&m_mutex);
+        QMutexLocker locker(&m_mutex);
         if (message == WM_LBUTTONUP && m_dragging) {
             m_dragging = false;
             m_hiddenSince = now();
@@ -163,14 +164,18 @@ private:
         if (outcome.action != ChordTracker::Action::StartDrag)
             return false;
         m_dragging = true;
-        dragWithoutModifiers();
+        WindowsInput::Sequence sequence = dragWithoutModifiers();
         tellOwner([](WindowsShortcuts &owner) { owner.startDrag(); });
+        locker.unlock();
+        sequence.send();
         return true;
     }
 
     // Apps give Ctrl or Alt with a drag a meaning of their own, such as selecting
     // a column. So the app is told that the keys went up, and then gets the click.
-    void dragWithoutModifiers() {
+    // Sending it has to wait until the lock is released: when the user moves the
+    // mouse meanwhile, Windows calls the hook again from within SendInput.
+    WindowsInput::Sequence dragWithoutModifiers() {
         WindowsInput::Sequence sequence;
         sequence.tapUnusedKey();
         for (const ModifierKey &key : ModifierKeys) {
@@ -179,8 +184,9 @@ private:
                 m_hidden << key.virtualKey;
             }
         }
-        sequence.pressLeftButton().send();
+        sequence.pressLeftButton();
         m_hiddenSince = now();
+        return sequence;
     }
 
     void watchMouse(ChordTracker::Modifiers modifiers) {
