@@ -91,10 +91,10 @@ signals:
     void searchingChanged();
     void pairingChanged();
     void problemChanged();
-    // `late` copies were made while this device was away.
-    void copyReceived(const QString &text, bool late);
+    // `late` copies were made while this device was away. `kind` is that of the sender.
+    void copyReceived(const QString &text, bool late, DeviceKind::Kind kind);
     // Never to be saved.
-    void privateCopyReceived(const QString &text);
+    void privateCopyReceived(const QString &text, DeviceKind::Kind kind);
 
 private:
     struct Device {
