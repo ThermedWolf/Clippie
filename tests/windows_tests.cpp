@@ -144,6 +144,28 @@ private:
         QTest::qWait(150); // Clippie hears about it on its own time.
     }
 
+    // As a password manager does it, without Qt in between.
+    void copyNatively(const std::wstring &words, bool isPrivate) {
+        QVERIFY(QTest::qWaitFor([this] { return bool(OpenClipboard(m_editor)); }));
+        EmptyClipboard();
+        const HGLOBAL text = GlobalAlloc(GMEM_MOVEABLE, (words.size() + 1) * sizeof(wchar_t));
+        memcpy(GlobalLock(text), words.c_str(), (words.size() + 1) * sizeof(wchar_t));
+        GlobalUnlock(text);
+        SetClipboardData(CF_UNICODETEXT, text);
+        if (isPrivate)
+            SetClipboardData(RegisterClipboardFormatW(L"CanIncludeInClipboardHistory"),
+                             GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DWORD)));
+        CloseClipboard();
+    }
+
+    // Only one program at a time can read the clipboard.
+    void keepClipboardBusy() {
+        QVERIFY(QTest::qWaitFor([this] { return bool(OpenClipboard(m_editor)); }));
+        QTest::qWait(250);
+        CloseClipboard();
+        QTest::qWait(400);
+    }
+
     int barHeight() const {
         RECT area{};
         GetWindowRgnBox(m_bar, &area);
@@ -278,6 +300,31 @@ private slots:
         QTRY_COMPARE(editorText(), QStringLiteral("before"));
     }
 
+    void aQuickDragStartsWhereThePressWas() {
+        copy("before");
+        setEditorText(L"sample words here");
+        RECT area{};
+        GetWindowRect(m_editor, &area);
+        moveMouse(area.left + 3, area.top + 8);
+        key(VK_LCONTROL, true);
+        key(VK_LMENU, true);
+        INPUT inputs[3]{}; // All at once, so the mouse never waits for Clippie.
+        for (INPUT &input : inputs)
+            input.type = INPUT_MOUSE;
+        inputs[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+        inputs[1].mi.dwFlags = MOUSEEVENTF_MOVE;
+        inputs[1].mi.dx = 300;
+        inputs[2].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+        SendInput(3, inputs, sizeof(INPUT));
+        QTest::qWait(30);
+        key(VK_LMENU, false);
+        key(VK_LCONTROL, false);
+        QTRY_COMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("sample words here"));
+        QVERIFY(!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)); // Nothing is left pressed.
+        QVERIFY(targetIsActive());
+        QTest::qWait(700); // Until the flight into the bar is over.
+    }
+
     void aClickWithTheKeysHeldCopiesNothing() {
         copy("kept");
         setEditorText(L"some text");
@@ -322,20 +369,19 @@ private slots:
 
     void privateCopiesAreNotSaved() {
         copy("public");
-        // As a password manager does it, without Qt in between.
-        const std::wstring secret = L"hunter2";
-        QVERIFY(OpenClipboard(m_editor));
-        EmptyClipboard();
-        const HGLOBAL text = GlobalAlloc(GMEM_MOVEABLE, (secret.size() + 1) * sizeof(wchar_t));
-        memcpy(GlobalLock(text), secret.c_str(), (secret.size() + 1) * sizeof(wchar_t));
-        GlobalUnlock(text);
-        SetClipboardData(CF_UNICODETEXT, text);
-        const HGLOBAL mark = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DWORD));
-        SetClipboardData(RegisterClipboardFormatW(L"CanIncludeInClipboardHistory"), mark);
-        CloseClipboard();
+        copyNatively(L"hunter2", true);
         QTest::qWait(300);
+        copyNatively(L"hunter3", true);
+        keepClipboardBusy();
         chord('1');
         QTRY_COMPARE(editorText(), QStringLiteral("public"));
+    }
+
+    void waitsForABusyClipboard() {
+        copyNatively(L"came through", false);
+        keepClipboardBusy();
+        chord('1');
+        QTRY_COMPARE(editorText(), QStringLiteral("came through"));
     }
 
     void hoveringOpensTheBar() {

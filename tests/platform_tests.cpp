@@ -37,6 +37,9 @@ private slots:
         privateOnWindows.setText("hunter2");
         privateOnWindows.setData("application/x-qt-windows-mime;value=\"CanIncludeInClipboardHistory\"", QByteArray(4, '\0'));
         QVERIFY(!ClipboardMonitor::textToKeep(&privateOnWindows));
+        // The mark is there, but another program kept it from being read.
+        privateOnWindows.setData("application/x-qt-windows-mime;value=\"CanIncludeInClipboardHistory\"", QByteArray());
+        QVERIFY(!ClipboardMonitor::textToKeep(&privateOnWindows));
 
         QMimeData files;
         files.setUrls({QUrl("file:///home/me/photo.png")});

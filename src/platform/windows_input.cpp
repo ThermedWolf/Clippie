@@ -85,16 +85,6 @@ Sequence &Sequence::character(QChar character) {
     return *this;
 }
 
-Sequence &Sequence::pressLeftButton() {
-    INPUT input{};
-    input.type = INPUT_MOUSE;
-    // Sent input names the physical button, which left-handed users may have swapped.
-    input.mi.dwFlags = GetSystemMetrics(SM_SWAPBUTTON) ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_LEFTDOWN;
-    input.mi.dwExtraInfo = Marker;
-    m_inputs << input;
-    return *this;
-}
-
 Sequence &Sequence::nothing() {
     INPUT input{};
     input.type = INPUT_MOUSE;

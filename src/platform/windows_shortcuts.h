@@ -23,7 +23,7 @@ private:
     class Hooks;
 
     void startDrag();
-    void finishDrag();
+    void finishDrag(int distance);
 
     std::unique_ptr<Hooks> m_hooks;
     QPoint m_dragStart;

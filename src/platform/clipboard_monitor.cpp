@@ -30,8 +30,12 @@ constexpr auto HistoryAllowedFormat = "application/x-qt-windows-mime;value=\"Can
 bool isPrivate(const QMimeData &data) {
     if (data.data(PasswordHintFormat) == "secret" || data.hasFormat(ExcludedFormat))
         return true;
+    if (!data.hasFormat(HistoryAllowedFormat))
+        return false;
+    // A mark that cannot be read, because another program has the clipboard open,
+    // counts as private too.
     const QByteArray allowed = data.data(HistoryAllowedFormat);
-    return !allowed.isEmpty() && allowed.count('\0') == allowed.size();
+    return allowed.count('\0') == allowed.size();
 }
 
 auto *systemClipboard() {
