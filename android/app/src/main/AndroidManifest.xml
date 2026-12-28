@@ -56,7 +56,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Not exported: another app must not make Clippie save what is on the clipboard. -->
+        <!-- Not exported: only Clippie's own buttons open it. -->
         <activity
             android:name=".quick.SaveClipboardActivity"
             android:excludeFromRecents="true"

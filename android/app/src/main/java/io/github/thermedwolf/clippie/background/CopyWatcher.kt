@@ -74,8 +74,12 @@ class CopyWatcher : AccessibilityService() {
         if (window != null || getSystemService(KeyguardManager::class.java).isKeyguardLocked)
             return
         val view = FocusView()
+        try {
+            getSystemService(WindowManager::class.java).addView(view, focusLayout())
+        } catch (_: WindowManager.BadTokenException) {
+            return // The user is just turning this service off.
+        }
         window = view
-        getSystemService(WindowManager::class.java).addView(view, focusLayout())
         main.postDelayed(stopLooking, GIVE_UP_MS)
     }
 

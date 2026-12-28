@@ -139,7 +139,8 @@ class Clippie(private val context: Context) {
     /** Without being asked, so each copy once: one from before a cleared history must not come back. */
     fun saveNewCopy() {
         val copy = clipboard.read() ?: return
-        if (copy.timestamp > preferences.lastSeenCopy)
+        // Not "newer than": after the clock is set back, nothing would be saved for a while.
+        if (copy.timestamp != preferences.lastSeenCopy)
             save(copy)
     }
 

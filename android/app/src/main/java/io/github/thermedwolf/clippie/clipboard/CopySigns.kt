@@ -20,10 +20,15 @@ class CopySigns(commands: List<String>) {
         return false
     }
 
-    // Languages such as Chinese and Japanese write no spaces between words.
-    private fun isLetterOfWord(letter: Char?) = letter != null && letter.isLetterOrDigit() && !Character.isIdeographic(letter.code)
+    private fun isLetterOfWord(letter: Char?) =
+        letter != null && letter.isLetterOrDigit() && Character.UnicodeScript.of(letter.code) !in JOINED_SCRIPTS
 
     private companion object {
         const val MAX_LABEL = 40
+        /** Written without spaces between words, or with endings attached to them. */
+        val JOINED_SCRIPTS = setOf(
+            Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA,
+            Character.UnicodeScript.HANGUL, Character.UnicodeScript.THAI,
+        )
     }
 }

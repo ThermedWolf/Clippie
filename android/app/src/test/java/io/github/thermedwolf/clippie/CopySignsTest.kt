@@ -16,7 +16,10 @@ class CopySignsTest {
     }
 
     @Test
-    fun recognisesLanguagesWithoutSpaces() = assertTrue(CopySigns(listOf("复制")).isCopyButton("复制链接"))
+    fun recognisesLanguagesWithoutSpaces() {
+        for ((command, label) in listOf("复制" to "复制链接", "コピー" to "URLをコピー", "복사" to "복사하기", "คัดลอก" to "คัดลอกลิงก์"))
+            assertTrue(label, CopySigns(listOf(command)).isCopyButton(label))
+    }
 
     @Test
     fun ignoresOtherWords() {
