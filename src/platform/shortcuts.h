@@ -35,6 +35,9 @@ public:
     // Reports the left, right and down keys instead of leaving them to the app
     // that has the keyboard. Only for as long as the hovered bar can use them.
     void setCatchesArrows(bool catches);
+    // Whether copyPicked() aims at the text cursor or input field instead of the
+    // whole window, on desktops where apps tell where that is.
+    void setAimsAtField(bool aims) { m_aimsAtField = aims; }
     // What a modifier such as "CTRL" is called on the user's keyboard.
     Q_INVOKABLE QString keyLabel(const QString &modifier) const;
     // Whether something else uses this key: the history letter, a digit or DragKey.
@@ -50,7 +53,8 @@ signals:
     void keysHeld(const QRect &target);
     // After keysHeld(): they were let go, or the pointer moved.
     void keysReleased();
-    // A digit went down. pasteRequested() follows once the keys are let go.
+    // A digit went down. pasteRequested() follows once the keys are let go. The text
+    // goes to the middle of `target`: a window, or the place in it where the user types.
     void copyPicked(int index, const QRect &target);
     void leftPressed();
     void rightPressed();
@@ -67,6 +71,7 @@ protected:
     const QString &historyKey() const { return m_historyKey; }
     bool copiesEveryDrag() const { return m_copiesEveryDrag; }
     bool catchesArrows() const { return m_catchesArrows; }
+    bool aimsAtField() const { return m_aimsAtField; }
     // `problem` is English text marked with QT_TR_NOOP, or null for none. Taken
     // keys take the place of its %1.
     void setProblem(const char *problem, const QStringList &takenKeys = {});
@@ -77,6 +82,7 @@ private:
     QString m_historyKey;
     bool m_copiesEveryDrag = false;
     bool m_catchesArrows = false;
+    bool m_aimsAtField = false;
     // Kept in English and translated when shown, so it follows a language switch.
     const char *m_problem = nullptr;
     QStringList m_taken;

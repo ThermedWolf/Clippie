@@ -91,12 +91,13 @@ endif()
 
 if(WIN32)
     target_sources(clippie_core PRIVATE
+        src/platform/windows_field.h src/platform/windows_field.cpp
         src/platform/windows_input.h src/platform/windows_input.cpp
         src/platform/windows_paster.h src/platform/windows_paster.cpp
         src/platform/windows_shortcuts.h src/platform/windows_shortcuts.cpp
     )
     target_compile_definitions(clippie_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-    target_link_libraries(clippie_core PUBLIC user32 shell32 advapi32 ws2_32 powrprof)
+    target_link_libraries(clippie_core PUBLIC user32 shell32 advapi32 ws2_32 powrprof ole32 oleaut32 shcore)
 else()
     target_sources(clippie_core PRIVATE
         src/platform/hyprctl.h src/platform/hyprctl.cpp

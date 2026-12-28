@@ -138,6 +138,7 @@ int main(int argc, char *argv[]) {
         // While paused, only a drag with the keys held is a request to copy.
         shortcuts.setCopiesEveryDrag(settings.copyEveryDrag() && !clipboard.paused());
         shortcuts.setKeys(settings.modifiers(), settings.historyKey());
+        shortcuts.setAimsAtField(settings.animatePaste());
         paster.setTypingAnimated(settings.animateTyping());
         devices.setDiscoverable(settings.discoverable());
         clipboard.setReportsPrivate(settings.sharePrivate());

@@ -3,6 +3,7 @@
 #include <QMimeData>
 #include <QProcess>
 #include <QSettings>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
 #include <atomic>
@@ -12,6 +13,7 @@
 #include "autostart.h"
 #include "clipboard_monitor.h"
 #include "theme.h"
+#include "windows_field.h"
 #include "windows_shortcuts.h"
 
 // Runs the real Clippie beside a small editor in a process of its own, and
@@ -280,6 +282,37 @@ private slots:
         key(VK_LCONTROL, false);
         QVERIFY(targetIsActive());
         QCOMPARE(editorText(), QString());
+    }
+
+    void findsWhereTheUserTypes() {
+        const auto areaOf = [](HWND window) {
+            RECT area{};
+            GetWindowRect(window, &area);
+            return QRect(area.left, area.top, area.right - area.left, area.bottom - area.top);
+        };
+        const QRect editor = areaOf(m_editor);
+        const QRect atStart = WindowsField::textCursor(m_window);
+        QVERIFY(!atStart.isEmpty() && editor.contains(atStart));
+        setEditorText(L"sample words here");
+        SendMessageW(m_editor, EM_SETSEL, 17, 17);
+        QTRY_VERIFY(WindowsField::textCursor(m_window).left() > atStart.left() + 50);
+        const QRect atEnd = WindowsField::textCursor(m_window);
+        QVERIFY(editor.contains(atEnd));
+
+        // The way for apps without a text cursor of Windows.
+        const WindowsField::Automation automation;
+        QRect asked;
+        QTRY_VERIFY(!(asked = automation.inputField(m_window)).isEmpty()); // It may be slow at first.
+        QVERIFY(editor.contains(asked));
+
+        WindowsField::Finder finder;
+        QSignalSpy found(&finder, &WindowsField::Finder::found);
+        const int search = finder.look(m_window);
+        QTRY_COMPARE(found.count(), 1);
+        QCOMPARE(found.at(0).at(0).toInt(), search);
+        QCOMPARE(found.at(0).at(1).toRect(), atEnd);
+        finder.look(nullptr); // A window that is gone.
+        QTRY_COMPARE(found.count(), 2);
     }
 
     void pastesSeveralLinesAtOnce() {
