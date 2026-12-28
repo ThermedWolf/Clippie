@@ -49,11 +49,24 @@ bool SingleInstance::sendToRunning(const QString &socketName, const QByteArray &
     return sent;
 }
 
+bool SingleInstance::takeLock() {
+    if (m_lock.tryLock())
+        return true;
+#ifdef Q_OS_WIN
+    // Windows ends Clippie at shutdown without cleaning up. The file then names a
+    // process number that is in use again, or is cut short. Windows only lets go of
+    // the file when no running Clippie holds it, whatever is in there.
+    if (m_lock.error() == QLockFile::LockFailedError && m_lock.removeStaleLockFile() && m_lock.tryLock())
+        return true;
+#endif
+    // Without a usable lock file, starting is better than never starting.
+    return m_lock.error() != QLockFile::LockFailedError;
+}
+
 bool SingleInstance::becomeFirst(const QByteArray &command) {
     const QDeadlineTimer limit(AnswerLimitMs);
     while (!sendToRunning(m_socketName, command)) {
-        // Without a usable lock file, starting is better than never starting.
-        if (m_lock.tryLock() || m_lock.error() != QLockFile::LockFailedError) {
+        if (takeLock()) {
             // Nobody else runs, so a socket file left there is from a crash.
             QLocalServer::removeServer(m_socketName);
             if (!m_server.listen(m_socketName))

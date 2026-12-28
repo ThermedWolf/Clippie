@@ -99,6 +99,31 @@ private slots:
         QVERIFY(sent.get());
     }
 
+#ifdef Q_OS_WIN
+    void aLeftoverLockDoesNotStopALaunch() {
+        QTemporaryDir directory;
+        const QString lockPath = directory.filePath("clippie.lock");
+        const QString socket = QStringLiteral("clippie-test-") + QFileInfo(directory.path()).fileName();
+        // Cut short by a power failure, and one that names this very process.
+        QByteArray own;
+        {
+            QLockFile lock(lockPath);
+            QVERIFY(lock.tryLock());
+            QFile file(lockPath);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            own = file.readAll();
+        }
+        QVERIFY(own.startsWith(QByteArray::number(QCoreApplication::applicationPid())));
+        for (const QByteArray &leftover : {QByteArray(), QByteArray(40, '\0'), own}) {
+            QFile file(lockPath);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(leftover);
+            file.close();
+            QVERIFY(SingleInstance(socket, lockPath).becomeFirst("history"));
+        }
+    }
+#endif
+
     void aLaunchWaitsForOneThatIsStillStarting() {
         QTemporaryDir directory;
         const QString lockPath = directory.filePath("clippie.lock");

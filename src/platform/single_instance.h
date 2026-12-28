@@ -22,6 +22,8 @@ signals:
     void commandReceived(const QByteArray &command);
 
 private:
+    bool takeLock();
+
     QString m_socketName;
     // Held for as long as this instance runs, also while it is too busy to answer.
     QLockFile m_lock;
