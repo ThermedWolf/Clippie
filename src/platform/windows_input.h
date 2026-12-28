@@ -21,7 +21,6 @@ public:
     // does make sure they were not pressed on their own.
     Sequence &tapUnusedKey() { return tap(0xE8); }
     Sequence &character(QChar character);
-    Sequence &pressLeftButton();
     // An event that changes nothing. Windows lets the program that sent the
     // latest input bring its window forward.
     Sequence &nothing();

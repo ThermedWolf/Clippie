@@ -30,6 +30,7 @@ Commands and architecture are in `CLAUDE.md`.
 
 - Windows: `setMask` also cuts off what is drawn, so `OverlayWindow` shrinks it only after the panel has closed.
 - Windows: a hook that answers slowly delays every key in every app, and Windows then drops it. Do nothing in it but decide and post to the main thread.
+- Windows: `SendInput` inside a hook can call that same hook again, for example when the user moves the mouse at that moment. Never send while holding a lock, and finish changing the state first.
 - Windows: everything Clippie sends carries `WindowsInput::Marker`, or its own hook would react to it.
 - Windows: Alt or Win released on its own opens a menu. When a key in between is held back from the app, send `tapUnusedKey()`.
 - Shortcut digits are bound by key position (`code:10`…): with Shift held, the 1 key no longer produces "1". Alt likewise turns into `Meta_L` under Shift.

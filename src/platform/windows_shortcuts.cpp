@@ -6,6 +6,7 @@
 #include <QMutex>
 #include <QSet>
 #include <QStyleHints>
+#include <cstdlib>
 #include <future>
 #include <thread>
 
@@ -110,8 +111,8 @@ private:
 
     static LRESULT CALLBACK mouseHook(int code, WPARAM message, LPARAM data) {
         const auto &info = *reinterpret_cast<const MSLLHOOKSTRUCT *>(data);
-        if (code == HC_ACTION && info.dwExtraInfo != WindowsInput::Marker && s_active->swallowsButton(message))
-            return 1;
+        if (code == HC_ACTION && info.dwExtraInfo != WindowsInput::Marker)
+            s_active->watchButton(message, info.pt);
         return CallNextHookEx(nullptr, code, message, data);
     }
 
@@ -120,12 +121,13 @@ private:
         const bool down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
         if (key == VK_LCONTROL && (info.scanCode & AltGrControlBit))
             return false;
-        const QMutexLocker locker(&m_mutex);
+        QMutexLocker locker(&m_mutex);
         if (modifierOf(key))
             return swallowsModifier(key, down);
         if (!down)
             return m_tracker.release(key);
         const auto outcome = m_tracker.press(key, held(), now());
+        locker.unlock(); // See hideModifiers.
         if (outcome.action != ChordTracker::Action::None)
             WindowsInput::Sequence().tapUnusedKey().send();
         if (outcome.action == ChordTracker::Action::OpenHistory)
@@ -148,29 +150,39 @@ private:
         return swallow;
     }
 
-    bool swallowsButton(WPARAM message) {
-        const QMutexLocker locker(&m_mutex);
+    void watchButton(WPARAM message, POINT place) {
+        QMutexLocker locker(&m_mutex);
         if (message == WM_LBUTTONUP && m_dragging) {
             m_dragging = false;
             m_hiddenSince = now();
             watchMouse(held());
-            tellOwner([](WindowsShortcuts &owner) { owner.finishDrag(); });
-            return false;
+            const int distance = std::abs(place.x - m_dragStart.x) + std::abs(place.y - m_dragStart.y);
+            tellOwner([distance](WindowsShortcuts &owner) { owner.finishDrag(distance); });
+            return;
         }
         if (message != WM_LBUTTONDOWN)
-            return false;
+            return;
+        if (m_dragging) { // Its release was missed, for example on the lock screen.
+            m_dragging = false;
+            m_hidden.clear();
+        }
         const auto outcome = m_tracker.press(ChordTracker::DragKey, held(), now());
         if (outcome.action != ChordTracker::Action::StartDrag)
-            return false;
+            return;
         m_dragging = true;
-        dragWithoutModifiers();
+        m_dragStart = place;
+        WindowsInput::Sequence release = hideModifiers();
         tellOwner([](WindowsShortcuts &owner) { owner.startDrag(); });
-        return true;
+        locker.unlock();
+        release.send();
     }
 
     // Apps give Ctrl or Alt with a drag a meaning of their own, such as selecting
-    // a column. So the app is told that the keys went up, and then gets the click.
-    void dragWithoutModifiers() {
+    // a column. So the app is told that the keys went up. The click itself waits for
+    // the hook to answer and comes right after, where and when the user made it.
+    // Send this without the lock: when the user moves the mouse meanwhile, Windows
+    // calls the hook again from within SendInput.
+    WindowsInput::Sequence hideModifiers() {
         WindowsInput::Sequence sequence;
         sequence.tapUnusedKey();
         for (const ModifierKey &key : ModifierKeys) {
@@ -179,8 +191,8 @@ private:
                 m_hidden << key.virtualKey;
             }
         }
-        sequence.pressLeftButton().send();
         m_hiddenSince = now();
+        return sequence;
     }
 
     void watchMouse(ChordTracker::Modifiers modifiers) {
@@ -223,6 +235,7 @@ private:
     QMutex m_mutex;
     ChordTracker m_tracker;
     bool m_dragging = false;
+    POINT m_dragStart{};
     // Modifiers the user holds while the app was told they are up.
     QSet<int> m_hidden;
     qint64 m_hiddenSince = 0;
@@ -258,9 +271,9 @@ void WindowsShortcuts::startDrag() {
     emit dragStarted();
 }
 
-void WindowsShortcuts::finishDrag() {
-    const QPoint end = QCursor::pos();
+void WindowsShortcuts::finishDrag(int distance) {
     // A plain click selects nothing, and some editors copy the whole line then.
-    if ((end - m_dragStart).manhattanLength() >= QGuiApplication::styleHints()->startDragDistance())
-        emit dragFinished(QRect(m_dragStart, end).normalized());
+    // The hook counts real pixels, and Qt scaled ones.
+    if (distance >= QGuiApplication::styleHints()->startDragDistance() * qGuiApp->devicePixelRatio())
+        emit dragFinished(QRect(m_dragStart, QCursor::pos()).normalized());
 }
