@@ -25,7 +25,9 @@ OverlayWindow {
 
     // `target` is the window the user works in, on the desktop.
     function open(target: rect): void {
-        moveToScreenOf(target);
+        // A paste is still landing on another screen.
+        if (!moveToScreenOf(target))
+            return;
         refresh();
         opened = true;
     }

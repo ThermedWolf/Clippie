@@ -238,6 +238,27 @@ private slots:
         key(VK_LCONTROL, false);
         QTRY_VERIFY(!popUp());
 
+        // A digit closes it at once, and the text follows when the keys are let go.
+        key(VK_LCONTROL, true);
+        key(VK_LMENU, true);
+        QTRY_VERIFY(popUp());
+        tap('1');
+        QTRY_VERIFY(!popUp());
+        QCOMPARE(editorText(), QString());
+        key(VK_LMENU, false);
+        key(VK_LCONTROL, false);
+        QTRY_COMPARE(editorText(), QStringLiteral("held"));
+        setEditorText(L"");
+
+        // Another key: the user knows what to press.
+        key(VK_LCONTROL, true);
+        key(VK_LMENU, true);
+        tap(VK_F24);
+        QTest::qWait(800);
+        QVERIFY(!popUp());
+        key(VK_LMENU, false);
+        key(VK_LCONTROL, false);
+
         // The user is about to drag.
         key(VK_LCONTROL, true);
         key(VK_LMENU, true);

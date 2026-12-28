@@ -21,7 +21,7 @@ local drag_modifiers
 -- Pixels before a drag without the keys counts as one. A click selects nothing.
 local shortest_drag = 8
 
--- The modifiers that are down now, and what goes on while exactly the shortcut
+-- The modifier each key that is down now stands for, and what goes on while exactly the shortcut
 -- keys are held. Each hold is a table of its own, so a late timer can tell that
 -- it belongs to an earlier one.
 local pressed = {}
@@ -84,13 +84,18 @@ local function start_hold(options)
   watch_hold(this, options)
 end
 
-local function modifiers_changed(options)
-  local count = 0
-  for _ in pairs(pressed) do count = count + 1 end
-  for _, modifier in ipairs(options.modifiers) do
-    if not pressed[modifier] then count = -1 break end
+local function only_shortcut_keys_down(modifiers)
+  local others = {}
+  for _, modifier in pairs(pressed) do others[modifier] = true end
+  for _, modifier in ipairs(modifiers) do
+    if not others[modifier] then return false end
+    others[modifier] = nil
   end
-  if count ~= #options.modifiers then
+  return next(others) == nil
+end
+
+local function modifiers_changed(options)
+  if not only_shortcut_keys_down(options.modifiers) then
     end_hold()
   elseif not hold then
     start_hold(options)
@@ -162,11 +167,11 @@ function clippie.start(options)
   end
 
   -- These fire whatever else is held, and still let apps see the key.
-  local function on_key(key, release, run)
-    local key_options = { release = release, transparent = true, ignore_mods = true, non_consuming = true }
+  local function on_key(key, run, key_options)
+    key_options.transparent, key_options.ignore_mods, key_options.non_consuming = true, true, true
     table.insert(clippie.binds, hl.bind(key, run, key_options))
   end
-  local function on_release(key, run) on_key(key, true, run) end
+  local function on_release(key, run) on_key(key, run, { release = true }) end
 
   for _, key in ipairs({ "Left", "Right", "Down" }) do
     if not options.taken[key] then
@@ -197,14 +202,17 @@ function clippie.start(options)
   end
   for modifier, keys in pairs(key_names) do
     for _, key in ipairs(keys) do
-      on_key(key, false, function()
-        pressed[modifier] = true
+      -- By side, since Alt can go down as Alt_L and come up as Meta_L.
+      local place = modifier .. key:sub(-2)
+      on_key(key, function()
+        pressed[place] = modifier
         modifiers_changed(options)
-      end)
-      on_release(key, function()
-        pressed[modifier] = nil
+      end, {})
+      -- Also on the lock screen and in a submap, or the key would seem to stay down.
+      on_key(key, function()
+        pressed[place] = nil
         modifiers_changed(options)
-      end)
+      end, { release = true, locked = true, submap_universal = true })
     end
   end
   for _, modifier in ipairs(options.modifiers) do

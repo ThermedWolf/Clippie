@@ -55,12 +55,20 @@ UINT hotkeyModifiers(ChordTracker::Modifiers modifiers) {
 }
 
 // Windows has no list of hotkeys, but it refuses one that is already in use.
-bool isTaken(ChordTracker::Modifiers modifiers, int key) {
+bool isUsedElsewhere(ChordTracker::Modifiers modifiers, int key) {
     constexpr int ProbeId = 1;
     if (!RegisterHotKey(nullptr, ProbeId, hotkeyModifiers(modifiers), UINT(key)))
         return true;
     UnregisterHotKey(nullptr, ProbeId);
     return false;
+}
+
+bool areDown(ChordTracker::Modifiers modifiers) {
+    ChordTracker::Modifiers down;
+    for (const ModifierKey &key : ModifierKeys)
+        if (GetAsyncKeyState(key.virtualKey) & 0x8000)
+            down |= key.modifier;
+    return (down & modifiers) == modifiers;
 }
 
 // Apps show this pointer over text that can be selected.
@@ -349,7 +357,7 @@ void WindowsShortcuts::applyKeys() {
     for (int digit = 1; digit <= PasteShortcuts; ++digit)
         keys << '0' + digit;
     for (const int key : keys) {
-        if (isTaken(chord, key)) {
+        if (isUsedElsewhere(chord, key)) {
             taken << key;
             takenNames << QChar(key);
         }
@@ -383,10 +391,12 @@ void WindowsShortcuts::watchHold(bool chordHeld) {
     m_hold.start(HoldMs);
 }
 
-// After announcing the hold, this keeps looking whether the pointer moves.
+// After announcing the hold, this keeps looking whether the pointer moves. The hook
+// misses keys that are let go on the lock screen, so it looks at those as well.
 void WindowsShortcuts::checkHold() {
     const QPoint moved = QCursor::pos() - m_holdStart;
-    if (std::max(std::abs(moved.x()), std::abs(moved.y())) > HoldPointerSlack) {
+    const bool pointerMoved = std::max(std::abs(moved.x()), std::abs(moved.y())) > HoldPointerSlack;
+    if (pointerMoved || !areDown(modifiersFrom(modifiers()))) {
         endHold();
         return;
     }
