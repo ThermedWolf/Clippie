@@ -77,7 +77,9 @@
     <string name="watcher_explained">Kopieer zoals altijd in elke app en het wordt hier bewaard. Android noemt dit een toegankelijkheidsservice.</string>
     <string name="watcher_on">Staat aan. Mist Clippie een kopie, open Clippie dan of gebruik de knop hieronder.</string>
     <string name="watcher_permission_title">Laat Clippie je kopieën opmerken</string>
-    <string name="watcher_permission_explained">Android waarschuwt dat Clippie je scherm en je tikken kan zien. Clippie gebruikt dat alleen om te merken dat je iets kopieerde, bewaart dan de gekopieerde tekst en stuurt die naar je apparaten. Ook een wachtwoord, als de app waar het uit komt het niet als privé markeert.\n\nKies op het volgende scherm ‘Clippie: bewaar wat je kopieert’ en zet het aan. Weigert Android dat, open dan de Android-instellingen van de app Clippie, tik op ⋮ en sta beperkte instellingen toe. Probeer het daarna opnieuw.</string>
+    <string name="watcher_permission_explained">Android waarschuwt dat Clippie je scherm en je tikken kan zien. Clippie gebruikt dat alleen om te merken dat je iets kopieerde, bewaart dan de gekopieerde tekst en stuurt die naar je apparaten. Ook een wachtwoord, als de app waar het uit komt het niet als privé markeert.\n\nKies op het volgende scherm ‘Clippie: bewaar wat je kopieert’ en zet het aan. Op sommige telefoons moet je eerst ‘Gedownloade apps’ of ‘Geïnstalleerde apps’ openen. Weigert Android dat, open dan de Android-instellingen van de app Clippie, tik op ⋮ en sta beperkte instellingen toe. Probeer het daarna opnieuw.</string>
+    <string name="watcher_offer_title">Automatisch bewaren wat je kopieert?</string>
+    <string name="watcher_offer_explained">Kopieer zoals altijd in elke app, en Clippie bewaart het vanzelf. Zonder dit bewaar je de meeste kopieën met de hand. Je kunt het later wijzigen in de instellingen.</string>
     <string name="save_tile_explained">Een knop in de snelle instellingen.</string>
     <string name="pasting">Plakken</string>
     <string name="keyboard_name">Clippie-toetsenbord</string>

@@ -59,6 +59,11 @@ class Preferences(context: Context) {
         get() = file.getLong(LAST_SEEN_COPY, 0)
         set(value) = file.edit { putLong(LAST_SEEN_COPY, value) }
 
+    /** Whether the user answered if Clippie may save by itself what they copy. Asked once. */
+    var hasAnsweredWatcher: Boolean
+        get() = file.getBoolean(ANSWERED_WATCHER, false)
+        set(value) = file.edit { putBoolean(ANSWERED_WATCHER, value) }
+
     /** When the user last answered whether to download an update. */
     var updateAnswered: Long
         get() = file.getLong(UPDATE_ANSWERED, 0)
@@ -77,6 +82,7 @@ class Preferences(context: Context) {
         const val HANDLE_POSITION = "handlePosition"
         const val HANDLE_ON_LEFT = "handleOnLeft"
         const val LAST_SEEN_COPY = "lastSeenCopy"
+        const val ANSWERED_WATCHER = "answeredWatcher"
         const val UPDATE_ANSWERED = "updateAnswered"
         const val CLEARED_UNTIL = "clearedUntil"
     }

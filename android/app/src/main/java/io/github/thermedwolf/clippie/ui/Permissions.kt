@@ -13,15 +13,22 @@ import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.thermedwolf.clippie.Clippie
 import io.github.thermedwolf.clippie.R
@@ -60,6 +67,39 @@ fun SaveNewCopyOnFocus(clippie: Clippie) {
 fun openOverlayPermission(context: Context) = context.startActivity(
     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", context.packageName, null)),
 )
+
+fun openWatcherSettings(context: Context) = context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+
+/** Tells what a permission is for, before Android's own screen for it opens. */
+@Composable
+fun PermissionDialog(
+    title: String, text: String, onClose: () -> Unit, properties: DialogProperties = DialogProperties(), onContinue: () -> Unit,
+) = AlertDialog(
+    onDismissRequest = onClose,
+    title = { Text(title) },
+    text = { Text(text, Modifier.verticalScroll(rememberScrollState())) },
+    confirmButton = {
+        TextButton({
+            onClose()
+            onContinue()
+        }) { Text(stringResource(R.string.open_settings)) }
+    },
+    dismissButton = { TextButton(onClose) { Text(stringResource(R.string.not_now)) } },
+    properties = properties,
+)
+
+/** Asked once, at the first start: few people would find this in the settings by themselves. */
+@Composable
+fun WatcherOffer(onAnswered: () -> Unit) {
+    val context = LocalContext.current
+    PermissionDialog(
+        stringResource(R.string.watcher_offer_title),
+        stringResource(R.string.watcher_offer_explained) + "\n\n" + stringResource(R.string.watcher_permission_explained),
+        onAnswered,
+        // It does not come back, so a stray tap beside it is no answer.
+        DialogProperties(dismissOnClickOutside = false),
+    ) { openWatcherSettings(context) }
+}
 
 /** Shown while the notification that belongs to receiving in the background is not allowed. */
 @Composable

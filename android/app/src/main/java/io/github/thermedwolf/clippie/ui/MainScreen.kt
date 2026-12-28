@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -94,9 +95,16 @@ fun MainScreen(clippie: Clippie) {
     OfferUndo(history.canUndoClear, messages, clippie.history::undoClear)
     val request = devices.request
     val release = update
+    val context = LocalContext.current
+    var isOfferingWatcher by rememberSaveable { mutableStateOf(!clippie.preferences.hasAnsweredWatcher && !isWatcherOn(context)) }
     // A device that asks goes first, because its request expires.
     if (request != null)
         RequestDialog(request, clippie.sync::acceptRequest, clippie.sync::declineRequest)
+    else if (isOfferingWatcher)
+        WatcherOffer {
+            clippie.preferences.hasAnsweredWatcher = true
+            isOfferingWatcher = false
+        }
     else if (release != null)
         UpdateDialog(release, onNotNow = clippie.updates::notNow, onDownload = {
             val message = if (clippie.updates.download(release)) R.string.update_downloading else R.string.update_not_downloaded
