@@ -12,6 +12,7 @@ Window {
     required property Autostart autostart
     required property Shortcuts shortcuts
     required property DeviceSync devices
+    required property Firewall firewall
 
     readonly property string heldKeys: settings.modifiers.map(name => shortcuts.keyLabel(name)).join("+")
 
@@ -137,6 +138,7 @@ Window {
                 tokens: designTokens
                 settings: window.settings
                 devices: window.devices
+                firewall: window.firewall
             }
 
             SettingsSection {

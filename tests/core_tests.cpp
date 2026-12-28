@@ -164,14 +164,14 @@ private slots:
         BarController bar;
         bar.setClipCount(3);
         bar.toggleHistory();
-        bar.setRequestWaiting(true);
+        bar.setQuestionWaiting(true);
         QCOMPARE(bar.mode(), BarController::Row);
         bar.close();
-        QCOMPARE(bar.mode(), BarController::Request);
-        bar.setRequestWaiting(false);
+        QCOMPARE(bar.mode(), BarController::Question);
+        bar.setQuestionWaiting(false);
         QCOMPARE(bar.mode(), BarController::Strip);
         bar.setHovered(true);
-        bar.setRequestWaiting(false); // Nothing was waiting, so the buttons stay.
+        bar.setQuestionWaiting(false); // Nothing was waiting, so the buttons stay.
         QCOMPARE(bar.mode(), BarController::Buttons);
     }
 

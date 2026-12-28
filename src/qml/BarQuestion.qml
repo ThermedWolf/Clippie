@@ -1,0 +1,58 @@
+import QtQuick
+
+// A question in the bar, with one button to agree and one to refuse.
+Item {
+    id: question
+
+    required property Tokens tokens
+    required property string title
+    required property string detail
+    required property string acceptText
+    required property string declineText
+
+    signal accepted
+    signal declined
+
+    implicitWidth: content.implicitWidth + 2 * tokens.spaceExtraLarge
+    implicitHeight: content.implicitHeight + 2 * tokens.spaceExtraLarge
+
+    Column {
+        id: content
+        anchors.centerIn: parent
+        spacing: question.tokens.spaceMedium
+
+        SettingsText {
+            objectName: "questionTitle"
+            tokens: question.tokens
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: question.title
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
+        }
+        SettingsText {
+            objectName: "questionDetail"
+            tokens: question.tokens
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: question.detail
+            color: question.tokens.textMuted
+        }
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: question.tokens.spaceMedium
+
+            BarButton {
+                objectName: "acceptButton"
+                tokens: question.tokens
+                primary: true
+                text: question.acceptText
+                onClicked: question.accepted()
+            }
+            BarButton {
+                objectName: "declineButton"
+                tokens: question.tokens
+                text: question.declineText
+                onClicked: question.declined()
+            }
+        }
+    }
+}

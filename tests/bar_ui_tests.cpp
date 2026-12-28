@@ -9,6 +9,7 @@
 #include "bar_controller.h"
 #include "clipboard_monitor.h"
 #include "device_sync.h"
+#include "firewall.h"
 #include "history_model.h"
 #include "history_store.h"
 #include "overlay_window.h"
@@ -47,6 +48,8 @@ struct Bar {
     Autostart autostart{directory.filePath("autostart"), "/usr/bin/clippie"};
 #endif
     DeviceSync devices{{directory.path(), "Orko", 0, false}};
+    // Agreeing runs "false", so it always fails here.
+    Firewall firewall{47653, directory.path(), "false"};
     QStringList warnings;
     QQmlApplicationEngine engine;
     OverlayWindow *window = nullptr;
@@ -73,6 +76,7 @@ struct Bar {
             {"settings", QVariant::fromValue(&settings)},
             {"autostart", QVariant::fromValue(&autostart)},
             {"devices", QVariant::fromValue(&devices)},
+            {"firewall", QVariant::fromValue(&firewall)},
         });
         engine.loadFromModule("Clippie", "Main");
         if (!engine.rootObjects().isEmpty())
@@ -80,6 +84,8 @@ struct Bar {
     }
 
     QQuickItem *item(const char *name) const { return window->findChild<QQuickItem *>(name); }
+    // Both questions have the same parts.
+    QQuickItem *question(const char *name, const char *part) const { return item(name)->findChild<QQuickItem *>(part); }
     QQuickWindow *settingsWindow() const {
         auto *loader = item("settingsLoader");
         return loader ? qobject_cast<QQuickWindow *>(loader->property("item").value<QObject *>()) : nullptr;
@@ -301,19 +307,48 @@ private slots:
         for (DeviceSync *device : {&wiz.devices, &orko})
             device->setDiscoverable(true);
         QObject::connect(&wiz.devices, &DeviceSync::pairingChanged, &wiz.controller,
-                         [&] { wiz.controller.setRequestWaiting(!wiz.devices.requestName().isEmpty()); });
+                         [&] { wiz.controller.setQuestionWaiting(!wiz.devices.requestName().isEmpty()); });
         orko.deviceFound({wiz.devices.id(), "Wiz", QHostAddress::LocalHost, wiz.devices.port()});
         orko.add(wiz.devices.id());
-        QTRY_COMPARE(wiz.controller.mode(), BarController::Request);
-        QVERIFY(wiz.item("requestText")->property("text").toString().contains("Orko 2"));
-        QVERIFY(wiz.item("requestCode")->property("text").toString().contains(orko.pairingCode()));
+        QTRY_COMPARE(wiz.controller.mode(), BarController::Question);
+        QVERIFY(wiz.question("deviceRequest", "questionTitle")->property("text").toString().contains("Orko 2"));
+        QVERIFY(wiz.question("deviceRequest", "questionDetail")->property("text").toString().contains(orko.pairingCode()));
         QTRY_COMPARE(wiz.item("panel")->height(), double(wiz.window->inputArea().height()));
         QTRY_COMPARE(wiz.item("panel")->width(), double(wiz.window->inputArea().width()));
 
-        wiz.click("acceptButton");
+        Bar::click(wiz.window, wiz.question("deviceRequest", "acceptButton"));
         QCOMPARE(wiz.controller.mode(), BarController::Strip);
         QTRY_COMPARE(orko.yours()->count(), 1);
         QCOMPARE(wiz.warnings, QStringList());
+    }
+
+    void asksToOpenTheFirewall() {
+        Bar bar(1);
+        for (const auto &[name, content] : {std::pair("ufw.conf", "ENABLED=yes\n"), std::pair("user.rules", "*filter\n")}) {
+            QFile file(bar.directory.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write(content) > 0);
+        }
+        QObject::connect(&bar.firewall, &Firewall::changed, &bar.controller,
+                         [&] { bar.controller.setQuestionWaiting(bar.firewall.asking()); });
+        const auto part = [&](const char *name) { return bar.question("firewallQuestion", name); };
+        QVERIFY(QTest::qWaitForWindowExposed(bar.window));
+        bar.firewall.ask();
+        QCOMPARE(bar.controller.mode(), BarController::Question);
+        QTRY_COMPARE(bar.item("panel")->height(), double(bar.window->inputArea().height()));
+        QTRY_COMPARE(bar.item("panel")->width(), double(bar.window->inputArea().width()));
+        QVERIFY(bar.window->inputArea().height() > 60);
+        QVERIFY(part("questionDetail")->property("text").toString().contains("47653"));
+
+        Bar::click(bar.window, part("acceptButton"));
+        QTRY_VERIFY(part("questionDetail")->property("text").toString().startsWith("The firewall was not changed"));
+        QCOMPARE(bar.controller.mode(), BarController::Question); // It can be tried again.
+        Bar::click(bar.window, part("declineButton"));
+        QCOMPARE(bar.controller.mode(), BarController::Strip);
+
+        bar.controller.openSettings(); // Where it can still be done later.
+        QQuickItem *settings = bar.settingsWindow()->contentItem();
+        QTRY_VERIFY(findVisual(settings, "firewallAllow") && findVisual(settings, "firewallAllow")->isVisible());
+        QCOMPARE(bar.warnings, QStringList());
     }
 
     void emptyHistoryExplainsItself() {

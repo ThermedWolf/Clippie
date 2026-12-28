@@ -31,8 +31,6 @@ class DeviceSync : public QObject {
     Q_PROPERTY(QString askedId READ askedId NOTIFY pairingChanged)
     // Shown on both devices; empty until it is known.
     Q_PROPERTY(QString pairingCode READ pairingCode NOTIFY pairingChanged)
-    // The port a firewall has to allow.
-    Q_PROPERTY(int firewallPort READ firewallPort CONSTANT)
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
 
 public:
@@ -54,7 +52,6 @@ public:
     QString requestName() const;
     QString askedId() const;
     QString pairingCode() const { return m_pairing.code; }
-    int firewallPort() const { return DeviceFinder::DefaultPort; }
     QString problem() const;
 
     // Whether devices that are not the user's can see this one. Without that and

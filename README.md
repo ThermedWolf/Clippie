@@ -37,13 +37,16 @@ These are the default shortcuts. The keys you hold and the history letter can be
 
 Each device has its own switch to stop syncing, in both directions, and **Remove** ends it on both sides. A device that was off gets the last 9 copies it missed in its history. Clearing the history on one device leaves the others as they are.
 
-Finding and connecting uses port 47653 (TCP and UDP) on your local network, so a firewall must allow it on every device. Omarchy blocks it by default:
+Finding and connecting uses port 47653 (TCP and UDP) on your local network, so a firewall must allow it on every device. Clippie takes care of that at its first start:
+
+- **Linux with `ufw`**, such as Omarchy: when the port is closed, the bar asks whether to open it. That needs your password. After **Not now**, you can still do it in the settings, under **Your devices**.
+- **Windows** asks by itself: allow Clippie on private networks.
+
+With another firewall, open the port yourself. To do it by hand with `ufw`:
 
 ```bash
 pkexec ufw allow 47653 comment clippie
 ```
-
-Windows asks at the first start: allow Clippie on private networks.
 
 ## Install
 

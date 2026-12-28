@@ -10,9 +10,13 @@ SettingsSection {
 
     required property Settings settings
     required property DeviceSync devices
+    required property Firewall firewall
 
     title: qsTr("Your devices")
-    Component.onCompleted: devices.search()
+    Component.onCompleted: {
+        firewall.refresh();
+        devices.search();
+    }
 
     SettingsText {
         tokens: section.tokens
@@ -20,6 +24,35 @@ SettingsSection {
         text: section.devices.yours.count > 0 ? qsTr("What you copy appears on these devices by itself, and the other way around.") : qsTr("None yet. Add one that is on your network below.")
         color: section.tokens.textMuted
         font.pixelSize: section.tokens.fontMeta
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+        visible: section.firewall.blocks
+        spacing: section.tokens.spaceExtraLarge
+
+        SettingsText {
+            objectName: "firewallText"
+            tokens: section.tokens
+            Layout.fillWidth: true
+            text: {
+                if (section.firewall.working)
+                    return qsTr("Waiting for your password…");
+                return section.firewall.failed ? qsTr("⚠ The firewall was not changed.") : qsTr("⚠ The firewall on this computer blocks your other devices.");
+            }
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
+        }
+        ChoiceButton {
+            objectName: "firewallAllow"
+            tokens: section.tokens
+            enabled: !section.firewall.working
+            text: qsTr("Allow")
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Let your other devices reach Clippie")
+            Accessible.checkable: false
+            onClicked: section.firewall.allow()
+        }
     }
 
     Repeater {
@@ -145,7 +178,7 @@ SettingsSection {
         tokens: section.tokens
         Layout.fillWidth: true
         visible: section.devices.nearby.count === 0
-        text: section.devices.searching ? qsTr("Searching…") : qsTr("No other devices found. Clippie must be running there, on the same network, and firewalls must allow port %1.").arg(section.devices.firewallPort)
+        text: section.devices.searching ? qsTr("Searching…") : qsTr("No other devices found. Clippie must be running there, on the same network, and firewalls must allow port %1.").arg(section.firewall.port)
         color: section.tokens.textMuted
         font.pixelSize: section.tokens.fontMeta
     }

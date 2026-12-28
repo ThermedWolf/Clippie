@@ -77,5 +77,14 @@
     "%1 did not accept.": "%1 heeft niet geaccepteerd.",
     "%1 could not be reached. Its firewall may be blocking Clippie.": "%1 is niet bereikbaar. De firewall daar houdt Clippie misschien tegen.",
     "Sharing between devices is not available: the key of this device could not be made.": "Delen tussen apparaten is niet beschikbaar: de sleutel van dit apparaat kon niet worden gemaakt.",
-    "Other devices cannot reach this one: the network is not available.": "Andere apparaten kunnen dit apparaat niet bereiken: het netwerk is niet beschikbaar."
+    "Other devices cannot reach this one: the network is not available.": "Andere apparaten kunnen dit apparaat niet bereiken: het netwerk is niet beschikbaar.",
+    "Let your other devices reach Clippie?": "Mogen je andere apparaten Clippie bereiken?",
+    "Let your other devices reach Clippie": "Laat je andere apparaten Clippie bereiken",
+    "Waiting for your password…": "Wachten op je wachtwoord…",
+    "The firewall was not changed. Try again, or do it later in the settings.": "De firewall is niet aangepast. Probeer het opnieuw, of doe het later in de instellingen.",
+    "The firewall on this computer blocks them. Opening port %1 needs your password.": "De firewall van deze computer houdt ze tegen. Voor het openen van poort %1 is je wachtwoord nodig.",
+    "Allow": "Toestaan",
+    "Not now": "Niet nu",
+    "⚠ The firewall was not changed.": "⚠ De firewall is niet aangepast.",
+    "⚠ The firewall on this computer blocks your other devices.": "⚠ De firewall van deze computer houdt je andere apparaten tegen."
 }

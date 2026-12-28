@@ -19,6 +19,7 @@ Commands and architecture are in `CLAUDE.md`.
 - Text only. No images or files.
 - Sync is automatic between devices the user added; there is no share button. A device is added only after someone accepts it on that device.
 - A received copy is never passed on to a third device, and clearing the history stays on that device.
+- The firewall is only opened after the user agrees, in the bar at the first start or later in the settings. `Firewall` reads the rules of `ufw`, so it does not ask when the port is open already.
 - Copies a device missed go into its history only, never on its clipboard.
 - Windows: accept only the left Alt key for Ctrl+Alt. AltGr is also delivered as Ctrl+Alt, and AltGr+5 types € on US-International. That is why shortcuts use a hook and not `RegisterHotKey`, which only probes for taken keys.
 - Windows: never send plain Ctrl+C to a terminal. Without a selection it stops the running program.

@@ -16,20 +16,23 @@ OverlayWindow {
     required property Settings settings
     required property Autostart autostart
     required property DeviceSync devices
+    required property Firewall firewall
 
     readonly property int mode: controller.mode
+    // A device that asks goes first, because its request expires.
+    readonly property BarQuestion question: devices.requestName !== "" || !firewall.asking ? request : firewallQuestion
     readonly property int targetWidth: {
         if (controller.browsing)
             return width;
-        if (mode === BarController.Request)
-            return Math.min(width, request.implicitWidth);
+        if (mode === BarController.Question)
+            return Math.min(width, question.implicitWidth);
         return mode === BarController.Buttons ? Math.min(width, buttons.implicitWidth) : strip.width;
     }
     readonly property int targetHeight: {
         if (controller.browsing)
             return historyView.implicitHeight;
-        if (mode === BarController.Request)
-            return request.implicitHeight;
+        if (mode === BarController.Question)
+            return question.implicitHeight;
         return mode === BarController.Buttons ? buttons.implicitHeight : designTokens.stripHeight;
     }
 
@@ -127,12 +130,30 @@ OverlayWindow {
 
             DeviceRequest {
                 id: request
+                objectName: "deviceRequest"
                 anchors.horizontalCenter: parent.horizontalCenter
                 visible: opacity > 0
-                opacity: window.mode === BarController.Request ? 1 : 0
-                enabled: window.mode === BarController.Request
+                opacity: window.mode === BarController.Question && window.question === this ? 1 : 0
+                enabled: window.mode === BarController.Question && window.question === this
                 tokens: designTokens
                 devices: window.devices
+
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: designTokens.durationFast
+                    }
+                }
+            }
+
+            FirewallQuestion {
+                id: firewallQuestion
+                objectName: "firewallQuestion"
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: opacity > 0
+                opacity: window.mode === BarController.Question && window.question === this ? 1 : 0
+                enabled: window.mode === BarController.Question && window.question === this && !firewall.working
+                tokens: designTokens
+                firewall: window.firewall
 
                 Behavior on opacity {
                     NumberAnimation {
@@ -222,6 +243,7 @@ OverlayWindow {
                 autostart: window.autostart
                 shortcuts: window.shortcuts
                 devices: window.devices
+                firewall: window.firewall
                 onClosing: Qt.callLater(() => settingsLoader.active = false)
             }
         }

@@ -17,11 +17,11 @@ void BarController::setClipCount(int count) {
     select(m_selected);
 }
 
-void BarController::setRequestWaiting(bool waiting) {
-    m_requestWaiting = waiting;
+void BarController::setQuestionWaiting(bool waiting) {
+    m_questionWaiting = waiting;
     if (waiting && !browsing())
-        setMode(Request);
-    else if (!waiting && m_mode == Request)
+        setMode(Question);
+    else if (!waiting && m_mode == Question)
         setMode(Strip);
 }
 
@@ -45,7 +45,7 @@ void BarController::toggleHistory() {
 }
 
 void BarController::close() {
-    setMode(m_requestWaiting ? Request : Strip);
+    setMode(m_questionWaiting ? Question : Strip);
 }
 
 void BarController::openSettings() {

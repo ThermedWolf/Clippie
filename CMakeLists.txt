@@ -29,6 +29,7 @@ qt_add_qml_module(clippie_core
         src/core/translator.h src/core/translator.cpp
         src/platform/autostart.h src/platform/autostart.cpp
         src/platform/clipboard_monitor.h src/platform/clipboard_monitor.cpp
+        src/platform/firewall.h src/platform/firewall.cpp
         src/platform/overlay_window.h src/platform/overlay_window.cpp
         src/platform/quit_signals.h src/platform/quit_signals.cpp
         src/platform/shortcuts.h src/platform/shortcuts.cpp
@@ -43,6 +44,7 @@ qt_add_qml_module(clippie_core
     QML_FILES
         src/qml/Main.qml
         src/qml/BarButton.qml
+        src/qml/BarQuestion.qml
         src/qml/ButtonRow.qml
         src/qml/ClipCard.qml
         src/qml/CopyFlight.qml
@@ -50,6 +52,7 @@ qt_add_qml_module(clippie_core
         src/qml/ColorChoice.qml
         src/qml/DeviceRequest.qml
         src/qml/DevicesSection.qml
+        src/qml/FirewallQuestion.qml
         src/qml/HistoryView.qml
         src/qml/SettingsSection.qml
         src/qml/SettingsWindow.qml

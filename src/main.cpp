@@ -13,6 +13,7 @@
 #include "core/translator.h"
 #include "platform/autostart.h"
 #include "platform/clipboard_monitor.h"
+#include "platform/firewall.h"
 #include "platform/quit_signals.h"
 #include "platform/single_instance.h"
 #include "sync/device_sync.h"
@@ -117,6 +118,7 @@ int main(int argc, char *argv[]) {
     DesktopPaster paster(clipboard);
     Theme theme;
     DeviceSync devices({dataFolder(), QSysInfo::machineHostName().section(u'.', 0, 0)});
+    Firewall firewall(DeviceFinder::DefaultPort);
 
     const auto applySettings = [&] {
         translator.setLanguage(settings.language());
@@ -143,8 +145,15 @@ int main(int argc, char *argv[]) {
         if (history.canUndoClear())
             devices.forgetWaitingCopies();
     });
-    QObject::connect(&devices, &DeviceSync::pairingChanged, &bar,
-                     [&] { bar.setRequestWaiting(!devices.requestName().isEmpty()); });
+    const auto showQuestions = [&] {
+        bar.setQuestionWaiting(!devices.requestName().isEmpty() || firewall.asking());
+    };
+    QObject::connect(&devices, &DeviceSync::pairingChanged, &bar, showQuestions);
+    QObject::connect(&firewall, &Firewall::changed, &bar, showQuestions);
+    QObject::connect(&firewall, &Firewall::answered, &settings, &Settings::setFirewallAnswered);
+    QObject::connect(&firewall, &Firewall::opened, &devices, &DeviceSync::search);
+    if (!settings.firewallAnswered())
+        firewall.ask();
     QObject::connect(&shortcuts, &Shortcuts::historyRequested, &bar, &BarController::toggleHistory);
     QObject::connect(&bar, &BarController::chosen, &clipboard, [&](int index) {
         const QString text = history.textAt(index);
@@ -181,6 +190,7 @@ int main(int argc, char *argv[]) {
         {"settings", QVariant::fromValue(&settings)},
         {"autostart", QVariant::fromValue(&autostart)},
         {"devices", QVariant::fromValue(&devices)},
+        {"firewall", QVariant::fromValue(&firewall)},
     });
     QObject::connect(&translator, &Translator::changed, &engine, [&] {
         engine.retranslate();

@@ -29,7 +29,7 @@ Build output goes to `~/.cache/clippie-build` (override with `CLIPPIE_BUILD_DIR`
 
 `src/main.cpp` creates every object, connects them, and hands them to `src/qml/Main.qml` as required properties. The parts don't know about each other, so follow a feature from there.
 
-- `src/core/` has no platform code. `BarController` is the state machine (Strip, Buttons, Row, Grid) behind hover and arrow keys. `HistoryModel` shows what `HistoryStore` (SQLite) holds and delays a clear so it can be undone.
+- `src/core/` has no platform code. `BarController` is the state machine (Strip, Buttons, Question, Row, Grid) behind hover and arrow keys. `HistoryModel` shows what `HistoryStore` (SQLite) holds and delays a clear so it can be undone.
 - `src/platform/` talks to the desktop. `Shortcuts` and `TextPaster` are the shared parts; the `hyprland_*` and `windows_*` files hold a subclass of each, and CMake builds only the ones for this system. `main.cpp` picks them.
 - `src/sync/` shares copies between devices. `DeviceSync` is the coordinator: pairing, the user's devices and what to send. `DeviceFinder` (UDP broadcast) and `PeerConnection` (TLS) do the networking.
 - `src/qml/` is layout and animation. Every color, size, radius and duration comes from `Tokens.qml`.

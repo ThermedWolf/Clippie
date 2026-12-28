@@ -9,6 +9,7 @@
 
 #include "autostart.h"
 #include "clipboard_monitor.h"
+#include "firewall.h"
 #include "hyprland_paster.h"
 #include "hyprland_shortcuts.h"
 
@@ -35,7 +36,60 @@ private:
         return log.open(QIODevice::ReadOnly) ? log.readAll() : QByteArray();
     }
 
+    static void write(const QString &path, const QByteArray &content) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(content) == content.size());
+    }
+
 private slots:
+    void readsFirewallRules() {
+        const auto allows = [](const char *rules) { return Firewall::allows(rules, 47653); };
+        QVERIFY(allows("### tuple ### allow any 47653 0.0.0.0/0 any 0.0.0.0/0 in comment=636c6970706965\n"));
+        QVERIFY(allows("### tuple ### allow any any 0.0.0.0/0 any 192.168.1.0/24 in_wlan0\n"));
+        QVERIFY(allows("### tuple ### allow tcp 47653 0.0.0.0/0 any 0.0.0.0/0 in\n"
+                       "### tuple ### allow udp 47653 0.0.0.0/0 any 0.0.0.0/0 in\n"));
+        QVERIFY(!allows("### tuple ### allow tcp 47653 0.0.0.0/0 any 0.0.0.0/0 in\n"));
+        QVERIFY(!allows("### tuple ### deny any 47653 0.0.0.0/0 any 0.0.0.0/0 in\n"));
+        QVERIFY(!allows("### tuple ### allow any 47653 0.0.0.0/0 any 0.0.0.0/0 out\n"));
+        QVERIFY(!allows("### tuple ### allow udp 53317 0.0.0.0/0 any 0.0.0.0/0 in\n"));
+        QVERIFY(!allows("*filter\n"));
+    }
+
+    void opensTheFirewallOnlyWhenNeeded() {
+        QTemporaryDir directory;
+        const QString elevate = fakeHyprctl(directory, {});
+        Firewall firewall(47653, directory.path(), elevate);
+        QSignalSpy opened(&firewall, &Firewall::opened), answered(&firewall, &Firewall::answered);
+        firewall.ask(); // No ufw here.
+        QVERIFY(!firewall.asking() && !firewall.blocks());
+        write(directory.filePath("ufw.conf"), "# comment\nENABLED=no\n");
+        firewall.ask();
+        QVERIFY(!firewall.asking());
+        write(directory.filePath("ufw.conf"), "ENABLED=yes\nLOGLEVEL=low\n");
+        write(directory.filePath("user.rules"), "### tuple ### allow any 47653 0.0.0.0/0 any 0.0.0.0/0 in\n");
+        firewall.ask();
+        QVERIFY(!firewall.asking());
+        write(directory.filePath("user.rules"), "*filter\n");
+        firewall.ask();
+        QVERIFY(firewall.asking() && firewall.blocks());
+        QCOMPARE(logOf(directory), QByteArray()); // Nothing happens before the yes.
+        firewall.allow();
+        QVERIFY(firewall.working());
+        QTRY_COMPARE(opened.count(), 1);
+        QCOMPARE(answered.count(), 1);
+        QVERIFY(!firewall.asking() && !firewall.blocks() && !firewall.failed() && !firewall.working());
+        QVERIFY(logOf(directory).endsWith("allow 47653 comment clippie\n"));
+
+        Firewall refused(47653, directory.path(), "false");
+        refused.ask();
+        refused.allow();
+        QTRY_VERIFY(refused.failed());
+        QVERIFY(refused.asking() && refused.blocks());
+        Firewall missing(47653, directory.path(), directory.filePath("nothing"));
+        missing.allow();
+        QTRY_VERIFY(missing.failed());
+    }
+
     void findsKeysUsedByOthers() {
         const auto taken = [](const QByteArray &binds, const QStringList &modifiers = {"CTRL", "ALT"}) {
             return HyprlandShortcuts::takenKeys(binds, modifiers, "V");
