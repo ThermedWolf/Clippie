@@ -1,9 +1,10 @@
 name: Windows
 
+# main requires the build check, so every pull request has to get one: no path filters here.
 on:
   push:
-    branches-ignore: ['dependabot/**']
-    paths-ignore: ['**.md']
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
