@@ -2,9 +2,9 @@
 
 # Clippie
 
-A clipboard manager for Linux and Windows: a thin bar at the top of your screen that keeps every text you copy within reach, on all your devices.
+A clipboard manager for Linux, Windows and Android: a thin bar at the top of your screen that keeps every text you copy within reach, on all your devices.
 
-**Status: in development.** Everything below works on Hyprland and Windows.
+**Status: in development.** Everything below works on Hyprland and Windows. The [Android app](#on-your-phone) works a little differently.
 
 ## What works now
 
@@ -32,6 +32,26 @@ These are the default shortcuts. The keys you hold and the history letter can be
 | `Esc` or click elsewhere | Close |
 
 With the pointer on the bar, `←` and `→` move along its buttons, `↓` opens the history or the settings, and `Enter` presses the button. Everything else you type still goes to your app until you press one of those arrows.
+
+## On your phone
+
+A phone has no bar and no shortcuts, and Android only lets the app on screen or the active keyboard read the clipboard. So the Android app has other ways in and out.
+
+**What you copy on your computers** is on the phone's clipboard by itself, ready to paste. That needs a silent notification and some battery; turn it off in the settings, and Clippie catches up when you open it.
+
+**To save a text on the phone**, and send it to your computers:
+
+- Select it and choose **Save in Clippie** in the menu, or use **Share**. Some apps hide the menu entry.
+- Or copy as usual, and then tap **Save what I copied** in Quick Settings or in Clippie's notification.
+
+**To paste an older copy:**
+
+- **Clippie keyboard**: shows your copies instead of letters, and a tap types one into the app. It also saves what you copy while it is open. **Letters** brings back your own keyboard.
+- **Clippie history** in Quick Settings: shows your copies over the app you are in. A tap copies one, and you paste it yourself.
+- **Handle at the edge of the screen**: the same, by tapping or pulling a thin strip. Hold it to move it.
+- Or open Clippie itself.
+
+The keyboard, both buttons and the handle are off until you turn them on in the settings. Texts longer than 200,000 characters are not kept on the phone. After 30 seconds a password from another device is cleared from the phone's clipboard, together with anything you copied after it: Clippie cannot see that from the background.
 
 ## Your devices
 
@@ -71,6 +91,18 @@ bin/package    # builds and tests a package, then prints the command that instal
 
 `pacman` then installs what Clippie needs, updates it, and removes it with `sudo pacman -R clippie`. After an update, run `clippie --quit` and start it again. Building needs `base-devel`, `cmake` and `ninja`.
 
+### Android
+
+Needs Android 10 or newer. There is no download yet, so build it on a computer with the Android SDK, and connect the phone with USB debugging on:
+
+```bash
+bin/android install
+```
+
+Android only updates an app that is signed with the same key. `bin/android key` makes your own, free of charge, and asks for a password. It goes into `~/.local/share/clippie-android-key`, outside the project, together with that password, so keep a copy of that folder somewhere safe. Without a key of your own, the app is signed with the debug key of the computer that built it.
+
+Changing the key means removing the app from the phone first, which also removes its history and your devices.
+
 ### Other Linux
 
 Needs CMake, Ninja, a C++20 compiler, Qt 6.9 or newer, OpenSSL 3 or newer, `layer-shell-qt` and `kguiaddons`. The typing animation uses `wtype`; without it, text is pasted at once.
@@ -93,6 +125,8 @@ While **Let other devices find this one** is on, anyone on your network can see 
 
 Your settings are in `~/.config/clippie/settings.ini`. On Windows these files are in `%LOCALAPPDATA%\clippie`; uninstalling leaves them there. Clearing the history overwrites the deleted text.
 
+On Android, the history and settings are in the app's own storage, are not part of backups, and disappear when you uninstall it. The key of the phone is in Android's keystore, which it cannot leave.
+
 ## Roadmap
 
 1. **Bar and history** (done)
@@ -100,6 +134,7 @@ Your settings are in `~/.config/clippie/settings.ini`. On Windows these files ar
 3. **Settings** (done)
 4. **Windows** (done)
 5. **Device sync** (done)
+6. **Android** (built; not yet tried on a real phone)
 
 ## License
 

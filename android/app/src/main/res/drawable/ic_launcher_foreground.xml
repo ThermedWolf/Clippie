@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same shapes as share/clippie.svg; change both together. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="19" android:translateY="18" android:scaleX="1.1" android:scaleY="1.1">
+        <path android:fillColor="#9CC4FF" android:pathData="M34,10h10a9,9 0 0 1 9,9v14a9,9 0 0 1 -9,9h-10a9,9 0 0 1 -9,-9v-14a9,9 0 0 1 9,-9z" />
+        <path android:fillColor="#FFFFFF" android:strokeColor="@color/logo" android:strokeWidth="3" android:pathData="M20.0,19.5h12.0a10.5,10.5 0 0 1 10.5,10.5v15.0a10.5,10.5 0 0 1 -10.5,10.5h-12.0a10.5,10.5 0 0 1 -10.5,-10.5v-15.0a10.5,10.5 0 0 1 10.5,-10.5z" />
+        <path android:strokeColor="@color/logo" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M20,30h12" />
+    </group>
+</vector>
