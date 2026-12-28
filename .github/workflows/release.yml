@@ -111,7 +111,7 @@ jobs:
 
   publish:
     needs: [windows, arch, android]
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -124,12 +124,13 @@ jobs:
         with:
           path: files
           merge-multiple: true
-      # The release may exist already, with notes written by hand.
+      # The release may exist already, also as a draft, with notes written by hand.
       - name: Publish the release
         run: |
           ls -l files
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" files/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --draft=false
           else
             gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "Clippie ${GITHUB_REF_NAME#v}" --generate-notes
           fi
