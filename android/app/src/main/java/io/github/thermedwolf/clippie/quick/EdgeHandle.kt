@@ -19,8 +19,8 @@ import io.github.thermedwolf.clippie.R
 import kotlin.math.abs
 
 /**
- * The phone version of the bar: a thin strip on the right edge, over other apps.
- * Tap it or pull it inwards for the history; hold it to move it up or down.
+ * The phone version of the bar: a thin strip on the left or right edge, over other apps.
+ * Tap it or pull it inwards for the history; hold it to move it up, down or to the other side.
  */
 class EdgeHandle(private val context: Context, private val preferences: Preferences) {
     private val windows = context.getSystemService(WindowManager::class.java)
@@ -30,7 +30,7 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
         px(TOUCH_WIDTH), px(HEIGHT), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
         PixelFormat.TRANSLUCENT,
-    ).apply { gravity = Gravity.TOP or Gravity.END }
+    )
 
     private fun px(dp: Int) = (dp * density).toInt()
 
@@ -38,23 +38,40 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
     fun show(): Boolean {
         if (!Settings.canDrawOverlays(context))
             return false
-        layout.y = positionOnScreen()
+        useSavedPlace()
         windows.addView(view, layout)
         return true
     }
 
     fun hide() = windows.removeView(view)
 
-    /** Again, after the screen turned. */
-    fun place() = moveTo(positionOnScreen())
+    /** Again, after the screen turned or a move ended. */
+    fun place() {
+        useSavedPlace()
+        windows.updateViewLayout(view, layout)
+        view.invalidate() // It may now be on the other side.
+    }
 
     private val room get() = (context.resources.displayMetrics.heightPixels - layout.height).coerceAtLeast(1)
 
-    private fun positionOnScreen() = (room * preferences.handlePosition).toInt()
+    @SuppressLint("RtlHardcoded") // The user chose a side of the screen, whatever the language.
+    private fun useSavedPlace() {
+        layout.gravity = Gravity.TOP or if (preferences.isHandleOnLeft) Gravity.LEFT else Gravity.RIGHT
+        layout.x = 0
+        layout.y = (room * preferences.handlePosition).toInt()
+    }
 
-    private fun moveTo(y: Int) {
+    /** [inwards] counts from the edge the handle is on. */
+    private fun moveTo(inwards: Int, y: Int) {
+        layout.x = inwards.coerceAtLeast(0)
         layout.y = y.coerceIn(0, room)
         windows.updateViewLayout(view, layout)
+    }
+
+    private fun settle(fingerX: Float) {
+        preferences.handlePosition = layout.y.toFloat() / room
+        preferences.isHandleOnLeft = fingerX < context.resources.displayMetrics.widthPixels / 2f
+        place()
     }
 
     private fun openHistory() =
@@ -80,6 +97,8 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
         }
 
         override fun onDraw(canvas: Canvas) {
+            if (preferences.isHandleOnLeft)
+                canvas.scale(-1f, 1f, width / 2f, 0f) // Drawn below for the right side.
             val line = px(1).toFloat()
             val left = (width - px(STRIP_WIDTH)).toFloat()
             val radius = px(STRIP_WIDTH) / 2f
@@ -93,6 +112,9 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
             systemGestureExclusionRects = listOf(Rect(0, 0, width, height))
         }
 
+        private fun inwards(event: MotionEvent) =
+            if (preferences.isHandleOnLeft) event.rawX - startX else startX - event.rawX
+
         @SuppressLint("ClickableViewAccessibility") // A tap does call performClick.
         override fun onTouchEvent(event: MotionEvent): Boolean {
             when (event.actionMasked) {
@@ -104,19 +126,23 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
                     postDelayed(startMoving, ViewConfiguration.getLongPressTimeout().toLong())
                 }
                 MotionEvent.ACTION_MOVE -> when {
-                    isMoving -> moveTo(startTop + (event.rawY - startY).toInt())
+                    isMoving -> moveTo(inwards(event).toInt(), startTop + (event.rawY - startY).toInt())
                     abs(event.rawX - startX) > touchSlop || abs(event.rawY - startY) > touchSlop -> removeCallbacks(startMoving)
                 }
                 MotionEvent.ACTION_UP -> {
                     removeCallbacks(startMoving)
-                    val isPull = startX - event.rawX > touchSlop
+                    val isPull = inwards(event) > touchSlop
                     val isTap = abs(event.rawX - startX) <= touchSlop && abs(event.rawY - startY) <= touchSlop
                     if (isMoving)
-                        preferences.handlePosition = layout.y.toFloat() / room
+                        settle(event.rawX)
                     else if (isPull || isTap)
                         performClick()
                 }
-                MotionEvent.ACTION_CANCEL -> removeCallbacks(startMoving)
+                MotionEvent.ACTION_CANCEL -> {
+                    removeCallbacks(startMoving)
+                    if (isMoving)
+                        place()
+                }
             }
             return true
         }
