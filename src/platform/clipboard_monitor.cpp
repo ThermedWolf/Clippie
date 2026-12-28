@@ -122,15 +122,17 @@ void ClipboardMonitor::beginSelection() {
     m_selectionChanged = false;
 }
 
-void ClipboardMonitor::finishSelection(const QRect &area) {
+void ClipboardMonitor::finishSelection(const QRect &area, bool keysHeld) {
     m_selectionArea = area;
+    m_selectionAsked = keysHeld;
     m_selectionSettle.start();
 }
 
 void ClipboardMonitor::copySelection() {
 #ifdef Q_OS_WIN
     // Without a selection the clipboard does not change and nothing follows.
-    if (WindowsInput::copySelection(WindowsInput::activeApp()))
+    using WindowsInput::CopyKeys;
+    if (WindowsInput::copySelection(WindowsInput::activeApp(), m_selectionAsked ? CopyKeys::Usual : CopyKeys::Harmless))
         m_copyRequested.start();
 #else
     // Without a new selection the drag did something else, such as moving a slider.

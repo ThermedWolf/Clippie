@@ -324,7 +324,7 @@ Window {
                 SettingsText {
                     tokens: designTokens
                     Layout.fillWidth: true
-                    text: qsTr("Works without holding keys. Each selection then replaces what is on your clipboard.")
+                    text: qsTr("Works without holding keys. Each selection then replaces what is on your clipboard, and goes to your history and your devices like any other copy.")
                     color: designTokens.textMuted
                     font.pixelSize: designTokens.fontMeta
                 }

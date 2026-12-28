@@ -28,7 +28,15 @@ local function send(message)
   hl.dispatch(hl.dsp.event("clippie:" .. message))
 end
 
+-- Without a window it goes to whatever is under the pointer.
+local function send_button(state)
+  hl.dispatch(hl.dsp.send_key_state({ mods = drag_modifiers, key = "mouse:272", state = state }))
+end
+
 function clippie.stop()
+  -- The binding that would let the button go is about to disappear.
+  if drag_modifiers then send_button("up") end
+  drag_modifiers = nil
   for _, bind in ipairs(clippie.binds) do bind:unbind() end
   for _, subscription in ipairs(clippie.subscriptions) do subscription:remove() end
   clippie.binds, clippie.subscriptions = {}, {}
@@ -54,11 +62,6 @@ local function modifiers_for(window, terminals)
   local class = window and (window.class or ""):lower() or ""
   local extends = contains_any(class, terminals) and not contains_any(class, selects_with_shift)
   return extends and "" or "SHIFT"
-end
-
--- Without a window it goes to whatever is under the pointer.
-local function send_button(state)
-  hl.dispatch(hl.dsp.send_key_state({ mods = drag_modifiers, key = "mouse:272", state = state }))
 end
 
 -- options.modifiers: the keys held for every shortcut

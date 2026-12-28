@@ -26,7 +26,7 @@ Commands and architecture are in `CLAUDE.md`.
 - Copies a device missed go into its history only, never on its clipboard.
 - Copying every drag is off by default, since it replaces the clipboard with each selection. It rests while Clippie is paused.
 - Windows: accept only the left Alt key for Ctrl+Alt. AltGr is also delivered as Ctrl+Alt, and AltGr+5 types € on US-International. That is why shortcuts use a hook and not `RegisterHotKey`, which only probes for taken keys.
-- Windows: never send plain Ctrl+C to a terminal. Without a selection it stops the running program.
+- Windows: never send plain Ctrl+C to a terminal. Without a selection it stops the running program. Windows Terminal passes on Ctrl+Shift+C as well then, so it gets Ctrl+Insert. A copy nobody asked for (`copyEveryDrag`) uses Ctrl+Insert in ordinary apps too, since they can contain a terminal.
 
 ## Traps
 

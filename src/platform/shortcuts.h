@@ -34,8 +34,9 @@ signals:
     void historyRequested();
     void pasteRequested(int index);
     void dragStarted();
-    // `area` is where on the desktop the user dragged.
-    void dragFinished(const QRect &area);
+    // `area` is where on the desktop the user dragged. `keysHeld` is whether that
+    // was with the shortcut keys, so surely meant as a copy.
+    void dragFinished(const QRect &area, bool keysHeld);
 
 protected:
     virtual void applyKeys() = 0;

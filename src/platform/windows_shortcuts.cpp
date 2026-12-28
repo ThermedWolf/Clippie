@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <future>
 #include <thread>
+#include <utility>
 
 #include "chord_tracker.h"
 #include "windows_input.h"
@@ -163,6 +164,14 @@ private:
         } else {
             swallow = m_hidden.remove(key);
         }
+        // Windows drops a slow hook without a word. The one that always stays gets
+        // renewed here, or dragging would stop working until the next start.
+        const bool chordHeld = m_tracker.isChord(modifiers);
+        if (chordHeld && !std::exchange(m_chordHeld, chordHeld) && m_mouse && !m_dragging) {
+            UnhookWindowsHookEx(m_mouse);
+            m_mouse = nullptr;
+        }
+        m_chordHeld = chordHeld;
         watchMouse(modifiers);
         for (const int index : m_tracker.modifiersChanged(modifiers, now()))
             tellOwner([index](WindowsShortcuts &owner) { emit owner.pasteRequested(index); });
@@ -277,6 +286,7 @@ private:
     POINT m_dragStart{};
     // Whether drags without the shortcut keys count, and the one going on now.
     bool m_everyDrag = false;
+    bool m_chordHeld = false;
     bool m_plainDrag = false;
     bool m_startedOverText = false;
     // Modifiers the user holds while the app was told they are up.
@@ -315,11 +325,11 @@ void WindowsShortcuts::startDrag() {
     emit dragStarted();
 }
 
-void WindowsShortcuts::finishDrag(int distance) {
+void WindowsShortcuts::finishDrag(int distance, bool keysHeld) {
     // A plain click selects nothing, and some editors copy the whole line then.
     // The hook counts real pixels, and Qt scaled ones.
     if (distance >= QGuiApplication::styleHints()->startDragDistance() * qGuiApp->devicePixelRatio())
-        emit dragFinished(QRect(m_dragStart, QCursor::pos()).normalized());
+        emit dragFinished(QRect(m_dragStart, QCursor::pos()).normalized(), keysHeld);
 }
 
 // Nobody asked for a copy here, so the copy keys only go where text was selected.
@@ -328,6 +338,6 @@ void WindowsShortcuts::finishDrag(int distance) {
 void WindowsShortcuts::finishPlainDrag(int distance, bool startedOverText) {
     using Kind = WindowsInput::ActiveApp::Kind;
     const Kind app = WindowsInput::activeApp().kind;
-    if (startedOverText || app == Kind::Terminal || app == Kind::OldTerminal)
-        finishDrag(distance);
+    if (startedOverText || (app != Kind::None && app != Kind::Ordinary))
+        finishDrag(distance, false);
 }

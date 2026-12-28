@@ -369,6 +369,21 @@ private slots:
         QTRY_COMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("sample words here"));
         QCOMPARE(finished.count(), 1);
 
+        copy("kept");
+        SendMessageW(m_editor, EM_SETSEL, WPARAM(-1), 0);
+        moveMouse(area.left + 1, area.top + 8);
+        mouseButton(true);
+        moveMouse(area.left + 401, area.top + 8);
+        mouseButton(false);
+        key(VK_LCONTROL, true); // On the way to Ctrl+X: Clippie must keep out of it.
+        QTest::qWait(400);
+        key(VK_LCONTROL, false);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("kept"));
+        QCOMPARE(editorText(), QStringLiteral("sample words here"));
+        finished.clear();
+        drag(area.left + 1, area.top + 8, 400);
+        QTRY_COMPARE(finished.count(), 1);
+
         drag(area.left + 100, area.top + 8, 0); // A click.
         drag(area.left + 200, area.top - 15, 60); // The title bar: this moves the window.
         QCOMPARE(finished.count(), 1);

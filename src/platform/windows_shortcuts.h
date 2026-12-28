@@ -23,7 +23,7 @@ private:
     class Hooks;
 
     void startDrag();
-    void finishDrag(int distance);
+    void finishDrag(int distance, bool keysHeld = true);
     void finishPlainDrag(int distance, bool startedOverText);
 
     std::unique_ptr<Hooks> m_hooks;

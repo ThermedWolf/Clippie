@@ -26,12 +26,14 @@ QString classOf(HWND window) {
 
 ActiveApp::Kind kindOf(const QString &windowClass) {
     static const QStringList shell{"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"};
-    static const QStringList terminals{"CASCADIA_HOSTING_WINDOW_CLASS", "org.wezfurlong.wezterm", "Alacritty",
+    static const QStringList terminals{"org.wezfurlong.wezterm", "Alacritty",
                                        "VirtualConsoleClass", "com.mitchellh.ghostty"};
     // These only know the older keys, with Insert.
     static const QStringList oldTerminals{"ConsoleWindowClass", "mintty", "PuTTY"};
     if (shell.contains(windowClass))
         return ActiveApp::Kind::None;
+    if (windowClass == QLatin1String("CASCADIA_HOSTING_WINDOW_CLASS"))
+        return ActiveApp::Kind::WindowsTerminal;
     if (terminals.contains(windowClass))
         return ActiveApp::Kind::Terminal;
     return oldTerminals.contains(windowClass) ? ActiveApp::Kind::OldTerminal : ActiveApp::Kind::Ordinary;
@@ -107,32 +109,44 @@ ActiveApp activeApp() {
     return app;
 }
 
-void releaseModifiers() {
-    Sequence sequence;
-    sequence.tapUnusedKey();
-    bool anyHeld = false;
-    for (const int key : {VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LSHIFT, VK_RSHIFT, VK_LWIN, VK_RWIN}) {
-        if (GetAsyncKeyState(key) & 0x8000) {
-            sequence.release(key);
-            anyHeld = true;
-        }
-    }
-    if (anyHeld)
-        sequence.send();
+static QList<int> heldModifiers() {
+    QList<int> held;
+    for (const int key : {VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LSHIFT, VK_RSHIFT, VK_LWIN, VK_RWIN})
+        if (GetAsyncKeyState(key) & 0x8000)
+            held << key;
+    return held;
 }
 
-bool copySelection(const ActiveApp &app) {
+void releaseModifiers() {
+    const QList<int> held = heldModifiers();
+    if (held.isEmpty())
+        return;
+    Sequence sequence;
+    sequence.tapUnusedKey();
+    for (const int key : held)
+        sequence.release(key);
+    sequence.send();
+}
+
+bool copySelection(const ActiveApp &app, CopyKeys wanted) {
+    // The user may be pressing Ctrl+X by now. Ours in between would let go of Ctrl
+    // for the app, and the X would replace the selection.
+    if (wanted == CopyKeys::Harmless && !heldModifiers().isEmpty())
+        return false;
     Sequence keys;
     switch (app.kind) {
     case ActiveApp::Kind::None:
         return false;
     case ActiveApp::Kind::Ordinary:
-        keys.press(VK_LCONTROL).tap('C').release(VK_LCONTROL);
+        keys.press(VK_LCONTROL).tap(wanted == CopyKeys::Harmless ? VK_INSERT : 'C').release(VK_LCONTROL);
         break;
     // Plain Ctrl+C would stop the running program when nothing is selected.
     case ActiveApp::Kind::Terminal:
         keys.press(VK_LCONTROL).press(VK_LSHIFT).tap('C').release(VK_LSHIFT).release(VK_LCONTROL);
         break;
+    // Without a selection, Windows Terminal passes Ctrl+Shift+C on to the program,
+    // and Windows then stops it as for Ctrl+C.
+    case ActiveApp::Kind::WindowsTerminal:
     case ActiveApp::Kind::OldTerminal:
         keys.press(VK_LCONTROL).tap(VK_INSERT).release(VK_LCONTROL);
         break;
@@ -149,6 +163,7 @@ bool pasteClipboard(const ActiveApp &app) {
         keys.press(VK_LCONTROL).tap('V').release(VK_LCONTROL);
         break;
     case ActiveApp::Kind::Terminal:
+    case ActiveApp::Kind::WindowsTerminal:
         keys.press(VK_LCONTROL).press(VK_LSHIFT).tap('V').release(VK_LSHIFT).release(VK_LCONTROL);
         break;
     case ActiveApp::Kind::OldTerminal:

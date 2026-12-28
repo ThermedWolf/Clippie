@@ -136,7 +136,7 @@ void HyprlandShortcuts::handleMessage(const QByteArray &message) {
     } else if (name == "drag-end" && words.size() == 5) {
         const QPoint from(words.at(1).toInt(), words.at(2).toInt());
         const QPoint to(words.at(3).toInt(), words.at(4).toInt());
-        emit dragFinished(QRect(from, to).normalized());
+        emit dragFinished(QRect(from, to).normalized(), true); // No keys are sent here, so it makes no difference.
     }
 }
 

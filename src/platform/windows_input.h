@@ -32,7 +32,8 @@ private:
 };
 
 struct ActiveApp {
-    enum class Kind { None, Ordinary, Terminal, OldTerminal };
+    // WindowsTerminal is Microsoft's own, which has a trap of its own when copying.
+    enum class Kind { None, Ordinary, Terminal, WindowsTerminal, OldTerminal };
     HWND window = nullptr;
     Kind kind = Kind::None; // None is the desktop or the taskbar.
     // It runs as administrator and Clippie does not, so Windows drops our keys.
@@ -42,7 +43,10 @@ ActiveApp activeApp();
 
 // Every modifier the user still holds; typing with them down triggers shortcuts.
 void releaseModifiers();
-bool copySelection(const ActiveApp &app);
+// Harmless keys never stop a program, also not in a terminal inside an ordinary
+// app such as an editor. They are not sent while the user holds a modifier.
+enum class CopyKeys { Usual, Harmless };
+bool copySelection(const ActiveApp &app, CopyKeys keys);
 bool pasteClipboard(const ActiveApp &app);
 
 } // namespace WindowsInput
