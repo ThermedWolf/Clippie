@@ -216,6 +216,29 @@ private slots:
         QVERIFY(area.width() >= 199 && area.height() >= 19);
     }
 
+    void reportsHeldKeysAndPickedCopies() {
+        QTemporaryDir directory;
+        QLocalServer hyprland;
+        QVERIFY(hyprland.listen(directory.filePath("events")));
+        HyprlandShortcuts shortcuts(fakeHyprctl(directory, "[]"), hyprland.fullServerName());
+        QSignalSpy held(&shortcuts, &Shortcuts::keysHeld), released(&shortcuts, &Shortcuts::keysReleased);
+        QSignalSpy picked(&shortcuts, &Shortcuts::copyPicked);
+        QVERIFY(hyprland.hasPendingConnections() || hyprland.waitForNewConnection(1000));
+        QLocalSocket *events = hyprland.nextPendingConnection();
+        events->write("custom>>clippie:hold 10 -20 300 200\ncustom>>clippie:hold\ncustom>>clippie:pick 3 10 20 300 200\n"
+                      "custom>>clippie:pick 0 10 20 300 200\ncustom>>clippie:pick 3\ncustom>>clippie:release\n");
+        events->flush();
+        QTRY_COMPARE(released.count(), 1);
+        QCOMPARE(held.count(), 1);
+        QCOMPARE(held.at(0).at(0).toRect(), QRect(10, -20, 300, 200));
+        QCOMPARE(picked.count(), 1);
+        QCOMPARE(picked.at(0).at(0).toInt(), 2);
+        QCOMPARE(picked.at(0).at(1).toRect(), QRect(10, 20, 300, 200));
+        events->write("configreloaded>>\n"); // The script is gone, so nobody else would tell.
+        events->flush();
+        QTRY_COMPARE(released.count(), 2);
+    }
+
     void choosesHowToPaste() {
         using Method = HyprlandPaster::Method;
         const QByteArray editor = R"({"address":"0x1","class":"firefox","tags":[]})";

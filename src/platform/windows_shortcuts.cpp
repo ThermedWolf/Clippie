@@ -4,8 +4,10 @@
 #include <QGuiApplication>
 #include <QHash>
 #include <QMutex>
+#include <QScreen>
 #include <QSet>
 #include <QStyleHints>
+#include <algorithm>
 #include <cstdlib>
 #include <future>
 #include <thread>
@@ -53,7 +55,7 @@ UINT hotkeyModifiers(ChordTracker::Modifiers modifiers) {
 }
 
 // Windows has no list of hotkeys, but it refuses one that is already in use.
-bool isTaken(ChordTracker::Modifiers modifiers, int key) {
+bool isUsedElsewhere(ChordTracker::Modifiers modifiers, int key) {
     constexpr int ProbeId = 1;
     if (!RegisterHotKey(nullptr, ProbeId, hotkeyModifiers(modifiers), UINT(key)))
         return true;
@@ -61,11 +63,37 @@ bool isTaken(ChordTracker::Modifiers modifiers, int key) {
     return false;
 }
 
+bool areDown(ChordTracker::Modifiers modifiers) {
+    ChordTracker::Modifiers down;
+    for (const ModifierKey &key : ModifierKeys)
+        if (GetAsyncKeyState(key.virtualKey) & 0x8000)
+            down |= key.modifier;
+    return (down & modifiers) == modifiers;
+}
+
 // Apps show this pointer over text that can be selected.
 bool isPointerOverText() {
     CURSORINFO pointer{};
     pointer.cbSize = sizeof pointer;
     return GetCursorInfo(&pointer) && pointer.hCursor == LoadCursorW(nullptr, IDC_IBEAM);
+}
+
+// The active window in Qt's coordinates. Those start at the same corner of each
+// screen as those of Windows, but are scaled from there.
+QRect activeWindowArea() {
+    const auto app = WindowsInput::activeApp();
+    RECT window{};
+    if (app.kind == WindowsInput::ActiveApp::Kind::None || !GetWindowRect(app.window, &window))
+        return {};
+    const QRect real(QPoint(window.left, window.top), QPoint(window.right - 1, window.bottom - 1));
+    const auto screens = QGuiApplication::screens();
+    for (const QScreen *screen : screens) {
+        const QPoint corner = screen->geometry().topLeft();
+        const qreal scale = screen->devicePixelRatio();
+        if (QRect(corner, screen->geometry().size() * scale).contains(real.center()))
+            return QRect(corner + (real.topLeft() - corner) / scale, real.size() / scale);
+    }
+    return {};
 }
 
 } // namespace
@@ -153,6 +181,7 @@ private:
             return m_tracker.release(key);
         // This still tells how the key was before this event.
         const auto outcome = m_tracker.press(key, held(), now(), isDown(key));
+        const bool chordHeld = m_chordHeld;
         locker.unlock(); // See hideModifiers.
         if (outcome.action == ChordTracker::Action::MoveInBar) {
             tellOwner([key](WindowsShortcuts &owner) { owner.reportArrow(key); });
@@ -162,6 +191,13 @@ private:
             WindowsInput::Sequence().tapUnusedKey().send();
         if (outcome.action == ChordTracker::Action::OpenHistory)
             tellOwner([](WindowsShortcuts &owner) { emit owner.historyRequested(); });
+        if (outcome.action == ChordTracker::Action::QueuePaste)
+            tellOwner([index = key - '1'](WindowsShortcuts &owner) { owner.pick(index); });
+        else if (chordHeld) // The user knows what to press, or uses another shortcut.
+            tellOwner([](WindowsShortcuts &owner) {
+                if (!owner.m_holdAnnounced)
+                    owner.endHold();
+            });
         return outcome.swallow;
     }
 
@@ -177,6 +213,8 @@ private:
         // Windows drops a slow hook without a word. The one that always stays gets
         // renewed here, or dragging would stop working until the next start.
         const bool chordHeld = m_tracker.isChord(modifiers);
+        if (chordHeld != m_chordHeld)
+            tellOwner([chordHeld](WindowsShortcuts &owner) { owner.watchHold(chordHeld); });
         if (chordHeld && !std::exchange(m_chordHeld, chordHeld) && m_mouse && !m_dragging) {
             UnhookWindowsHookEx(m_mouse);
             m_mouse = nullptr;
@@ -304,7 +342,9 @@ private:
     qint64 m_hiddenSince = 0;
 };
 
-WindowsShortcuts::WindowsShortcuts(QObject *parent) : Shortcuts(parent), m_hooks(std::make_unique<Hooks>(*this)) {}
+WindowsShortcuts::WindowsShortcuts(QObject *parent) : Shortcuts(parent), m_hooks(std::make_unique<Hooks>(*this)) {
+    connect(&m_hold, &QTimer::timeout, this, &WindowsShortcuts::checkHold);
+}
 
 WindowsShortcuts::~WindowsShortcuts() = default;
 
@@ -317,7 +357,7 @@ void WindowsShortcuts::applyKeys() {
     for (int digit = 1; digit <= PasteShortcuts; ++digit)
         keys << '0' + digit;
     for (const int key : keys) {
-        if (isTaken(chord, key)) {
+        if (isUsedElsewhere(chord, key)) {
             taken << key;
             takenNames << QChar(key);
         }
@@ -343,7 +383,43 @@ void WindowsShortcuts::reportArrow(int key) {
         emit downPressed();
 }
 
+void WindowsShortcuts::watchHold(bool chordHeld) {
+    endHold();
+    if (!chordHeld)
+        return;
+    m_holdStart = QCursor::pos();
+    m_hold.start(HoldMs);
+}
+
+// After announcing the hold, this keeps looking whether the pointer moves. The hook
+// misses keys that are let go on the lock screen, so it looks at those as well.
+void WindowsShortcuts::checkHold() {
+    const QPoint moved = QCursor::pos() - m_holdStart;
+    const bool pointerMoved = std::max(std::abs(moved.x()), std::abs(moved.y())) > HoldPointerSlack;
+    if (pointerMoved || !areDown(modifiersFrom(modifiers()))) {
+        endHold();
+        return;
+    }
+    if (std::exchange(m_holdAnnounced, true))
+        return;
+    m_hold.start(HoldPointerCheckMs);
+    emit keysHeld(activeWindowArea());
+}
+
+void WindowsShortcuts::endHold() {
+    m_hold.stop();
+    if (std::exchange(m_holdAnnounced, false))
+        emit keysReleased();
+}
+
+void WindowsShortcuts::pick(int index) {
+    m_hold.stop();
+    m_holdAnnounced = false; // The pop-up closes itself for this.
+    emit copyPicked(index, activeWindowArea());
+}
+
 void WindowsShortcuts::startDrag() {
+    endHold();
     m_dragStart = QCursor::pos();
     emit dragStarted();
 }

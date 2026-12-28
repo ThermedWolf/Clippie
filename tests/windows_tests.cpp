@@ -196,6 +196,16 @@ private slots:
         setEditorText(L"");
     }
 
+    // A failed check leaves the keys down, which would fail the next tests too.
+    void cleanup() {
+        for (const int virtualKey : {VK_LMENU, VK_LCONTROL}) {
+            if (!(GetAsyncKeyState(virtualKey) & 0x8000))
+                continue;
+            INPUT release = keyInput(virtualKey, false);
+            SendInput(1, &release, sizeof release);
+        }
+    }
+
     void cleanupTestCase() {
         for (QProcess *process : {&m_clippie, &m_target}) {
             process->kill();
@@ -222,6 +232,54 @@ private slots:
         key(VK_LMENU, false);
         key(VK_LCONTROL, false);
         QTRY_COMPARE(editorText(), QStringLiteral("held"));
+    }
+
+    void holdingTheKeysShowsThePopUp() {
+        copy("held");
+        const auto popUp = [this] { return windowOf(m_clippie, L"Clippie keys"); };
+        QTRY_VERIFY(!popUp());
+        key(VK_LCONTROL, true);
+        key(VK_LMENU, true);
+        QTest::qWait(200);
+        QVERIFY(!popUp());
+        QTRY_VERIFY(popUp());
+        QVERIFY(targetIsActive());
+        key(VK_LMENU, false);
+        key(VK_LCONTROL, false);
+        QTRY_VERIFY(!popUp());
+
+        // A digit closes it at once, and the text follows when the keys are let go.
+        key(VK_LCONTROL, true);
+        key(VK_LMENU, true);
+        QTRY_VERIFY(popUp());
+        tap('1');
+        QTRY_VERIFY(!popUp());
+        QCOMPARE(editorText(), QString());
+        key(VK_LMENU, false);
+        key(VK_LCONTROL, false);
+        QTRY_COMPARE(editorText(), QStringLiteral("held"));
+        setEditorText(L"");
+
+        // Another key: the user knows what to press.
+        key(VK_LCONTROL, true);
+        key(VK_LMENU, true);
+        tap(VK_F24);
+        QTest::qWait(800);
+        QVERIFY(!popUp());
+        key(VK_LMENU, false);
+        key(VK_LCONTROL, false);
+
+        // The user is about to drag.
+        key(VK_LCONTROL, true);
+        key(VK_LMENU, true);
+        QTest::qWait(150); // Clippie has to see where the pointer was.
+        moveMouse(340, EditorTop + 250);
+        QTest::qWait(800);
+        QVERIFY(!popUp());
+        key(VK_LMENU, false);
+        key(VK_LCONTROL, false);
+        QVERIFY(targetIsActive());
+        QCOMPARE(editorText(), QString());
     }
 
     void pastesSeveralLinesAtOnce() {

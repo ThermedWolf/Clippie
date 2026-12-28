@@ -59,7 +59,11 @@ qt_add_qml_module(clippie_core
         src/qml/DevicesSection.qml
         src/qml/FirewallQuestion.qml
         src/qml/GeneralSettings.qml
+        src/qml/HintCard.qml
         src/qml/HistoryView.qml
+        src/qml/KeyCap.qml
+        src/qml/KeyHints.qml
+        src/qml/PasteFlight.qml
         src/qml/SettingsSection.qml
         src/qml/SettingsTab.qml
         src/qml/SettingsWindow.qml

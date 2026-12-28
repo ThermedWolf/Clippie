@@ -93,6 +93,13 @@ ColumnLayout {
             onToggled: page.settings.animateCopy = checked
         }
         SettingSwitch {
+            objectName: "animatePasteSwitch"
+            tokens: page.tokens
+            text: qsTr("Show pastes flying into the window")
+            checked: page.settings.animatePaste
+            onToggled: page.settings.animatePaste = checked
+        }
+        SettingSwitch {
             objectName: "animateTypingSwitch"
             tokens: page.tokens
             text: qsTr("Type short pastes letter by letter")

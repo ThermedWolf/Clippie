@@ -139,7 +139,7 @@ void OverlayWindow::setGrabsKeyboard(bool grabs) {
         takeKeyboard();
 #ifdef CLIPPIE_LINUX_DESKTOP
     if (auto *layer = layerWindow(this)) {
-        layer->setLayer(grabs ? LayerWindow::LayerOverlay : LayerWindow::LayerTop);
+        layer->setLayer(grabs || m_aboveFullscreen ? LayerWindow::LayerOverlay : LayerWindow::LayerTop);
         layer->setKeyboardInteractivity(grabs ? LayerWindow::KeyboardInteractivityExclusive
                                               : LayerWindow::KeyboardInteractivityNone);
     }
@@ -165,6 +165,18 @@ void OverlayWindow::setCoversScreen(bool covers) {
     emit coversScreenChanged();
 }
 
+// On Windows a window that covers the screen already stays on top.
+void OverlayWindow::setAboveFullscreen(bool above) {
+    if (m_aboveFullscreen == above)
+        return;
+    m_aboveFullscreen = above;
+#ifdef CLIPPIE_LINUX_DESKTOP
+    if (auto *layer = layerWindow(this))
+        layer->setLayer(above || m_grabsKeyboard ? LayerWindow::LayerOverlay : LayerWindow::LayerTop);
+#endif
+    emit aboveFullscreenChanged();
+}
+
 void OverlayWindow::setIgnoresPointer(bool ignores) {
     if (ignoresPointer() == ignores)
         return;
@@ -181,6 +193,20 @@ void OverlayWindow::bringForward(QWindow *window) {
     }
 #endif
     window->requestActivate();
+}
+
+bool OverlayWindow::moveToScreenOf(const QRect &area) {
+    QScreen *wanted = area.isEmpty() ? nullptr : QGuiApplication::screenAt(area.center());
+    if (!wanted || wanted == screen())
+        return true;
+    if (isVisible())
+        return false;
+    setScreen(wanted);
+#ifdef CLIPPIE_LINUX_DESKTOP
+    if (auto *layer = layerWindow(this))
+        layer->setScreen(wanted);
+#endif
+    return true;
 }
 
 #ifdef Q_OS_WIN

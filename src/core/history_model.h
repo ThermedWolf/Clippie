@@ -19,6 +19,7 @@ class HistoryModel : public QAbstractListModel {
 
 public:
     enum Role { PreviewRole = Qt::UserRole + 1, CopiedAtRole };
+    Q_ENUM(Role)
 
     explicit HistoryModel(HistoryStore &store, int undoWindowMs = 6000, QObject *parent = nullptr);
     ~HistoryModel() override;

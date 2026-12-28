@@ -147,6 +147,9 @@ private slots:
             QCOMPARE(settings.modifiers(), QStringList({"CTRL", "ALT"}));
             settings.setBarColor("#aabbcc");
             settings.setAnimateCopy(false);
+            QVERIFY(settings.showHints() && settings.animatePaste());
+            settings.setShowHints(false);
+            settings.setAnimatePaste(false);
             settings.setLanguage("nl");
             settings.setModifiers({"ALT", "SUPER"});
             settings.setHistoryKey("b");
@@ -159,6 +162,7 @@ private slots:
         QVERIFY(!reopened.takeFirstStart());
         QCOMPARE(reopened.barColor(), QStringLiteral("#AABBCC"));
         QVERIFY(!reopened.animateCopy() && reopened.animateBar());
+        QVERIFY(!reopened.showHints() && !reopened.animatePaste());
         QCOMPARE(reopened.language(), QStringLiteral("nl"));
         QCOMPARE(reopened.modifiers(), QStringList({"SUPER", "ALT"}));
         QCOMPARE(reopened.historyKey(), QStringLiteral("B"));
