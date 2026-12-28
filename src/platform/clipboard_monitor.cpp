@@ -1,0 +1,135 @@
+#include "clipboard_monitor.h"
+
+#include <utility>
+
+#ifdef CLIPPIE_LINUX_DESKTOP
+// Wayland only tells the focused window about the clipboard. KDE's wrapper uses
+// the data-control protocol, which works in the background, and falls back to
+// QClipboard elsewhere.
+#include <KSystemClipboard>
+#else
+#include <QClipboard>
+#include <QGuiApplication>
+#endif
+#ifdef Q_OS_WIN
+#include "windows_input.h"
+#endif
+
+namespace {
+
+// Apps publish the final selection just after the mouse button is released.
+constexpr int SelectionSettleMs = 150;
+constexpr int CopyLimitMs = 1000;
+
+// Set by KeePassXC, Bitwarden, 1Password and others on copied passwords.
+constexpr auto PasswordHintFormat = "x-kde-passwordManagerHint";
+// The same on Windows, where private browser windows set them too.
+constexpr auto ExcludedFormat = "application/x-qt-windows-mime;value=\"ExcludeClipboardContentFromMonitorProcessing\"";
+constexpr auto HistoryAllowedFormat = "application/x-qt-windows-mime;value=\"CanIncludeInClipboardHistory\"";
+
+bool isPrivate(const QMimeData &data) {
+    if (data.data(PasswordHintFormat) == "secret" || data.hasFormat(ExcludedFormat))
+        return true;
+    const QByteArray allowed = data.data(HistoryAllowedFormat);
+    return !allowed.isEmpty() && allowed.count('\0') == allowed.size();
+}
+
+auto *systemClipboard() {
+#ifdef CLIPPIE_LINUX_DESKTOP
+    return KSystemClipboard::instance();
+#else
+    return QGuiApplication::clipboard();
+#endif
+}
+
+} // namespace
+
+ClipboardMonitor::ClipboardMonitor(QObject *parent) : QObject(parent) {
+    auto *clipboard = systemClipboard();
+    connect(clipboard, &std::remove_pointer_t<decltype(clipboard)>::changed, this, [this](QClipboard::Mode mode) {
+        if (mode == QClipboard::Clipboard)
+            readClipboard();
+        else if (mode == QClipboard::Selection)
+            m_selectionChanged = true;
+    });
+    m_selectionSettle.setSingleShot(true);
+    m_selectionSettle.setInterval(SelectionSettleMs);
+    connect(&m_selectionSettle, &QTimer::timeout, this, &ClipboardMonitor::copySelection);
+    m_copyRequested.setSingleShot(true);
+    m_copyRequested.setInterval(CopyLimitMs);
+}
+
+void ClipboardMonitor::setPaused(bool paused) {
+    if (m_paused == paused)
+        return;
+    m_paused = paused;
+    emit pausedChanged();
+}
+
+void ClipboardMonitor::setText(const QString &text) {
+    auto *data = new QMimeData;
+    data->setText(text);
+    systemClipboard()->setMimeData(data, QClipboard::Clipboard);
+}
+
+void ClipboardMonitor::setTextWithoutSaving(const QString &text) {
+    m_textNotToSave = text;
+    setText(text);
+}
+
+void ClipboardMonitor::beginSelection() {
+    m_selectionSettle.stop();
+    m_selectionChanged = false;
+}
+
+void ClipboardMonitor::finishSelection(const QRect &area) {
+    m_selectionArea = area;
+    m_selectionSettle.start();
+}
+
+void ClipboardMonitor::copySelection() {
+#ifdef Q_OS_WIN
+    // Without a selection the clipboard does not change and nothing follows.
+    if (WindowsInput::copySelection(WindowsInput::activeApp()))
+        m_copyRequested.start();
+#else
+    // Without a new selection the drag did something else, such as moving a slider.
+    if (!m_selectionChanged)
+        return;
+    const auto text = textToKeep(systemClipboard()->mimeData(QClipboard::Selection));
+    if (!text)
+        return;
+    setText(*text);
+    emit selectionCopied(*text, m_selectionArea);
+#endif
+}
+
+std::optional<QString> ClipboardMonitor::textToKeep(const QMimeData *data) {
+    if (!data || !data->hasText() || isPrivate(*data))
+        return std::nullopt;
+    // Qt describes copied files as text, but they are not.
+    if (data->hasUrls() && !data->hasFormat(QStringLiteral("text/plain")))
+        return std::nullopt;
+    const QString text = data->text();
+    if (text.size() > MaxTextLength || text.trimmed().isEmpty())
+        return std::nullopt;
+    return text;
+}
+
+bool ClipboardMonitor::isSameText(QString placed, QString text) {
+    const QLatin1StringView windowsBreak("\r\n"), lineBreak("\n");
+    return placed.replace(windowsBreak, lineBreak) == text.replace(windowsBreak, lineBreak);
+}
+
+void ClipboardMonitor::readClipboard() {
+    const auto notToSave = std::exchange(m_textNotToSave, std::nullopt);
+    const bool dragged = m_copyRequested.isActive();
+    m_copyRequested.stop();
+    if (m_paused && !dragged)
+        return;
+    const auto text = textToKeep(systemClipboard()->mimeData(QClipboard::Clipboard));
+    if (text && dragged)
+        emit selectionCopied(*text, m_selectionArea);
+    if (text && !m_paused && !(notToSave && isSameText(*notToSave, *text)))
+        emit textCopied(*text);
+}

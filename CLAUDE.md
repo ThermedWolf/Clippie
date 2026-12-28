@@ -1,0 +1,56 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Clippie is a clipboard manager: a thin bar at the top of the screen, driven by global shortcuts (`Ctrl+Alt` by default). Qt Quick front end, C++20 core. It works on Hyprland and Windows. `README.md` has the features, shortcuts and roadmap.
+
+## Commands
+
+```bash
+bin/build                                        # configure and build
+bin/test                                         # build, then run every suite offscreen
+bin/test -R platform_tests                       # one suite (arguments go to ctest)
+cmake --build ~/.cache/clippie-build --target clippie_core_qmllint   # must print no warnings
+
+# One test function, after bin/build:
+QT_QPA_PLATFORM=offscreen ~/.cache/clippie-build/platform_tests choosesHowToPaste
+
+~/.cache/clippie-build/clippie                   # run; a second launch toggles the history
+~/.cache/clippie-build/clippie --quit
+bin/install                                      # install into ~/.local (or: bin/install <prefix>)
+bin/package                                      # Arch package of the last commit, in ~/.cache/clippie-package
+
+# Run without the real history, settings and devices:
+XDG_DATA_HOME=$(mktemp -d) XDG_CONFIG_HOME=$(mktemp -d) ~/.cache/clippie-build/clippie
+```
+
+Build output goes to `~/.cache/clippie-build` (override with `CLIPPIE_BUILD_DIR`), never into this folder: Syncthing shares it between machines.
+
+## How it fits together
+
+`src/main.cpp` creates every object, connects them, and hands them to `src/qml/Main.qml` as required properties. The parts don't know about each other, so follow a feature from there.
+
+- `src/core/` has no platform code. `BarController` is the state machine (Strip, Buttons, Question, Row, Grid) behind hover and arrow keys. `HistoryModel` shows what `HistoryStore` (SQLite) holds and delays a clear so it can be undone.
+- `src/platform/` talks to the desktop. `Shortcuts` and `TextPaster` are the shared parts; the `hyprland_*` and `windows_*` files hold a subclass of each, and CMake builds only the ones for this system. `main.cpp` picks them.
+- `src/sync/` shares copies between devices. `DeviceSync` is the coordinator: pairing, the user's devices and what to send. `DeviceFinder` (UDP broadcast) and `PeerConnection` (TLS) do the networking.
+- `src/qml/` is layout and animation. Every color, size, radius and duration comes from `Tokens.qml`.
+
+**Shortcuts on Hyprland** run inside the compositor. `HyprlandShortcuts` sends `hyprland_session.lua` to Hyprland through `hyprctl eval`. The script adds the bindings and reports back with `hl.dsp.event(...)`, which arrives on Hyprland's `.socket2.sock` as `custom>>clippie:<message>`. A config reload wipes the script, so it is sent again on `configreloaded`.
+
+**Shortcuts on Windows** come from a keyboard hook on its own thread (`WindowsShortcuts::Hooks`). `ChordTracker` in `src/core/` decides what a key means and has no Windows code, so it is tested everywhere. The mouse hook exists only while the shortcut keys are held.
+
+**Settings** are one object, `Settings`, that saves each change at once and emits a single `changed`. QML binds to it directly; `applySettings` in `main.cpp` passes the rest on to the shortcuts, paster and translator. The held keys and the history letter are parameters of `clippie.start(...)` in the Lua script.
+
+**Translations:** English text is the key into `src/i18n/nl.json`. `core_tests` fails when a marked text has no Dutch, or the catalog has a leftover. C++ classes keep a problem as marked English and translate it in the getter, so it follows a language switch.
+
+**Pasting:** the script announces a paste only after all held modifiers are released, since held modifiers would turn typed letters into shortcuts. The paster then picks a method for the active window: type through `wtype` (Unicode input on Windows), or place the text on the clipboard and send Ctrl+V (Ctrl+Shift+V in terminals).
+
+**Drag to copy** on Linux sends no keys: the app under the pointer publishes its primary selection, and `ClipboardMonitor` copies that if it changed during the drag. Windows has no such thing, so there Clippie hides the held modifiers from the app, lets it select, and then sends Ctrl+C (Ctrl+Shift+C or Ctrl+Insert in terminals).
+
+**Device sync:** each device has its own key and self-signed certificate (`device.pem`); its id is the certificate's fingerprint. Discovery packets prove nothing, so `DeviceSync` trusts only the id that the TLS handshake proves. Both sides start with `hello`; the pairing messages are `commit`, `number`, `reveal`, then `accept` from both sides, or `decline`. Only `ClipboardMonitor::textCopied` is shared, and received copies are placed with `setTextWithoutSaving`, so nothing goes around in circles. `sync_tests` runs several `DeviceSync` objects over real connections in one process.
+
+**The bar's window keeps one size** and only the panel inside it animates. `OverlayWindow.inputArea` limits which part takes the pointer.
+
+**Windows builds** run on GitHub (`.github/workflows/windows.yml`), which builds the installer (`share/windows/clippie.iss`) and tests it with `tests/installer_test.ps1`. `windows_tests` starts the real `clippie.exe` and presses real keys, so it needs a desktop and nobody typing.
+
+@AGENTS.md

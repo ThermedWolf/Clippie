@@ -1,0 +1,399 @@
+#include <QQmlApplicationEngine>
+#include <QQuickItem>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QtQml/qqmlextensionplugin.h>
+#include <QtTest>
+#include <memory>
+
+#include "bar_controller.h"
+#include "clipboard_monitor.h"
+#include "device_sync.h"
+#include "firewall.h"
+#include "history_model.h"
+#include "history_store.h"
+#include "overlay_window.h"
+#include "autostart.h"
+#include "settings.h"
+#include "shortcuts.h"
+#include "text_paster.h"
+#include "theme.h"
+
+Q_IMPORT_QML_PLUGIN(ClippiePlugin)
+
+// These suites test the window, so nothing may touch the real desktop's keys.
+class NoShortcuts : public Shortcuts {
+    void applyKeys() override {}
+};
+class NoPaster : public TextPaster {
+    using TextPaster::TextPaster;
+    void deliver(const QString &) override { finish(); }
+};
+
+// Everything the real bar needs, with temporary storage and no desktop.
+struct Bar {
+    QTemporaryDir directory;
+    HistoryStore store;
+    std::unique_ptr<HistoryModel> history;
+    BarController controller{10};
+    ClipboardMonitor clipboard;
+    NoShortcuts shortcuts;
+    NoPaster paster{clipboard};
+    Theme theme{directory.path()};
+    Settings settings{directory.filePath("settings.ini")};
+#ifdef Q_OS_WIN
+    Autostart autostart{"HKEY_CURRENT_USER\\Software\\ClippieUiTest", "C:/clippie.exe"};
+    ~Bar() { QSettings("HKEY_CURRENT_USER\\Software", QSettings::NativeFormat).remove("ClippieUiTest"); }
+#else
+    Autostart autostart{directory.filePath("autostart"), "/usr/bin/clippie"};
+#endif
+    DeviceSync devices{{directory.path(), "Orko", 0, false}};
+    // Agreeing runs "false", so it always fails here.
+    Firewall firewall{47653, directory.path(), "false"};
+    QStringList warnings;
+    QQmlApplicationEngine engine;
+    OverlayWindow *window = nullptr;
+
+    // Without `load` the caller can first bring everything in a state, as main.cpp does.
+    explicit Bar(int clips, bool load = true) {
+        store.open(directory.filePath("history.db"));
+        for (int i = 1; i <= clips; ++i)
+            store.add(QStringLiteral("clip %1").arg(i));
+        history = std::make_unique<HistoryModel>(store);
+        controller.setClipCount(history->count());
+        QObject::connect(history.get(), &HistoryModel::countChanged, &controller,
+                         [this] { controller.setClipCount(history->count()); });
+        QObject::connect(&engine, &QQmlEngine::warnings, &engine, [this](const QList<QQmlError> &errors) {
+            for (const QQmlError &error : errors)
+                warnings << error.toString();
+        });
+        engine.setInitialProperties({
+            {"history", QVariant::fromValue(history.get())},
+            {"controller", QVariant::fromValue(&controller)},
+            {"clipboard", QVariant::fromValue(&clipboard)},
+            {"shortcuts", QVariant::fromValue<Shortcuts *>(&shortcuts)},
+            {"paster", QVariant::fromValue<TextPaster *>(&paster)},
+            {"theme", QVariant::fromValue(&theme)},
+            {"settings", QVariant::fromValue(&settings)},
+            {"autostart", QVariant::fromValue(&autostart)},
+            {"devices", QVariant::fromValue(&devices)},
+            {"firewall", QVariant::fromValue(&firewall)},
+        });
+        if (load)
+            loadWindow();
+    }
+
+    void loadWindow() {
+        engine.loadFromModule("Clippie", "Main");
+        if (!engine.rootObjects().isEmpty())
+            window = qobject_cast<OverlayWindow *>(engine.rootObjects().constFirst());
+    }
+
+    QQuickItem *item(const char *name) const { return window->findChild<QQuickItem *>(name); }
+    // Both questions have the same parts.
+    QQuickItem *question(const char *name, const char *part) const { return item(name)->findChild<QQuickItem *>(part); }
+    QQuickWindow *settingsWindow() const {
+        auto *loader = item("settingsLoader");
+        return loader ? qobject_cast<QQuickWindow *>(loader->property("item").value<QObject *>()) : nullptr;
+    }
+    void click(const char *name) const { click(window, item(name)); }
+    static void click(QQuickWindow *window, QQuickItem *target) {
+        const QPointF centre = target->mapToScene({target->width() / 2, target->height() / 2});
+        QTest::mouseClick(window, Qt::LeftButton, {}, centre.toPoint());
+    }
+};
+
+// Items made by a Repeater are only reachable through their visual parent.
+static QQuickItem *findVisual(QQuickItem *parent, const char *name) {
+    const auto children = parent->childItems();
+    for (QQuickItem *child : children) {
+        if (child->objectName() == QLatin1String(name))
+            return child;
+        if (QQuickItem *found = findVisual(child, name))
+            return found;
+    }
+    return nullptr;
+}
+
+class BarUiTests : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase() { qunsetenv("HYPRLAND_INSTANCE_SIGNATURE"); }
+
+    void restsAsAThinStripThatLetsClicksThrough() {
+        Bar bar(3);
+        QVERIFY(bar.window);
+        QCOMPARE(bar.item("panel")->height(), 6.0);
+        QCOMPARE(bar.window->inputArea().size(), QSize(120, 6));
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void hoverShowsWorkingButtons() {
+        Bar bar(3);
+        QVERIFY(QTest::qWaitForWindowExposed(bar.window));
+        bar.controller.setHovered(true);
+        QTRY_COMPARE(bar.item("panel")->height(), double(bar.window->inputArea().height()));
+        QTRY_COMPARE(bar.item("panel")->width(), double(bar.window->inputArea().width()));
+        bar.click("pauseButton");
+        QVERIFY(bar.clipboard.paused());
+        QCOMPARE(bar.item("pauseButton")->property("text").toString(), QStringLiteral("Resume saving"));
+        bar.click("clearButton");
+        QCOMPARE(bar.history->count(), 0);
+        bar.click("clearButton");
+        QCOMPARE(bar.history->count(), 3);
+        bar.click("historyButton");
+        QCOMPARE(bar.controller.mode(), BarController::Row);
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void keysBrowseAndChoose() {
+        Bar bar(12);
+        QVERIFY(QTest::qWaitForWindowExposed(bar.window));
+        QSignalSpy chosen(&bar.controller, &BarController::chosen);
+        bar.controller.toggleHistory();
+        QVERIFY(bar.window->grabsKeyboard());
+        bar.window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(bar.window));
+        for (int i = 0; i < 6; ++i)
+            QTest::keyClick(bar.window, Qt::Key_Right);
+        QCOMPARE(bar.item("rowList")->property("currentIndex").toInt(), 6);
+        QTRY_VERIFY(bar.item("rowList")->property("contentX").toReal() > 0); // Scrolled to the older copy.
+        QTest::keyClick(bar.window, Qt::Key_Down);
+        QTRY_VERIFY(bar.item("gridList")->isVisible());
+        QTest::keyClick(bar.window, Qt::Key_Return);
+        QCOMPARE(chosen.count(), 1);
+        QCOMPARE(chosen.at(0).at(0).toInt(), 6);
+        QVERIFY(!bar.window->grabsKeyboard());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void fiveCardsFitTheRow() {
+        Bar bar(6);
+        bar.controller.toggleHistory();
+        auto *list = bar.item("rowList");
+        const double cards = (list->property("contentWidth").toReal() + 8) / 6;
+        QVERIFY(5 * cards - 8 <= list->width());
+        QVERIFY(6 * cards - 8 > list->width());
+    }
+
+    void savingACopyStretchesTheStripBriefly() {
+        Bar bar(1);
+        bar.history->add("new");
+        QCOMPARE(bar.window->inputArea().width(), 168);
+        QTRY_COMPARE(bar.window->inputArea().width(), 120);
+    }
+
+    void draggedCopyFliesToTheBarAndDisappears() {
+        Bar bar(1);
+        auto *flight = bar.window->findChild<OverlayWindow *>("copyFlight");
+        QVERIFY(flight && !flight->isVisible() && flight->ignoresPointer());
+        emit bar.clipboard.selectionCopied("dragged", QRect(100, 300, 200, 40));
+        QVERIFY(flight->isVisible());
+        auto *card = flight->findChild<QQuickItem *>("flightCard");
+        QTRY_COMPARE(card->y(), 26.0);
+        QTRY_VERIFY(!flight->isVisible());
+        QCOMPARE(flight->property("text").toString(), QString());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void withoutAnimationsTheBarJumpsAndNothingFlies() {
+        Bar bar(1);
+        bar.settings.setAnimateBar(false);
+        bar.settings.setAnimateCopy(false);
+        bar.controller.setHovered(true);
+        QTRY_COMPARE_WITH_TIMEOUT(bar.item("panel")->height(), double(bar.window->inputArea().height()), 60);
+        emit bar.clipboard.selectionCopied("dragged", QRect(100, 300, 200, 40));
+        QVERIFY(!bar.window->findChild<OverlayWindow *>("copyFlight")->isVisible());
+    }
+
+    void settingsWindowChangesEverySetting() {
+        Bar bar(1);
+        QVERIFY(QTest::qWaitForWindowExposed(bar.window));
+        bar.controller.setHovered(true);
+        QTRY_COMPARE(bar.item("panel")->width(), double(bar.window->inputArea().width()));
+        bar.click("settingsButton");
+        QCOMPARE(bar.controller.mode(), BarController::Strip);
+        QQuickWindow *window = bar.settingsWindow();
+        QVERIFY(window && window->isVisible() && !window->transientParent());
+        window->resize(600, 2000); // Everything in view, so every control can be clicked.
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        const auto find = [window](const char *name) {
+            auto *item = window->findChild<QQuickItem *>(name);
+            return item ? item : findVisual(window->contentItem(), name);
+        };
+        QTRY_VERIFY(find("shortcutSummary")->mapToScene({0, 0}).y() < 2000);
+
+        Bar::click(window, find("language-nl"));
+        QCOMPARE(bar.settings.language(), QStringLiteral("nl"));
+        Bar::click(window, find("autostartSwitch"));
+        QVERIFY(bar.autostart.enabled());
+        Bar::click(window, find("animateBarSwitch"));
+        Bar::click(window, find("animateCopySwitch"));
+        Bar::click(window, find("animateTypingSwitch"));
+        QVERIFY(!bar.settings.animateBar() && !bar.settings.animateCopy() && !bar.settings.animateTyping());
+
+        QVERIFY(!find("modifier-CTRL")->isEnabled()); // Two keys is the minimum.
+        Bar::click(window, find("modifier-SUPER"));
+        Bar::click(window, find("modifier-CTRL"));
+        QCOMPARE(bar.settings.modifiers(), QStringList({"SUPER", "ALT"}));
+        QVERIFY(find("shortcutSummary")->property("text").toString().contains("+Alt+V"));
+
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        Bar::click(window, find("historyKey"));
+        QTest::keyClick(window, Qt::Key_1);
+        QCOMPARE(bar.settings.historyKey(), QStringLiteral("V"));
+        QTest::keyClick(window, Qt::Key_B);
+        QCOMPARE(bar.settings.historyKey(), QStringLiteral("B"));
+
+        QQuickItem *color = findVisual(find("barColor"), "customColor");
+        Bar::click(window, color);
+        for (const char key : QByteArray("#12ab"))
+            QTest::keyClick(window, key);
+        QCOMPARE(bar.settings.barColor(), QString());
+        QVERIFY(!findVisual(find("barColor"), "colorError")->isVisible()); // Not while still typing.
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(findVisual(find("barColor"), "colorError")->isVisible());
+        Bar::click(window, color);
+        QTest::keyClick(window, Qt::Key_End);
+        for (const char key : QByteArray("34"))
+            QTest::keyClick(window, key);
+        QCOMPARE(bar.settings.barColor(), QStringLiteral("#12AB34"));
+        QCOMPARE(bar.item("panel")->property("color").value<QColor>(), QColor("#12AB34"));
+        Bar::click(window, findVisual(find("barColor"), "themeColor"));
+        QCOMPARE(bar.settings.barColor(), QString());
+        QCOMPARE(color->property("text").toString(), QString());
+
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!bar.settingsWindow());
+        bar.controller.openSettings();
+        QVERIFY(bar.settingsWindow());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void addsAndManagesADeviceInTheSettings() {
+        QTemporaryDir folder;
+        DeviceSync wiz({folder.path(), "Wiz", 0, false});
+        Bar orko(1);
+        for (DeviceSync *device : {&orko.devices, &wiz})
+            device->setDiscoverable(true);
+        orko.controller.openSettings();
+        QQuickWindow *settings = orko.settingsWindow();
+        settings->resize(600, 2000);
+        QVERIFY(QTest::qWaitForWindowExposed(settings));
+        const auto find = [&](const char *name) { return findVisual(settings->contentItem(), name); };
+        const auto text = [&](const char *name) { return find(name) ? find(name)->property("text").toString() : QString(); };
+
+        orko.devices.deviceFound({wiz.id(), "Wiz", QHostAddress::LocalHost, wiz.port()});
+        QTRY_VERIFY(find("nearby-Wiz") && find("nearbyAdd")->width() > 0);
+        QTest::qWait(50);
+        Bar::click(settings, find("nearbyAdd"));
+        QTRY_COMPARE(wiz.requestName(), QStringLiteral("Orko"));
+        QTRY_VERIFY(text("nearbyCode").contains(wiz.pairingCode()));
+
+        wiz.acceptRequest();
+        QTRY_VERIFY(find("nearbyConfirm") && find("nearbyConfirm")->isVisible());
+        QVERIFY(text("nearbyCode").contains("Does it really show " + wiz.pairingCode()));
+        QCOMPARE(orko.devices.yours()->count() + wiz.yours()->count(), 0);
+        QTest::qWait(50);
+        Bar::click(settings, find("nearbyConfirm"));
+        QTRY_COMPARE(text("deviceStatus"), QStringLiteral("Connected"));
+        QTest::qWait(50);
+        Bar::click(settings, find("deviceSync"));
+        QTRY_COMPARE(wiz.yours()->data(wiz.yours()->index(0), DeviceList::StatusRole).toInt(), int(DeviceList::TurnedOffThere));
+        QCOMPARE(text("deviceStatus"), QStringLiteral("Sync is turned off"));
+        Bar::click(settings, find("deviceRemove"));
+        QCOMPARE(orko.devices.yours()->count(), 1); // It asks first.
+        QTest::qWait(50);
+        Bar::click(settings, find("deviceRemove"));
+        QCOMPARE(orko.devices.yours()->count(), 0);
+        QCOMPARE(orko.warnings, QStringList());
+    }
+
+    void asksInTheBarBeforeAcceptingADevice() {
+        QTemporaryDir folder;
+        DeviceSync orko({folder.path(), "Orko 2", 0, false});
+        Bar wiz(1);
+        for (DeviceSync *device : {&wiz.devices, &orko})
+            device->setDiscoverable(true);
+        QObject::connect(&wiz.devices, &DeviceSync::pairingChanged, &wiz.controller,
+                         [&] { wiz.controller.setQuestionWaiting(!wiz.devices.requestName().isEmpty()); });
+        orko.deviceFound({wiz.devices.id(), "Wiz", QHostAddress::LocalHost, wiz.devices.port()});
+        orko.add(wiz.devices.id());
+        QTRY_COMPARE(wiz.controller.mode(), BarController::Question);
+        QVERIFY(wiz.question("deviceRequest", "questionTitle")->property("text").toString().contains("Orko 2"));
+        QVERIFY(wiz.question("deviceRequest", "questionDetail")->property("text").toString().contains(orko.pairingCode()));
+        QTRY_COMPARE(wiz.item("panel")->height(), double(wiz.window->inputArea().height()));
+        QTRY_COMPARE(wiz.item("panel")->width(), double(wiz.window->inputArea().width()));
+
+        QQuickItem *accept = wiz.question("deviceRequest", "acceptButton");
+        Bar::click(wiz.window, accept); // Too soon to be meant for this question.
+        QCOMPARE(wiz.controller.mode(), BarController::Question);
+        QTRY_VERIFY(accept->isEnabled());
+        Bar::click(wiz.window, accept);
+        QCOMPARE(wiz.controller.mode(), BarController::Strip);
+        QTRY_VERIFY(orko.confirming());
+        orko.confirmAdding();
+        QTRY_COMPARE(orko.yours()->count(), 1);
+        QCOMPARE(wiz.warnings, QStringList());
+    }
+
+    void asksToOpenTheFirewall_data() {
+        QTest::addColumn<bool>("beforeTheWindowExists");
+        QTest::newRow("at the start") << true;
+        QTest::newRow("later") << false;
+    }
+    void asksToOpenTheFirewall() {
+        QFETCH(bool, beforeTheWindowExists);
+        Bar bar(1, !beforeTheWindowExists);
+        for (const auto &[name, content] : {std::pair("ufw.conf", "ENABLED=yes\n"), std::pair("user.rules", "*filter\n")}) {
+            QFile file(bar.directory.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write(content) > 0);
+        }
+        QObject::connect(&bar.firewall, &Firewall::changed, &bar.controller,
+                         [&] { bar.controller.setQuestionWaiting(bar.firewall.asking()); });
+        const auto part = [&](const char *name) { return bar.question("firewallQuestion", name); };
+        if (beforeTheWindowExists) {
+            bar.firewall.ask();
+            bar.loadWindow();
+        }
+        QVERIFY(QTest::qWaitForWindowExposed(bar.window));
+        bar.firewall.ask();
+        QCOMPARE(bar.controller.mode(), BarController::Question);
+        QTRY_COMPARE(bar.item("panel")->height(), double(bar.window->inputArea().height()));
+        QTRY_COMPARE(bar.item("panel")->width(), double(bar.window->inputArea().width()));
+        QVERIFY(bar.window->inputArea().height() > 60);
+        QVERIFY(part("questionDetail")->property("text").toString().contains("47653"));
+
+        QTRY_VERIFY(part("acceptButton")->isEnabled());
+        Bar::click(bar.window, part("acceptButton"));
+        QTRY_VERIFY(part("questionDetail")->property("text").toString().startsWith("The firewall was not changed"));
+        QCOMPARE(bar.controller.mode(), BarController::Question); // It can be tried again.
+        Bar::click(bar.window, part("declineButton"));
+        QCOMPARE(bar.controller.mode(), BarController::Strip);
+
+        bar.controller.openSettings(); // Where it can still be done later.
+        QQuickItem *settings = bar.settingsWindow()->contentItem();
+        QTRY_VERIFY(findVisual(settings, "firewallAllow") && findVisual(settings, "firewallAllow")->isVisible());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void emptyHistoryExplainsItself() {
+        Bar bar(0);
+        bar.controller.toggleHistory();
+        QTRY_VERIFY(bar.item("emptyText")->isVisible());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void problemsAreShown() {
+        Bar bar(1);
+        bar.history->setProblem("Broken");
+        bar.controller.setHovered(true);
+        QTRY_VERIFY(bar.item("problemText")->isVisible());
+        QCOMPARE(bar.item("problemText")->property("text").toString(), QStringLiteral("Broken"));
+    }
+};
+
+QTEST_MAIN(BarUiTests)
+#include "bar_ui_tests.moc"

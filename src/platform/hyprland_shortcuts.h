@@ -1,0 +1,41 @@
+#pragma once
+
+#include <QByteArray>
+#include <QLocalSocket>
+#include <QStringList>
+#include <QTimer>
+
+#include "shortcuts.h"
+
+// Clippie's global shortcuts on Hyprland. Wayland apps cannot claim any, so
+// hyprland_session.lua adds them to the running compositor and announces them
+// on Hyprland's event socket. The user's config files are never touched.
+class HyprlandShortcuts : public Shortcuts {
+    Q_OBJECT
+
+public:
+    // Tests pass a fake hyprctl and their own socket; empty means the running session.
+    explicit HyprlandShortcuts(const QString &hyprctl = {}, const QString &eventSocket = {}, QObject *parent = nullptr);
+    ~HyprlandShortcuts() override;
+
+    // Which of Clippie's keys something else already uses together with `modifiers`.
+    static QStringList takenKeys(const QByteArray &bindsJson, const QStringList &modifiers, const QString &historyKey);
+
+protected:
+    void applyKeys() override;
+
+private:
+    void readEvents();
+    void handleMessage(const QByteArray &message);
+    void addShortcuts();
+    void finishAdding(bool added, const QStringList &taken);
+    QString startScript(const QStringList &taken) const;
+
+    QString m_hyprctl;
+    QString m_eventSocket;
+    QLocalSocket m_events;
+    QTimer m_reconnect;
+    bool m_adding = false;
+    bool m_addAgain = false;
+    bool m_added = false;
+};

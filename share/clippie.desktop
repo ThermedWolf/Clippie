@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Clippie
+Comment=Clipboard history in a bar at the top of your screen
+Comment[nl]=Klembordgeschiedenis in een balk boven aan je scherm
+Exec=clippie
+Icon=clippie
+Terminal=false
+Categories=Utility;
+Keywords=clipboard;copy;paste;klembord;kopiëren;plakken;
+Actions=settings;
+
+[Desktop Action settings]
+Name=Settings
+Name[nl]=Instellingen
+Exec=clippie --settings

@@ -1,0 +1,74 @@
+import QtQuick
+
+// Every color, size and duration Clippie uses: the desktop theme, with the user's own choices on top.
+QtObject {
+    id: tokens
+
+    required property Theme theme
+
+    // "#RRGGBB", or empty to follow the theme.
+    property string customSurface: ""
+    property string customAccent: ""
+    property bool animated: true
+
+    // Black or white, whichever is easier to read on `background` (WCAG luminance).
+    function readableOn(background: color): color {
+        const linear = value => value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+        const luminance = 0.2126 * linear(background.r) + 0.7152 * linear(background.g) + 0.0722 * linear(background.b);
+        return luminance > 0.179 ? "black" : "white";
+    }
+
+    readonly property color surface: customSurface || theme.background
+    readonly property color card: Qt.tint(surface, Qt.alpha(text, 0.07))
+    readonly property color cardHover: Qt.tint(surface, Qt.alpha(text, 0.14))
+    readonly property color border: Qt.tint(surface, Qt.alpha(text, 0.22))
+    readonly property color text: customSurface ? readableOn(surface) : theme.foreground
+    readonly property color textMuted: Qt.tint(surface, Qt.alpha(text, 0.75))
+    readonly property color accent: customAccent || theme.accent
+    // The resting bar has no text to stand out, so a theme color needs more contrast.
+    readonly property color strip: customSurface ? surface : textMuted
+    readonly property color stripPaused: customSurface ? Qt.alpha(surface, 0.4) : border
+    readonly property color accentText: readableOn(accent)
+
+    // Clippie keeps its own rounded shape, whatever corners the desktop uses.
+    // Nested corners share a centre: outer radius = inner radius + the gap between them.
+    readonly property int radiusCard: 12
+    readonly property int radiusButton: buttonHeight / 2
+    readonly property int radiusPanel: radiusCard + spaceLarge
+    readonly property int radiusStrip: stripHeight / 2
+
+    readonly property int spaceSmall: 4
+    readonly property int spaceMedium: 8
+    readonly property int spaceLarge: 12
+    readonly property int spaceExtraLarge: 16
+    readonly property int spaceSection: 32
+
+    readonly property int fontBody: 14
+    readonly property int fontMeta: 12
+    readonly property int fontHeading: 18
+
+    readonly property int stripWidth: 120
+    readonly property int stripActiveWidth: 168
+    readonly property int stripHeight: 6
+    readonly property int buttonHeight: 32
+    readonly property int settingHeight: 44
+    readonly property int swatchSize: 32
+    readonly property int focusRing: 2
+    readonly property int cardHeight: 88
+    readonly property int gridRows: 3
+    readonly property int maxPanelWidth: 920
+    readonly property int maxSettingsWidth: 640
+
+    readonly property int flightMinWidth: 72
+    readonly property int flightMinHeight: 36
+    readonly property int flightMaxWidth: 420
+    readonly property int flightMaxHeight: 160
+    // Just below a desktop panel, where the bar docks.
+    readonly property int flightTargetY: 26
+
+    readonly property int durationFast: animated ? 120 : 0
+    readonly property int durationPanel: animated ? 220 : 0
+    readonly property int durationFlight: 380
+    readonly property int durationFlash: 500
+    readonly property int durationQuestionDelay: 600
+}

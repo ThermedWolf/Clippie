@@ -1,0 +1,395 @@
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QMimeData>
+#include <QProcess>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QtTest>
+#include <qt_windows.h>
+
+#include "autostart.h"
+#include "theme.h"
+#include "windows_shortcuts.h"
+
+// Runs the real Clippie beside a small editor in a process of its own, and
+// presses real keys. Before every key it checks that one of those two has the
+// keyboard, so nothing ends up in the user's own windows.
+
+namespace {
+
+constexpr auto TargetClass = L"ClippieTestTarget";
+constexpr int EditorTop = 200;
+
+LRESULT CALLBACK targetProcedure(HWND window, UINT message, WPARAM w, LPARAM l) {
+    const HWND editor = GetWindow(window, GW_CHILD);
+    if (message == WM_SIZE && editor)
+        MoveWindow(editor, 0, 0, LOWORD(l), HIWORD(l), TRUE);
+    else if (message == WM_SETFOCUS && editor)
+        SetFocus(editor);
+    else if (message == WM_DESTROY)
+        PostQuitMessage(0);
+    return DefWindowProcW(window, message, w, l);
+}
+
+int runTarget() {
+    WNDCLASSW type{};
+    type.lpfnWndProc = targetProcedure;
+    type.hInstance = GetModuleHandleW(nullptr);
+    type.lpszClassName = TargetClass;
+    RegisterClassW(&type);
+    const HWND window = CreateWindowW(TargetClass, L"Clippie test target", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 100,
+                                      EditorTop, 700, 300, nullptr, nullptr, type.hInstance, nullptr);
+    CreateWindowW(L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_AUTOVSCROLL, 0, 0, 680, 260, window, nullptr,
+                  type.hInstance, nullptr);
+    ShowWindow(window, SW_SHOWNORMAL);
+    MSG message;
+    while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    return 0;
+}
+
+DWORD processOf(HWND window) {
+    DWORD id = 0;
+    GetWindowThreadProcessId(window, &id);
+    return id;
+}
+
+INPUT keyInput(int key, bool down, WORD scanCode = 0) {
+    INPUT input{};
+    input.type = INPUT_KEYBOARD;
+    input.ki.wVk = WORD(key);
+    input.ki.wScan = scanCode ? scanCode : WORD(MapVirtualKeyW(UINT(key), MAPVK_VK_TO_VSC));
+    input.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
+    return input;
+}
+
+} // namespace
+
+class WindowsTests : public QObject {
+    Q_OBJECT
+
+private:
+    QTemporaryDir m_profile;
+    QProcess m_target;
+    QProcess m_clippie;
+    HWND m_window = nullptr;
+    HWND m_editor = nullptr;
+    HWND m_bar = nullptr;
+
+    static QString clippiePath() { return QCoreApplication::applicationDirPath() + "/clippie.exe"; }
+
+    static HWND windowOf(const QProcess &process, const wchar_t *title) {
+        HWND found = nullptr;
+        while ((found = FindWindowExW(nullptr, found, nullptr, title)))
+            if (processOf(found) == DWORD(process.processId()) && IsWindowVisible(found))
+                return found;
+        return nullptr;
+    }
+
+    bool targetIsActive() const { return GetForegroundWindow() == m_window; }
+    bool clippieIsActive() const { return processOf(GetForegroundWindow()) == DWORD(m_clippie.processId()); }
+
+    void send(QList<INPUT> inputs) {
+        QVERIFY2(targetIsActive() || clippieIsActive(), "another window has the keyboard");
+        for (INPUT &input : inputs) {
+            SendInput(1, &input, sizeof input);
+            QTest::qWait(15);
+        }
+    }
+    void key(int virtualKey, bool down) { send({keyInput(virtualKey, down)}); }
+    void tap(int virtualKey) { send({keyInput(virtualKey, true), keyInput(virtualKey, false)}); }
+    void chord(int virtualKey) {
+        send({keyInput(VK_LCONTROL, true), keyInput(VK_LMENU, true), keyInput(virtualKey, true),
+              keyInput(virtualKey, false), keyInput(VK_LMENU, false), keyInput(VK_LCONTROL, false)});
+    }
+
+    static void moveMouse(int x, int y) {
+        SetCursorPos(x, y);
+        INPUT nudge{}; // SetCursorPos alone does not reach every window.
+        nudge.type = INPUT_MOUSE;
+        nudge.mi.dx = 1;
+        nudge.mi.dwFlags = MOUSEEVENTF_MOVE;
+        SendInput(1, &nudge, sizeof nudge);
+        QTest::qWait(20);
+    }
+    static void mouseButton(bool down) {
+        INPUT input{};
+        input.type = INPUT_MOUSE;
+        input.mi.dwFlags = down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP;
+        SendInput(1, &input, sizeof input);
+        QTest::qWait(30);
+    }
+
+    QString editorText() const {
+        wchar_t text[2048]{};
+        SendMessageW(m_editor, WM_GETTEXT, std::size(text), LPARAM(text));
+        return QString::fromWCharArray(text);
+    }
+    void setEditorText(const wchar_t *text) const { SendMessageW(m_editor, WM_SETTEXT, 0, LPARAM(text)); }
+
+    void focusTarget() {
+        INPUT nothing{}; // Lets this process choose the active window.
+        nothing.type = INPUT_MOUSE;
+        SendInput(1, &nothing, sizeof nothing);
+        SetForegroundWindow(m_window);
+        QTRY_VERIFY(targetIsActive());
+    }
+
+    static void copy(const QString &text) {
+        QGuiApplication::clipboard()->setText(text);
+        QTest::qWait(150); // Clippie hears about it on its own time.
+    }
+
+    int barHeight() const {
+        RECT area{};
+        GetWindowRgnBox(m_bar, &area);
+        return int(area.bottom - area.top);
+    }
+
+private slots:
+    void initTestCase() {
+        QVERIFY2(!FindWindowW(nullptr, L"Clippie"), "quit the running Clippie first");
+        m_target.start(QCoreApplication::applicationFilePath(), {"--target"});
+        QTRY_VERIFY((m_window = windowOf(m_target, L"Clippie test target")));
+        m_editor = FindWindowExW(m_window, nullptr, L"EDIT", nullptr);
+        QVERIFY(m_editor);
+
+        QSettings(m_profile.filePath("settings.ini"), QSettings::IniFormat).setValue("discoverable", false);
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.insert("CLIPPIE_PROFILE_DIR", m_profile.path());
+        m_clippie.setProcessEnvironment(environment);
+        m_clippie.setProcessChannelMode(QProcess::ForwardedChannels);
+        m_clippie.start(clippiePath(), QStringList());
+        QTRY_VERIFY_WITH_TIMEOUT((m_bar = windowOf(m_clippie, L"Clippie")), 20000);
+        QTest::qWait(500);
+    }
+
+    void init() {
+        moveMouse(300, EditorTop + 250);
+        focusTarget();
+        setEditorText(L"");
+    }
+
+    void cleanupTestCase() {
+        for (QProcess *process : {&m_clippie, &m_target}) {
+            process->kill();
+            process->waitForFinished();
+        }
+    }
+
+    void typesARecentCopy() {
+        copy("second é😀");
+        copy("first");
+        chord('1');
+        QTRY_COMPARE(editorText(), QStringLiteral("first"));
+        chord('2');
+        QTRY_COMPARE(editorText(), QStringLiteral("firstsecond é😀"));
+    }
+
+    void nothingArrivesWhileTheKeysAreHeld() {
+        copy("held");
+        key(VK_LCONTROL, true);
+        key(VK_LMENU, true);
+        tap('1');
+        QTest::qWait(300);
+        QCOMPARE(editorText(), QString());
+        key(VK_LMENU, false);
+        key(VK_LCONTROL, false);
+        QTRY_COMPARE(editorText(), QStringLiteral("held"));
+    }
+
+    void pastesSeveralLinesAtOnce() {
+        copy("line a\nline b");
+        chord('1');
+        QTRY_COMPARE(editorText(), QStringLiteral("line a\r\nline b"));
+    }
+
+    // AltGr also arrives as Ctrl+Alt; on US-International AltGr+5 is a €.
+    void altGrStaysWithTheApp() {
+        copy("not wanted");
+        send({keyInput(VK_LCONTROL, true, 0x21D), keyInput(VK_RMENU, true), keyInput('1', true), keyInput('1', false),
+              keyInput(VK_RMENU, false), keyInput(VK_LCONTROL, false, 0x21D)});
+        QTest::qWait(400);
+        QVERIFY(!editorText().contains("not wanted"));
+    }
+
+    void historyTakesTheKeyboardAndGivesItBack() {
+        copy("older");
+        copy("newer");
+        chord('V');
+        QTRY_VERIFY(clippieIsActive());
+        QTest::qWait(300);
+        tap(VK_RIGHT);
+        tap(VK_RETURN);
+        QTRY_VERIFY(targetIsActive());
+        QTRY_COMPARE(editorText(), QStringLiteral("older"));
+
+        chord('V');
+        QTRY_VERIFY(clippieIsActive());
+        tap(VK_ESCAPE);
+        QTRY_VERIFY(targetIsActive());
+    }
+
+    void clickingElsewhereClosesTheHistory() {
+        chord('V');
+        QTRY_VERIFY(clippieIsActive());
+        QTest::qWait(300);
+        mouseButton(true); // Over the editor, where init() left the pointer.
+        mouseButton(false);
+        QTRY_VERIFY(targetIsActive());
+        QTRY_VERIFY(barHeight() < 30);
+    }
+
+    void switchingAwayClosesTheHistory() {
+        chord('V');
+        QTRY_VERIFY(clippieIsActive());
+        QTRY_VERIFY(barHeight() > 30);
+        focusTarget();
+        QTRY_VERIFY(barHeight() < 30);
+        QVERIFY(targetIsActive());
+    }
+
+    void draggingCopiesTheSelection() {
+        copy("before");
+        setEditorText(L"sample words here");
+        RECT area{};
+        GetWindowRect(m_editor, &area);
+        moveMouse(area.left + 3, area.top + 8);
+        key(VK_LCONTROL, true);
+        key(VK_LMENU, true);
+        mouseButton(true);
+        for (int x = 0; x <= 400; x += 40)
+            moveMouse(area.left + 3 + x, area.top + 8);
+        mouseButton(false);
+        key(VK_LMENU, false);
+        key(VK_LCONTROL, false);
+        QTRY_COMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("sample words here"));
+        QCOMPARE(editorText(), QStringLiteral("sample words here"));
+        QVERIFY(targetIsActive()); // The Alt key did not open a menu.
+
+        QTest::qWait(700); // Until the flight into the bar is over.
+        SendMessageW(m_editor, EM_SETSEL, WPARAM(-1), 0);
+        setEditorText(L"");
+        chord('2');
+        QTRY_COMPARE(editorText(), QStringLiteral("before"));
+    }
+
+    void aClickWithTheKeysHeldCopiesNothing() {
+        copy("kept");
+        setEditorText(L"some text");
+        SendMessageW(m_editor, EM_SETSEL, 0, -1);
+        key(VK_LCONTROL, true);
+        key(VK_LMENU, true);
+        mouseButton(true);
+        mouseButton(false);
+        key(VK_LMENU, false);
+        key(VK_LCONTROL, false);
+        QTest::qWait(500);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("kept"));
+    }
+
+    void privateCopiesAreNotSaved() {
+        copy("public");
+        // As a password manager does it, without Qt in between.
+        const std::wstring secret = L"hunter2";
+        QVERIFY(OpenClipboard(m_editor));
+        EmptyClipboard();
+        const HGLOBAL text = GlobalAlloc(GMEM_MOVEABLE, (secret.size() + 1) * sizeof(wchar_t));
+        memcpy(GlobalLock(text), secret.c_str(), (secret.size() + 1) * sizeof(wchar_t));
+        GlobalUnlock(text);
+        SetClipboardData(CF_UNICODETEXT, text);
+        const HGLOBAL mark = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DWORD));
+        SetClipboardData(RegisterClipboardFormatW(L"CanIncludeInClipboardHistory"), mark);
+        CloseClipboard();
+        QTest::qWait(300);
+        chord('1');
+        QTRY_COMPARE(editorText(), QStringLiteral("public"));
+    }
+
+    void hoveringOpensTheBar() {
+        QTRY_VERIFY(barHeight() > 0 && barHeight() < 30);
+        RECT area{};
+        GetWindowRect(m_bar, &area);
+        moveMouse((area.left + area.right) / 2, area.top + 2);
+        QTRY_VERIFY(barHeight() > 30);
+        QVERIFY(targetIsActive());
+        moveMouse(300, EditorTop + 250);
+        QTRY_VERIFY(barHeight() < 30);
+    }
+
+    void staysBehindFullscreenApps() {
+        const auto onTop = [this] { return bool(GetWindowLongW(m_bar, GWL_EXSTYLE) & WS_EX_TOPMOST); };
+        QVERIFY(onTop());
+        const LONG style = GetWindowLongW(m_window, GWL_STYLE);
+        SetWindowLongW(m_window, GWL_STYLE, WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN);
+        SetWindowPos(m_window, HWND_TOP, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), SWP_FRAMECHANGED);
+        QTRY_VERIFY(!onTop());
+        SetWindowLongW(m_window, GWL_STYLE, style);
+        SetWindowPos(m_window, HWND_TOP, 100, EditorTop, 700, 300, SWP_FRAMECHANGED);
+        QTRY_VERIFY(onTop());
+    }
+
+    void reportsAShortcutOfAnotherProgram() {
+        QVERIFY(RegisterHotKey(nullptr, 77, MOD_CONTROL | MOD_ALT | MOD_SHIFT, '3'));
+        WindowsShortcuts shortcuts;
+        shortcuts.setKeys({"CTRL", "ALT", "SHIFT"}, "V");
+        QVERIFY2(shortcuts.problem().contains("Ctrl+Alt+Shift+3"), qPrintable(shortcuts.problem()));
+        UnregisterHotKey(nullptr, 77);
+        shortcuts.setKeys({"CTRL", "ALT", "SHIFT"}, "B");
+        QCOMPARE(shortcuts.problem(), QString());
+    }
+
+    void startsAtLoginThroughTheRunKey() {
+        const QString key = "HKEY_CURRENT_USER\\Software\\ClippieTest";
+        Autostart autostart(key, "C:/My Apps/clippie.exe");
+        QVERIFY(autostart.available() && !autostart.enabled());
+        autostart.setEnabled(true);
+        QVERIFY(autostart.enabled() && !autostart.failed());
+        QCOMPARE(QSettings(key + "\\Run", QSettings::NativeFormat).value("Clippie").toString(),
+                 QStringLiteral("\"C:\\My Apps\\clippie.exe\""));
+        {
+            QSettings taskManager(key + "\\Explorer\\StartupApproved\\Run", QSettings::NativeFormat);
+            taskManager.setValue("Clippie", QByteArray("\x03\0\0\0\0\0\0\0\0\0\0\0", 12));
+        }
+        QVERIFY(!autostart.enabled()); // Turned off in Task Manager.
+        autostart.setEnabled(true);
+        QVERIFY(autostart.enabled());
+        autostart.setEnabled(false);
+        QVERIFY(!autostart.enabled() && !autostart.failed());
+        QSettings("HKEY_CURRENT_USER\\Software", QSettings::NativeFormat).remove("ClippieTest");
+    }
+
+    void followsTheWindowsColors() {
+        const Theme theme;
+        QVERIFY(theme.accent().isValid());
+        QCOMPARE(theme.background(), theme.light() ? QColor("#F3F3F3") : QColor("#202020"));
+    }
+
+    // Last, because it ends the Clippie the other tests use.
+    void opensSettingsAndQuits() {
+        copy("after quitting");
+        QCOMPARE(QProcess::execute(clippiePath(), {"--settings"}), 0);
+        HWND settings = nullptr;
+        QTRY_VERIFY((settings = windowOf(m_clippie, L"Clippie settings")));
+        QTRY_VERIFY(GetForegroundWindow() == settings);
+        PostMessageW(settings, WM_CLOSE, 0, 0);
+        QTRY_VERIFY(!windowOf(m_clippie, L"Clippie settings"));
+        QCOMPARE(m_clippie.state(), QProcess::Running);
+
+        QCOMPARE(QProcess::execute(clippiePath(), {"--quit"}), 0);
+        QTRY_COMPARE(m_clippie.state(), QProcess::NotRunning);
+        QCOMPARE(m_clippie.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(m_clippie.exitCode(), 0);
+    }
+};
+
+int main(int argc, char *argv[]) {
+    if (argc > 1 && qstrcmp(argv[1], "--target") == 0)
+        return runTarget();
+    QGuiApplication app(argc, argv);
+    WindowsTests tests;
+    return QTest::qExec(&tests, argc, argv);
+}
+#include "windows_tests.moc"

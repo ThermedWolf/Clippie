@@ -1,0 +1,53 @@
+#pragma once
+
+#include <QObject>
+#include <QRect>
+#include <QStringList>
+#include <QtQmlIntegration/qqmlintegration.h>
+
+// Clippie's global shortcuts: one letter for the history, 1 to 9 to paste, and
+// dragging to copy, all with the same keys held. Each desktop has its own
+// subclass. A shortcut something else already uses is left alone and reported.
+class Shortcuts : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("Created in main.cpp")
+    Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
+
+public:
+    static constexpr int PasteShortcuts = 9;
+    // Stands for the left mouse button in a list of taken keys.
+    static constexpr auto DragKey = "mouse:272";
+
+    using QObject::QObject;
+
+    QString problem() const;
+    // Adds the shortcuts, or replaces them when the keys changed.
+    void setKeys(const QStringList &modifiers, const QString &historyKey);
+    // What a modifier such as "CTRL" is called on the user's keyboard.
+    Q_INVOKABLE QString keyLabel(const QString &modifier) const;
+
+signals:
+    void problemChanged();
+    void historyRequested();
+    void pasteRequested(int index);
+    void dragStarted();
+    // `area` is where on the desktop the user dragged.
+    void dragFinished(const QRect &area);
+
+protected:
+    virtual void applyKeys() = 0;
+    const QStringList &modifiers() const { return m_modifiers; }
+    const QString &historyKey() const { return m_historyKey; }
+    // `problem` is English text marked with QT_TR_NOOP, or null for none. Taken
+    // keys take the place of its %1.
+    void setProblem(const char *problem, const QStringList &takenKeys = {});
+    void setTakenKeys(const QStringList &takenKeys);
+
+private:
+    QStringList m_modifiers;
+    QString m_historyKey;
+    // Kept in English and translated when shown, so it follows a language switch.
+    const char *m_problem = nullptr;
+    QStringList m_taken;
+};

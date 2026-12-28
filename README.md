@@ -1,57 +1,104 @@
+<img src="share/clippie.svg" alt="" width="96">
+
 # Clippie
 
-> A lightweight clipboard manager for Windows & Linux — a floating bar that keeps every copy one keystroke away.
+A clipboard manager for Linux and Windows: a thin bar at the top of your screen that keeps every text you copy within reach, on all your devices.
 
-**Status: early development.** The features below describe the agreed product design. There is nothing to install yet; build instructions will land with the first working build.
+**Status: in development.** Everything below works on Hyprland and Windows.
 
-## What is Clippie?
+## What works now
 
-Clippie runs quietly in the background as a small floating bar at the edge of your screen. It records what you copy, and lets you recall, preview and paste any previous clip with a single chord — with smooth animations for every interaction. It is built to be efficient: event-driven, no polling, minimal RAM and near-zero CPU while idle.
+- Every text you copy is saved, up to 500 copies. Copying the same text again moves it to the front.
+- Hover the bar for its buttons: History, Pause saving, Clear history (with undo) and Settings.
+- Browse your copies in one row or a larger grid, and paste one into the app you were using.
+- Hold `Ctrl+Alt` and drag over text to copy it; it flies into the bar.
+- Short single lines are typed out letter by letter. Multi-line or long text, and anything going into a terminal, is pasted at once.
+- Copies that a password manager marks as private are never saved or shared.
+- What you copy on one of your devices appears on the others by itself.
+- The bar follows the colors of your Omarchy theme or of Windows, or uses colors you pick.
+- In the settings you can also turn off each animation, change the shortcuts, choose Dutch or English, and start Clippie when you log in.
 
-## Features (planned)
-
-- **Clipboard history** — text, images and files, deduplicated and capped.
-- **Instant recall** — paste the 1st–9th most recent clip directly, or browse history in the bar.
-- **Drag-copy** — hold the chord, drag over any text, and it copies on release.
-- **Animated paste** — a quick letter-by-letter typing effect, with an automatic instant-paste fallback for apps where synthetic input misbehaves (e.g. terminals).
-- **Floating bar** — collapsed to a subtle pill, expands on hover; dock it to the top, bottom, left or right edge of your screen.
-- **Hide on demand** — toggle the bar completely out of the way; capture and hotkeys keep working.
-- **Settings** — theming, animation levels (including a reduced mode), fully remappable hotkeys, Dutch & English (system language by default).
-- **Device sync (later)** — share clips between your own devices over Wi-Fi, peer-to-peer and end-to-end encrypted. No accounts, no cloud.
-
-## Platform support
-
-| Platform | Support |
-|---|---|
-| Windows 10 / 11 | Full |
-| Linux — X11 | Full |
-| Linux — Hyprland (Wayland) | Full, via a small compositor config Clippie generates for you |
-| Linux — other Wayland desktops | Reduced: history and the bar work, but global hotkeys, drag-copy and animated paste require desktop-environment support |
-
-## Keyboard shortcuts (defaults — every binding is remappable)
+These are the default shortcuts. The keys you hold and the history letter can be changed.
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl+Alt` (hold) + drag | Copy the selected text on release |
-| `Ctrl+Alt+V` | Show history strip (always reveals the bar, even when hidden) |
-| `Ctrl+Alt+1` … `Ctrl+Alt+9` | Paste the 1st–9th most recent clip |
-| `←` / `→` | Scroll through older clips |
-| `↓` / `↑` | Expand to a larger list / collapse back |
-| `Ctrl+Alt+H` | Show / hide the bar completely |
+| Hold `Ctrl+Alt` and drag | Copy the selected text on release |
+| `Ctrl+Alt+1` … `9` | Paste the most recent copy, the second most recent, and so on, once you let go of the keys |
+| `Ctrl+Alt+V` | Open or close the history |
+| `←` / `→` | Select a newer or older copy |
+| `↓` | Show more copies, then move down |
+| `↑` | Move up, back to one row, then close |
+| `Enter` or click | Paste the selected text |
+| `Esc` or click elsewhere | Close |
 
-> Windows note: on international keyboard layouts, `Ctrl+Alt` is also how `AltGr` is delivered. Clippie's defaults can be changed in settings if this interferes with typing special characters.
+## Your devices
+
+1. Open **Settings** on one device. Under **Your devices** it lists the devices on your network that run Clippie.
+2. Choose **Add** next to one. Its bar then asks whether to accept, and both screens show a code.
+3. If the codes are the same, choose **Accept** there and then **Yes, add it** on the first device. From then on, both devices share what you copy.
+
+If the codes differ, or the other device asks nothing at all, someone else on the network is pretending to be it: choose **Decline** or **Cancel**.
+
+Each device has its own switch to stop syncing, in both directions, and **Remove** ends it on both sides. A device that was off gets the last 9 copies it missed in its history. Clearing the history on one device leaves the others as they are.
+
+Finding and connecting uses port 47653 (TCP and UDP) on your local network, so a firewall must allow it on every device. Clippie takes care of that at its first start:
+
+- **Linux with `ufw`**, such as Omarchy: when the port is closed, the bar asks whether to open it. That needs your password. After **Not now**, you can still do it in the settings, under **Your devices**.
+- **Windows** asks by itself: allow Clippie on private networks.
+
+With another firewall, open the port yourself. To do it by hand with `ufw`:
+
+```bash
+pkexec ufw allow 47653 comment clippie
+```
+
+## Install
+
+### Windows
+
+Run `ClippieSetup`, which needs no administrator rights. It is in the artifacts of the latest [Windows build](https://github.com/ThermedWolf/Clippie/actions/workflows/windows.yml). It is not signed, so Windows warns about an unknown publisher: choose **More info**, then **Run anyway**.
+
+- Only the left `Alt` key counts, so `AltGr` keeps typing characters such as €.
+- Windows keeps Clippie's shortcuts out of apps that run as administrator.
+
+### Omarchy and Arch Linux
+
+```bash
+bin/package    # builds and tests a package, then prints the command that installs it
+```
+
+`pacman` then installs what Clippie needs, updates it, and removes it with `sudo pacman -R clippie`. After an update, run `clippie --quit` and start it again. Building needs `base-devel`, `cmake` and `ninja`.
+
+### Other Linux
+
+Needs CMake, Ninja, a C++20 compiler, Qt 6.9 or newer, OpenSSL 3 or newer, `layer-shell-qt` and `kguiaddons`. The typing animation uses `wtype`; without it, text is pasted at once.
+
+```bash
+bin/install    # builds, then installs into ~/.local with an app menu entry
+```
+
+Use one of the two: a copy in `~/.local` hides the packaged one.
+
+Start Clippie from the app menu. From its first start on, it also starts when you log in; you can turn that off in the settings.
+
+`clippie --history` opens or closes the history of the running app, so any desktop can bind a key to it. `clippie --settings` opens the settings and `clippie --quit` stops it.
+
+## Your data
+
+Copies go only to the devices you added yourself, directly and encrypted, without a server in between. On each device they are saved unencrypted in `~/.local/share/clippie/history.db`, which only your user account can read. The key that identifies the device is beside it in `device.pem`; don't copy that file to another device.
+
+While **Let other devices find this one** is on, anyone on your network can see the name of your computer in their Clippie. With it off and no devices of your own, Clippie uses the network only while you search for devices in the settings.
+
+Your settings are in `~/.config/clippie/settings.ini`. On Windows these files are in `%LOCALAPPDATA%\clippie`; uninstalling leaves them there. Clearing the history overwrites the deleted text.
 
 ## Roadmap
 
-1. **Phase 0 — Spike** — minimal bar on both OSes: transparency, always-on-top, clipboard capture, one hotkey, one paste.
-2. **Phase 1 — Core** — full history, hotkeys, arrow navigation, drag-copy, animated paste with fallback, copy animation.
-3. **Phase 2 — Polish** — settings, theming, Dutch/English, autostart, tray, hide/show.
-4. **Phase 3 — Sync** — Wi-Fi peer discovery, pairing, end-to-end encrypted transfer.
-
-## Tech
-
-Built with [Tauri 2](https://tauri.app): a Rust core (clipboard, hotkeys, storage, sync) with a Svelte 5 interface — chosen for a small footprint and full animation control.
+1. **Bar and history** (done)
+2. **Copy and paste** (done)
+3. **Settings** (done)
+4. **Windows** (done)
+5. **Device sync** (done)
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The Windows installer also contains Qt and OpenSSL; their licenses are in the `licenses` folder of the installed app.

@@ -1,0 +1,82 @@
+#include "settings.h"
+
+#include <QRegularExpression>
+
+Settings::Settings(const QString &path, QObject *parent) : QObject(parent), m_file(path, QSettings::IniFormat) {
+    setBarColor(m_file.value("barColor").toString());
+    setAccentColor(m_file.value("accentColor").toString());
+    setAnimateBar(m_file.value("animateBar", m_animateBar).toBool());
+    setAnimateCopy(m_file.value("animateCopy", m_animateCopy).toBool());
+    setAnimateTyping(m_file.value("animateTyping", m_animateTyping).toBool());
+    setLanguage(m_file.value("language").toString());
+    setModifiers(m_file.value("modifiers", m_modifiers).toStringList());
+    setHistoryKey(m_file.value("historyKey", m_historyKey).toString());
+    setDiscoverable(m_file.value("discoverable", m_discoverable).toBool());
+}
+
+bool Settings::isColor(const QString &text) {
+    static const QRegularExpression hex(QStringLiteral("\\A#[0-9a-fA-F]{6}\\z"));
+    return hex.match(text).hasMatch();
+}
+
+void Settings::setBarColor(const QString &color) {
+    if (color.isEmpty() || isColor(color))
+        store(m_barColor, color.toUpper(), "barColor");
+}
+
+void Settings::setAccentColor(const QString &color) {
+    if (color.isEmpty() || isColor(color))
+        store(m_accentColor, color.toUpper(), "accentColor");
+}
+
+void Settings::setAnimateBar(bool animate) {
+    store(m_animateBar, animate, "animateBar");
+}
+
+void Settings::setAnimateCopy(bool animate) {
+    store(m_animateCopy, animate, "animateCopy");
+}
+
+void Settings::setAnimateTyping(bool animate) {
+    store(m_animateTyping, animate, "animateTyping");
+}
+
+void Settings::setLanguage(const QString &language) {
+    if (language.isEmpty() || language == QLatin1String("nl") || language == QLatin1String("en"))
+        store(m_language, language, "language");
+}
+
+void Settings::setModifiers(const QStringList &modifiers) {
+    // One fixed order, so the same keys always compare equal.
+    QStringList ordered;
+    for (const QString &name : {QStringLiteral("SUPER"), QStringLiteral("CTRL"), QStringLiteral("ALT"), QStringLiteral("SHIFT")})
+        if (modifiers.contains(name))
+            ordered << name;
+    if (ordered.size() >= FewestModifiers)
+        store(m_modifiers, ordered, "modifiers");
+}
+
+void Settings::setHistoryKey(const QString &key) {
+    const QString upper = key.toUpper();
+    if (upper.size() == 1 && upper.at(0) >= u'A' && upper.at(0) <= u'Z')
+        store(m_historyKey, upper, "historyKey");
+}
+
+void Settings::setDiscoverable(bool discoverable) {
+    store(m_discoverable, discoverable, "discoverable");
+}
+
+bool Settings::takeFirstStart() {
+    if (m_file.value("started").toBool())
+        return false;
+    m_file.setValue("started", true);
+    return true;
+}
+
+template <typename Value> void Settings::store(Value &member, const Value &value, const char *key) {
+    if (member == value)
+        return;
+    member = value;
+    m_file.setValue(key, value);
+    emit changed();
+}

@@ -1,0 +1,275 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+
+// The bar. The window keeps one size, large enough for the open grid, and only
+// the panel inside it animates: resizing a Wayland surface every frame stutters.
+OverlayWindow {
+    id: window
+
+    required property HistoryModel history
+    required property BarController controller
+    required property ClipboardMonitor clipboard
+    required property Shortcuts shortcuts
+    required property TextPaster paster
+    required property Theme theme
+    required property Settings settings
+    required property Autostart autostart
+    required property DeviceSync devices
+    required property Firewall firewall
+
+    readonly property int mode: controller.mode
+    // A device that asks goes first, because its request expires.
+    readonly property BarQuestion question: devices.requestName !== "" || !firewall.asking ? request : firewallQuestion
+    readonly property int targetWidth: {
+        if (controller.browsing)
+            return width;
+        if (mode === BarController.Question)
+            return Math.min(width, question.implicitWidth);
+        return mode === BarController.Buttons ? Math.min(width, buttons.implicitWidth) : strip.width;
+    }
+    readonly property int targetHeight: {
+        if (controller.browsing)
+            return historyView.implicitHeight;
+        if (mode === BarController.Question)
+            return question.implicitHeight;
+        return mode === BarController.Buttons ? buttons.implicitHeight : designTokens.stripHeight;
+    }
+
+    width: Math.min(designTokens.maxPanelWidth, keys.Screen.width > 0 ? keys.Screen.width - 32 : designTokens.maxPanelWidth)
+    height: 400
+    title: "Clippie"
+    grabsKeyboard: controller.browsing
+    inputArea: Qt.rect(Math.floor((width - targetWidth) / 2), 0, targetWidth, targetHeight)
+    // Shown only once it has its size: Wayland ends the app over a surface without one.
+    Component.onCompleted: visible = true
+    onKeyboardLost: controller.close()
+
+    Tokens {
+        id: designTokens
+        theme: window.theme
+        customSurface: window.settings.barColor
+        customAccent: window.settings.accentColor
+        animated: window.settings.animateBar
+    }
+
+    Item {
+        id: keys
+        anchors.fill: parent
+        focus: true
+
+        Keys.onLeftPressed: window.controller.moveLeft()
+        Keys.onRightPressed: window.controller.moveRight()
+        Keys.onUpPressed: window.controller.moveUp()
+        Keys.onDownPressed: window.controller.moveDown()
+        Keys.onEscapePressed: window.controller.close()
+        Keys.onReturnPressed: window.controller.chooseSelected()
+        Keys.onEnterPressed: window.controller.chooseSelected()
+
+        Rectangle {
+            id: panel
+            objectName: "panel"
+
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: window.targetWidth
+            height: window.targetHeight
+            clip: true
+            color: window.mode === BarController.Strip ? strip.color : designTokens.surface
+            radius: window.mode === BarController.Strip ? designTokens.radiusStrip : designTokens.radiusPanel
+            border.width: window.mode === BarController.Strip ? 0 : 1
+            border.color: designTokens.border
+            Accessible.role: Accessible.ToolBar
+            Accessible.name: "Clippie"
+
+            Behavior on width {
+                NumberAnimation {
+                    duration: designTokens.durationPanel
+                    easing.type: Easing.OutCubic
+                }
+            }
+            Behavior on height {
+                NumberAnimation {
+                    duration: designTokens.durationPanel
+                    easing.type: Easing.OutCubic
+                }
+            }
+            Behavior on radius {
+                NumberAnimation {
+                    duration: designTokens.durationPanel
+                    easing.type: Easing.OutCubic
+                }
+            }
+            Behavior on color {
+                ColorAnimation {
+                    duration: designTokens.durationFast
+                }
+            }
+
+            HoverHandler {
+                onHoveredChanged: window.controller.setHovered(hovered)
+            }
+
+            ButtonRow {
+                id: buttons
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: opacity > 0
+                opacity: window.mode === BarController.Buttons ? 1 : 0
+                enabled: window.mode === BarController.Buttons
+                tokens: designTokens
+                history: window.history
+                controller: window.controller
+                clipboard: window.clipboard
+                problem: window.history.problem || window.paster.problem || window.shortcuts.problem
+
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: designTokens.durationFast
+                    }
+                }
+            }
+
+            DeviceRequest {
+                id: request
+                objectName: "deviceRequest"
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: opacity > 0
+                opacity: window.mode === BarController.Question && window.question === this ? 1 : 0
+                enabled: window.mode === BarController.Question && window.question === this
+                tokens: designTokens
+                devices: window.devices
+
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: designTokens.durationFast
+                    }
+                }
+            }
+
+            FirewallQuestion {
+                id: firewallQuestion
+                objectName: "firewallQuestion"
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: opacity > 0
+                opacity: window.mode === BarController.Question && window.question === this ? 1 : 0
+                enabled: window.mode === BarController.Question && window.question === this && !firewall.working
+                tokens: designTokens
+                firewall: window.firewall
+
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: designTokens.durationFast
+                    }
+                }
+            }
+
+            HistoryView {
+                id: historyView
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: window.width
+                height: implicitHeight
+                visible: opacity > 0
+                opacity: window.controller.browsing ? 1 : 0
+                enabled: window.controller.browsing
+                tokens: designTokens
+                history: window.history
+                controller: window.controller
+
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: designTokens.durationFast
+                    }
+                }
+            }
+        }
+
+        // The resting bar stretches and lights up when a copy lands or is pasted; it dims while paused.
+        QtObject {
+            id: strip
+            property bool flashing: false
+            readonly property bool active: flashing || window.paster.busy
+            readonly property int width: active ? designTokens.stripActiveWidth : designTokens.stripWidth
+            readonly property color color: {
+                if (active)
+                    return designTokens.accent;
+                return window.clipboard.paused ? designTokens.stripPaused : designTokens.strip;
+            }
+        }
+        Timer {
+            id: flash
+            interval: designTokens.durationFlash
+            onTriggered: strip.flashing = false
+
+            function show(): void {
+                strip.flashing = true;
+                restart();
+            }
+        }
+        Connections {
+            target: window.history
+            function onAdded() {
+                flash.show();
+            }
+        }
+        // Keeps the light on for a moment after pastes too quick to notice.
+        Connections {
+            target: window.paster
+            function onBusyChanged() {
+                flash.show();
+            }
+        }
+        Connections {
+            target: window.clipboard
+            function onSelectionCopied(text, area) {
+                if (window.settings.animateCopy)
+                    copyFlight.fly(text, area);
+            }
+        }
+        Connections {
+            target: window.controller
+            function onSettingsRequested() {
+                settingsLoader.active = true;
+                (settingsLoader.item as SettingsWindow).requestActivate();
+            }
+        }
+
+        // Only exists while it is open, so it costs no memory in the background.
+        Loader {
+            id: settingsLoader
+            objectName: "settingsLoader"
+            active: false
+            sourceComponent: SettingsWindow {
+                theme: window.theme
+                settings: window.settings
+                autostart: window.autostart
+                shortcuts: window.shortcuts
+                devices: window.devices
+                firewall: window.firewall
+                onClosing: Qt.callLater(() => settingsLoader.active = false)
+            }
+        }
+    }
+
+    CopyFlight {
+        id: copyFlight
+        objectName: "copyFlight"
+        tokens: designTokens
+    }
+
+    // Clicking anywhere else closes the history. It sits one layer below the bar.
+    OverlayWindow {
+        objectName: "clickAway"
+        coversScreen: true
+        width: keys.Screen.width
+        height: keys.Screen.height
+        visible: window.controller.browsing
+        // Windows puts the newest window on top.
+        onVisibleChanged: if (visible)
+            window.raise()
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            onPressed: window.controller.close()
+        }
+    }
+}

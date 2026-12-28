@@ -1,0 +1,92 @@
+#include <QFile>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QUrl>
+#include <QtTest>
+#include <future>
+
+#include "autostart.h"
+#include "clipboard_monitor.h"
+#include "single_instance.h"
+#include "text_paster.h"
+
+class PlatformTests : public QObject {
+    Q_OBJECT
+
+private slots:
+    // Windows gives a text back with other line breaks than it was placed with.
+    void placedTextIsRecognised() {
+        QVERIFY(ClipboardMonitor::isSameText("a\r\nb", "a\nb"));
+        QVERIFY(ClipboardMonitor::isSameText("a\nb", "a\nb"));
+        QVERIFY(!ClipboardMonitor::isSameText("a\nb", "a b"));
+    }
+
+    void keepsOrdinaryText() {
+        QMimeData data;
+        data.setText(" hello\n");
+        QCOMPARE(ClipboardMonitor::textToKeep(&data), std::optional<QString>(" hello\n"));
+    }
+
+    void ignoresPasswordsBlankAndOversizedText() {
+        QMimeData password;
+        password.setText("hunter2");
+        password.setData("x-kde-passwordManagerHint", "secret");
+        QVERIFY(!ClipboardMonitor::textToKeep(&password));
+
+        QMimeData privateOnWindows;
+        privateOnWindows.setText("hunter2");
+        privateOnWindows.setData("application/x-qt-windows-mime;value=\"CanIncludeInClipboardHistory\"", QByteArray(4, '\0'));
+        QVERIFY(!ClipboardMonitor::textToKeep(&privateOnWindows));
+
+        QMimeData files;
+        files.setUrls({QUrl("file:///home/me/photo.png")});
+        QVERIFY(!ClipboardMonitor::textToKeep(&files));
+
+        QMimeData blank;
+        blank.setText(" \n\t");
+        QVERIFY(!ClipboardMonitor::textToKeep(&blank));
+
+        QMimeData oversized;
+        oversized.setText(QString(ClipboardMonitor::MaxTextLength + 1, 'x'));
+        QVERIFY(!ClipboardMonitor::textToKeep(&oversized));
+
+        QMimeData image;
+        image.setData("image/png", "png");
+        QVERIFY(!ClipboardMonitor::textToKeep(&image));
+        QVERIFY(!ClipboardMonitor::textToKeep(nullptr));
+    }
+
+    void typingNeverTakesLong() {
+        QCOMPARE(TextPaster::typingDelay(1), 12);
+        for (int length = 1; length <= TextPaster::MaxTypedLength; ++length)
+            QVERIFY(TextPaster::typingDelay(length) >= 1 && TextPaster::typingDelay(length) * length <= 700);
+    }
+
+    void autostartIsUnavailableFromABuildFolder() {
+        QTemporaryDir directory;
+        QFile cache(directory.filePath("CMakeCache.txt"));
+        QVERIFY(cache.open(QIODevice::WriteOnly));
+        QVERIFY(!Autostart(directory.path(), directory.filePath("clippie")).available());
+    }
+
+    void secondLaunchHandsOverItsCommand() {
+        QTemporaryDir directory;
+#ifdef Q_OS_WIN
+        const QString socket = QStringLiteral("clippie-test-") + QFileInfo(directory.path()).fileName();
+#else
+        const QString socket = directory.filePath("clippie.sock");
+#endif
+        QVERIFY(!SingleInstance::sendToRunning(socket, "history"));
+        SingleInstance instance(socket);
+        QVERIFY(instance.listen());
+        QSignalSpy received(&instance, &SingleInstance::commandReceived);
+        // The second launch is another process, and on Windows it waits for the first to read.
+        auto sent = std::async(std::launch::async, [&] { return SingleInstance::sendToRunning(socket, "history"); });
+        QTRY_COMPARE(received.count(), 1);
+        QVERIFY(sent.get());
+        QCOMPARE(received.at(0).at(0).toByteArray(), QByteArray("history"));
+    }
+};
+
+QTEST_MAIN(PlatformTests)
+#include "platform_tests.moc"

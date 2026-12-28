@@ -1,0 +1,208 @@
+#include <QCommandLineParser>
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QStandardPaths>
+#include <QSysInfo>
+#include <QtQml/qqmlextensionplugin.h>
+
+#include "core/bar_controller.h"
+#include "core/history_model.h"
+#include "core/history_store.h"
+#include "core/settings.h"
+#include "core/theme.h"
+#include "core/translator.h"
+#include "platform/autostart.h"
+#include "platform/clipboard_monitor.h"
+#include "platform/firewall.h"
+#include "platform/quit_signals.h"
+#include "platform/single_instance.h"
+#include "sync/device_sync.h"
+#ifdef Q_OS_WIN
+#include "platform/windows_paster.h"
+#include "platform/windows_shortcuts.h"
+using DesktopShortcuts = WindowsShortcuts;
+using DesktopPaster = WindowsPaster;
+#else
+#include "platform/hyprland_paster.h"
+#include "platform/hyprland_shortcuts.h"
+using DesktopShortcuts = HyprlandShortcuts;
+using DesktopPaster = HyprlandPaster;
+#endif
+
+Q_IMPORT_QML_PLUGIN(ClippiePlugin)
+
+namespace {
+
+constexpr auto HistoryCommand = "history";
+constexpr auto SettingsCommand = "settings";
+constexpr auto QuitCommand = "quit";
+// The app below needs a moment to get the keyboard back after the bar closes.
+constexpr int FocusReturnMs = 150;
+
+QString socketName() {
+#ifdef Q_OS_WIN
+    return QStringLiteral("clippie-") + qEnvironmentVariable("USERNAME");
+#else
+    return QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + QStringLiteral("/clippie.sock");
+#endif
+}
+
+// Set by tests. On Linux they use XDG_DATA_HOME and XDG_CONFIG_HOME, but
+// Windows has no such variables.
+QString testProfile() {
+    return qEnvironmentVariable("CLIPPIE_PROFILE_DIR");
+}
+
+QString dataFolder() {
+    return testProfile().isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) : testProfile();
+}
+
+QString settingsPath() {
+    if (!testProfile().isEmpty())
+        return testProfile() + QStringLiteral("/settings.ini");
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/clippie/settings.ini");
+}
+
+QByteArray commandFromArguments(const QCoreApplication &app) {
+    QCommandLineParser parser;
+    parser.setApplicationDescription(QStringLiteral("Clipboard history in a bar at the top of your screen."));
+    parser.addHelpOption();
+    parser.addVersionOption();
+    const QCommandLineOption history(QStringLiteral("history"), QStringLiteral("Show or hide the history (default)."));
+    const QCommandLineOption quit(QStringLiteral("quit"), QStringLiteral("Quit the running Clippie."));
+    const QCommandLineOption settings(QStringLiteral("settings"), QStringLiteral("Open the settings."));
+    parser.addOptions({history, settings, quit});
+    parser.process(app);
+    if (parser.isSet(quit))
+        return QuitCommand;
+    return parser.isSet(settings) ? SettingsCommand : HistoryCommand;
+}
+
+} // namespace
+
+int main(int argc, char *argv[]) {
+    QGuiApplication app(argc, argv);
+    app.setApplicationName(QStringLiteral("clippie"));
+    app.setApplicationVersion(QStringLiteral(CLIPPIE_VERSION));
+    app.setDesktopFileName(QStringLiteral("clippie"));
+    // The click-away layer closes and reopens; that must never end the app.
+    app.setQuitOnLastWindowClosed(false);
+
+    const QByteArray command = commandFromArguments(app);
+    if (SingleInstance::sendToRunning(socketName(), command) || command == QuitCommand)
+        return 0;
+
+    quitOnTerminationSignals(app);
+    SingleInstance instance(socketName());
+    if (!instance.listen())
+        qWarning("could not open the command socket; a second Clippie may start");
+
+    Settings settings(settingsPath());
+    Translator translator;
+    translator.setLanguage(settings.language());
+    app.installTranslator(&translator);
+    Autostart autostart;
+    if (autostart.available() && settings.takeFirstStart())
+        autostart.setEnabled(true);
+
+    HistoryStore store;
+    const bool storeOpened = store.open(dataFolder() + QStringLiteral("/history.db"));
+    HistoryModel history(store);
+    if (!storeOpened) {
+        qWarning("history: %s", qPrintable(store.lastError()));
+        history.setProblem(QT_TRANSLATE_NOOP("HistoryModel", "Your saved history could not be opened."));
+    }
+    BarController bar;
+    ClipboardMonitor clipboard;
+    DesktopShortcuts shortcuts;
+    DesktopPaster paster(clipboard);
+    Theme theme;
+    DeviceSync devices({dataFolder(), QSysInfo::machineHostName().section(u'.', 0, 0)});
+    Firewall firewall(DeviceFinder::DefaultPort);
+
+    const auto applySettings = [&] {
+        translator.setLanguage(settings.language());
+        shortcuts.setKeys(settings.modifiers(), settings.historyKey());
+        paster.setTypingAnimated(settings.animateTyping());
+        devices.setDiscoverable(settings.discoverable());
+    };
+    applySettings();
+    QObject::connect(&settings, &Settings::changed, &app, applySettings);
+
+    bar.setClipCount(history.count());
+    QObject::connect(&history, &HistoryModel::countChanged, &bar, [&] { bar.setClipCount(history.count()); });
+    QObject::connect(&clipboard, &ClipboardMonitor::textCopied, &history, &HistoryModel::add);
+    QObject::connect(&clipboard, &ClipboardMonitor::textCopied, &devices, &DeviceSync::share);
+    QObject::connect(&devices, &DeviceSync::copyReceived, &history, [&](const QString &text, bool late) {
+        if (clipboard.paused())
+            return;
+        history.add(text);
+        // A late copy must not replace what the user copied since.
+        if (!late)
+            clipboard.setTextWithoutSaving(text);
+    });
+    QObject::connect(&history, &HistoryModel::canUndoClearChanged, &devices, [&] {
+        if (history.canUndoClear())
+            devices.forgetWaitingCopies();
+    });
+    const auto showQuestions = [&] {
+        bar.setQuestionWaiting(!devices.requestName().isEmpty() || firewall.asking());
+    };
+    QObject::connect(&devices, &DeviceSync::pairingChanged, &bar, showQuestions);
+    QObject::connect(&firewall, &Firewall::changed, &bar, showQuestions);
+    QObject::connect(&firewall, &Firewall::answered, &settings, &Settings::setFirewallAnswered);
+    QObject::connect(&firewall, &Firewall::opened, &devices, &DeviceSync::search);
+    if (!settings.firewallAnswered())
+        firewall.ask();
+    QObject::connect(&shortcuts, &Shortcuts::historyRequested, &bar, &BarController::toggleHistory);
+    QObject::connect(&bar, &BarController::chosen, &clipboard, [&](int index) {
+        const QString text = history.textAt(index);
+        if (text.isEmpty())
+            return;
+        clipboard.setText(text);
+        QTimer::singleShot(FocusReturnMs, &paster, [&paster, text] { paster.paste(text); });
+    });
+    QObject::connect(&shortcuts, &Shortcuts::pasteRequested, &paster, [&](int index) {
+        const QString text = history.textAt(index);
+        const int delay = bar.browsing() ? FocusReturnMs : 0;
+        bar.close();
+        QTimer::singleShot(delay, &paster, [&paster, text] { paster.paste(text); });
+    });
+    QObject::connect(&shortcuts, &Shortcuts::dragStarted, &clipboard, &ClipboardMonitor::beginSelection);
+    QObject::connect(&shortcuts, &Shortcuts::dragFinished, &clipboard, &ClipboardMonitor::finishSelection);
+    QObject::connect(&instance, &SingleInstance::commandReceived, &app, [&](const QByteArray &received) {
+        if (received == QuitCommand)
+            app.quit();
+        else if (received == HistoryCommand)
+            bar.toggleHistory();
+        else if (received == SettingsCommand)
+            bar.openSettings();
+    });
+
+    QQmlApplicationEngine engine;
+    engine.setInitialProperties({
+        {"history", QVariant::fromValue(&history)},
+        {"controller", QVariant::fromValue(&bar)},
+        {"clipboard", QVariant::fromValue(&clipboard)},
+        {"shortcuts", QVariant::fromValue<Shortcuts *>(&shortcuts)},
+        {"paster", QVariant::fromValue<TextPaster *>(&paster)},
+        {"theme", QVariant::fromValue(&theme)},
+        {"settings", QVariant::fromValue(&settings)},
+        {"autostart", QVariant::fromValue(&autostart)},
+        {"devices", QVariant::fromValue(&devices)},
+        {"firewall", QVariant::fromValue(&firewall)},
+    });
+    QObject::connect(&translator, &Translator::changed, &engine, [&] {
+        engine.retranslate();
+        emit history.problemChanged();
+        emit shortcuts.problemChanged();
+        emit paster.problemChanged();
+        emit devices.problemChanged();
+    });
+    engine.loadFromModule("Clippie", "Main");
+    if (engine.rootObjects().isEmpty())
+        return 1;
+    if (command == SettingsCommand)
+        bar.openSettings();
+    return app.exec();
+}

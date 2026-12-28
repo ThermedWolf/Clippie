@@ -1,0 +1,266 @@
+#include "windows_shortcuts.h"
+
+#include <QCursor>
+#include <QGuiApplication>
+#include <QHash>
+#include <QMutex>
+#include <QSet>
+#include <QStyleHints>
+#include <future>
+#include <thread>
+
+#include "chord_tracker.h"
+#include "windows_input.h"
+
+namespace {
+
+struct ModifierKey {
+    int virtualKey;
+    ChordTracker::Modifier modifier;
+};
+constexpr ModifierKey ModifierKeys[]{
+    {VK_LWIN, ChordTracker::Super},    {VK_RWIN, ChordTracker::Super},  {VK_LCONTROL, ChordTracker::Ctrl},
+    {VK_RCONTROL, ChordTracker::Ctrl}, {VK_LMENU, ChordTracker::Alt},   {VK_RMENU, ChordTracker::AltGr},
+    {VK_LSHIFT, ChordTracker::Shift},  {VK_RSHIFT, ChordTracker::Shift},
+};
+
+// Keyboards with AltGr send a left Ctrl along with it, marked by this bit.
+constexpr DWORD AltGrControlBit = 0x200;
+
+ChordTracker::Modifier modifierOf(int virtualKey) {
+    for (const ModifierKey &key : ModifierKeys)
+        if (key.virtualKey == virtualKey)
+            return key.modifier;
+    return ChordTracker::Modifier(0);
+}
+
+ChordTracker::Modifiers modifiersFrom(const QStringList &names) {
+    static const QHash<QString, ChordTracker::Modifier> known{{"SUPER", ChordTracker::Super},
+                                                              {"CTRL", ChordTracker::Ctrl},
+                                                              {"ALT", ChordTracker::Alt},
+                                                              {"SHIFT", ChordTracker::Shift}};
+    ChordTracker::Modifiers modifiers;
+    for (const QString &name : names)
+        modifiers |= known.value(name);
+    return modifiers;
+}
+
+UINT hotkeyModifiers(ChordTracker::Modifiers modifiers) {
+    return (modifiers & ChordTracker::Super ? MOD_WIN : 0) | (modifiers & ChordTracker::Ctrl ? MOD_CONTROL : 0)
+         | (modifiers & ChordTracker::Alt ? MOD_ALT : 0) | (modifiers & ChordTracker::Shift ? MOD_SHIFT : 0);
+}
+
+// Windows has no list of hotkeys, but it refuses one that is already in use.
+bool isTaken(ChordTracker::Modifiers modifiers, int key) {
+    constexpr int ProbeId = 1;
+    if (!RegisterHotKey(nullptr, ProbeId, hotkeyModifiers(modifiers), UINT(key)))
+        return true;
+    UnregisterHotKey(nullptr, ProbeId);
+    return false;
+}
+
+} // namespace
+
+// Runs on a thread of its own: Windows holds back every key and mouse movement
+// until a hook has answered, so it must never wait for the interface.
+class WindowsShortcuts::Hooks {
+public:
+    explicit Hooks(WindowsShortcuts &owner) : m_owner(owner) {
+        s_active = this;
+        std::promise<DWORD> started;
+        auto threadId = started.get_future();
+        m_thread = std::thread([this, started = std::move(started)]() mutable { run(started); });
+        m_threadId = threadId.get();
+    }
+
+    ~Hooks() {
+        PostThreadMessageW(m_threadId, WM_QUIT, 0, 0);
+        m_thread.join();
+        s_active = nullptr;
+    }
+
+    bool installed() const { return m_keyboard != nullptr; }
+
+    void setKeys(ChordTracker::Modifiers chord, int historyKey, const QSet<int> &taken) {
+        const QMutexLocker locker(&m_mutex);
+        m_tracker.setKeys(chord, historyKey, taken);
+    }
+
+private:
+    void run(std::promise<DWORD> &started) {
+        // Creates this thread's message queue, so a quit message always arrives.
+        MSG message;
+        PeekMessageW(&message, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
+        m_keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, keyboardHook, GetModuleHandleW(nullptr), 0);
+        started.set_value(GetCurrentThreadId());
+        while (GetMessageW(&message, nullptr, 0, 0) > 0)
+            DispatchMessageW(&message);
+        if (m_mouse)
+            UnhookWindowsHookEx(m_mouse);
+        if (m_keyboard)
+            UnhookWindowsHookEx(m_keyboard);
+    }
+
+    static LRESULT CALLBACK keyboardHook(int code, WPARAM message, LPARAM data) {
+        const auto &info = *reinterpret_cast<const KBDLLHOOKSTRUCT *>(data);
+        if (code == HC_ACTION && info.dwExtraInfo != WindowsInput::Marker && s_active->swallowsKey(message, info))
+            return 1;
+        return CallNextHookEx(nullptr, code, message, data);
+    }
+
+    static LRESULT CALLBACK mouseHook(int code, WPARAM message, LPARAM data) {
+        const auto &info = *reinterpret_cast<const MSLLHOOKSTRUCT *>(data);
+        if (code == HC_ACTION && info.dwExtraInfo != WindowsInput::Marker && s_active->swallowsButton(message))
+            return 1;
+        return CallNextHookEx(nullptr, code, message, data);
+    }
+
+    bool swallowsKey(WPARAM message, const KBDLLHOOKSTRUCT &info) {
+        const int key = int(info.vkCode);
+        const bool down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
+        if (key == VK_LCONTROL && (info.scanCode & AltGrControlBit))
+            return false;
+        const QMutexLocker locker(&m_mutex);
+        if (modifierOf(key))
+            return swallowsModifier(key, down);
+        if (!down)
+            return m_tracker.release(key);
+        const auto outcome = m_tracker.press(key, held(), now());
+        if (outcome.action != ChordTracker::Action::None)
+            WindowsInput::Sequence().tapUnusedKey().send();
+        if (outcome.action == ChordTracker::Action::OpenHistory)
+            tellOwner([](WindowsShortcuts &owner) { emit owner.historyRequested(); });
+        return outcome.swallow;
+    }
+
+    bool swallowsModifier(int key, bool down) {
+        bool swallow = false;
+        ChordTracker::Modifiers modifiers = held(key);
+        if (down) {
+            swallow = m_hidden.contains(key); // Only a repeat: the user never let go.
+            modifiers |= modifierOf(key);
+        } else {
+            swallow = m_hidden.remove(key);
+        }
+        watchMouse(modifiers);
+        for (const int index : m_tracker.modifiersChanged(modifiers, now()))
+            tellOwner([index](WindowsShortcuts &owner) { emit owner.pasteRequested(index); });
+        return swallow;
+    }
+
+    bool swallowsButton(WPARAM message) {
+        const QMutexLocker locker(&m_mutex);
+        if (message == WM_LBUTTONUP && m_dragging) {
+            m_dragging = false;
+            m_hiddenSince = now();
+            watchMouse(held());
+            tellOwner([](WindowsShortcuts &owner) { owner.finishDrag(); });
+            return false;
+        }
+        if (message != WM_LBUTTONDOWN)
+            return false;
+        const auto outcome = m_tracker.press(ChordTracker::DragKey, held(), now());
+        if (outcome.action != ChordTracker::Action::StartDrag)
+            return false;
+        m_dragging = true;
+        dragWithoutModifiers();
+        tellOwner([](WindowsShortcuts &owner) { owner.startDrag(); });
+        return true;
+    }
+
+    // Apps give Ctrl or Alt with a drag a meaning of their own, such as selecting
+    // a column. So the app is told that the keys went up, and then gets the click.
+    void dragWithoutModifiers() {
+        WindowsInput::Sequence sequence;
+        sequence.tapUnusedKey();
+        for (const ModifierKey &key : ModifierKeys) {
+            if (isDown(key.virtualKey)) {
+                sequence.release(key.virtualKey);
+                m_hidden << key.virtualKey;
+            }
+        }
+        sequence.pressLeftButton().send();
+        m_hiddenSince = now();
+    }
+
+    void watchMouse(ChordTracker::Modifiers modifiers) {
+        const bool watch = m_dragging || (m_tracker.usesDrag() && m_tracker.isChord(modifiers));
+        if (watch && !m_mouse) {
+            m_mouse = SetWindowsHookExW(WH_MOUSE_LL, mouseHook, GetModuleHandleW(nullptr), 0);
+        } else if (!watch && m_mouse) {
+            UnhookWindowsHookEx(m_mouse);
+            m_mouse = nullptr;
+        }
+    }
+
+    static bool isDown(int virtualKey) { return GetAsyncKeyState(virtualKey) & 0x8000; }
+    static qint64 now() { return qint64(GetTickCount64()); }
+
+    // The state comes from Windows on every key, so a release missed on the lock
+    // screen cannot leave a modifier stuck.
+    ChordTracker::Modifiers held(int except = 0) {
+        if (!m_dragging && now() - m_hiddenSince > ChordTracker::LongestWaitMs)
+            m_hidden.clear();
+        ChordTracker::Modifiers modifiers;
+        for (const ModifierKey &key : ModifierKeys)
+            if (key.virtualKey != except && (isDown(key.virtualKey) || m_hidden.contains(key.virtualKey)))
+                modifiers |= key.modifier;
+        return modifiers;
+    }
+
+    template <typename Function> void tellOwner(Function function) {
+        QMetaObject::invokeMethod(&m_owner, [&owner = m_owner, function] { function(owner); }, Qt::QueuedConnection);
+    }
+
+    // Windows passes hooks no context.
+    static inline Hooks *s_active = nullptr;
+
+    WindowsShortcuts &m_owner;
+    std::thread m_thread;
+    DWORD m_threadId = 0;
+    HHOOK m_keyboard = nullptr;
+    HHOOK m_mouse = nullptr;
+    QMutex m_mutex;
+    ChordTracker m_tracker;
+    bool m_dragging = false;
+    // Modifiers the user holds while the app was told they are up.
+    QSet<int> m_hidden;
+    qint64 m_hiddenSince = 0;
+};
+
+WindowsShortcuts::WindowsShortcuts(QObject *parent) : Shortcuts(parent), m_hooks(std::make_unique<Hooks>(*this)) {}
+
+WindowsShortcuts::~WindowsShortcuts() = default;
+
+void WindowsShortcuts::applyKeys() {
+    const auto chord = modifiersFrom(modifiers());
+    const int history = historyKey().at(0).unicode();
+    QSet<int> taken;
+    QStringList takenNames;
+    QList<int> keys{history};
+    for (int digit = 1; digit <= PasteShortcuts; ++digit)
+        keys << '0' + digit;
+    for (const int key : keys) {
+        if (isTaken(chord, key)) {
+            taken << key;
+            takenNames << QChar(key);
+        }
+    }
+    m_hooks->setKeys(chord, history, taken);
+    if (m_hooks->installed())
+        setTakenKeys(takenNames);
+    else
+        setProblem(QT_TR_NOOP("Clippie's shortcuts could not be set up."));
+}
+
+void WindowsShortcuts::startDrag() {
+    m_dragStart = QCursor::pos();
+    emit dragStarted();
+}
+
+void WindowsShortcuts::finishDrag() {
+    const QPoint end = QCursor::pos();
+    // A plain click selects nothing, and some editors copy the whole line then.
+    if ((end - m_dragStart).manhattanLength() >= QGuiApplication::styleHints()->startDragDistance())
+        emit dragFinished(QRect(m_dragStart, end).normalized());
+}

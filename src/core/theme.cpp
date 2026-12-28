@@ -1,0 +1,166 @@
+// Theme watching follows Omacut (MIT, David Heinemeier Hansson).
+#include "theme.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QPalette>
+#include <QRegularExpression>
+#include <QStyleHints>
+#include <cmath>
+
+namespace {
+
+// Without Omarchy: a dark surface and Omarchy's fallback yellow.
+const QHash<QString, QColor> &fallbackColors() {
+    static const QHash<QString, QColor> colors{
+        {"accent", QColor("#FFD60A")},  {"background", QColor("#0e0e10")}, {"foreground", QColor("#e6e6e9")},
+        {"selection", QColor("#3a3a40")}, {"muted", QColor("#5c5c66")},    {"red", QColor("#f7768e")},
+        {"green", QColor("#9ece6a")},   {"yellow", QColor("#e0af68")},     {"orange", QColor("#ff9e64")},
+        {"blue", QColor("#7aa2f7")},    {"magenta", QColor("#bb9af7")},    {"cyan", QColor("#7dcfff")},
+    };
+    return colors;
+}
+
+// Older and hand-made themes name some colors differently. Each key takes the
+// first of its other names the theme has, in the order omarchy-theme-color
+// (Omarchy's full resolver) tries them.
+const QList<QStringList> &aliases() {
+    static const QList<QStringList> aliases{
+        {"background", "bg", "color0"}, {"foreground", "fg", "color7"}, {"red", "color1"},
+        {"green", "color2"}, {"yellow", "color3"}, {"blue", "color4"}, {"magenta", "color5", "purple"},
+        {"cyan", "color6"}, {"muted", "color8", "dark_foreground"},
+        {"selection", "selection_background", "color8", "background"}, {"orange", "yellow"},
+    };
+    return aliases;
+}
+
+double luminance(const QColor &c) {
+    auto linear = [](double v) { return v <= .04045 ? v / 12.92 : std::pow((v + .055) / 1.055, 2.4); };
+    return .2126 * linear(c.redF()) + .7152 * linear(c.greenF()) + .0722 * linear(c.blueF());
+}
+
+} // namespace
+
+Theme::Theme(const QString &directory, QObject *parent)
+    : QObject(parent),
+      m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory) {
+#ifdef Q_OS_WIN
+    if (directory.isEmpty()) {
+        connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &Theme::followWindows);
+        QCoreApplication::instance()->installEventFilter(this);
+        followWindows();
+        return;
+    }
+#endif
+    m_debounce.setSingleShot(true);
+    m_debounce.setInterval(80);
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
+    connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] { m_debounce.start(); });
+    connect(&m_debounce, &QTimer::timeout, this, &Theme::reload);
+
+    reload();
+}
+
+// Every `key = "#rrggbb"` in a colors.toml, quoted or bare, with or without a
+// trailing comment, and whether the theme is light: its `mode`, a light.mode
+// file beside it, or failing both a light background, as Omarchy decides it.
+Theme::Palette Theme::readThemeColors(const QString &path) {
+    Palette palette;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return palette;
+    static const QRegularExpression entry(R"re(^\s*([a-z0-9_]+)\s*=\s*(["']?)(#[0-9a-fA-F]{6}|light|dark)\2\s*(#.*)?$)re");
+    QHash<QString, QString> modes;
+    while (!file.atEnd()) {
+        const auto match = entry.match(QString::fromUtf8(file.readLine()).trimmed());
+        if (!match.hasMatch())
+            continue;
+        const QString key = match.captured(1), value = match.captured(3);
+        if (value.startsWith('#'))
+            palette.colors.insert(key, QColor(value));
+        else
+            modes.insert(key, value);
+    }
+    for (const QStringList &names : aliases())
+        for (const QString &name : names.mid(1))
+            if (!palette.colors.contains(names.first()) && palette.colors.contains(name))
+                palette.colors.insert(names.first(), palette.colors.value(name));
+
+    QString mode = modes.value("mode", modes.value("theme_type"));
+    if (mode.isEmpty() && QFileInfo::exists(QFileInfo(path).absolutePath() + "/light.mode"))
+        mode = "light";
+    if (mode.isEmpty() && palette.colors.contains("background")) {
+        const QColor background = palette.colors.value("background");
+        mode = background.red() + background.green() + background.blue() > 382 ? "light" : "dark";
+    }
+    palette.light = mode == "light";
+    return palette;
+}
+
+QColor Theme::color(const QString &key) const {
+    if (const auto it = m_colors.constFind(key); it != m_colors.constEnd())
+        return *it;
+    return fallbackColors().value(key, fallbackColors().value("foreground"));
+}
+
+QVariantMap Theme::colors() const {
+    QVariantMap colors;
+    for (auto it = fallbackColors().begin(); it != fallbackColors().end(); ++it)
+        colors.insert(it.key(), it.value());
+    for (auto it = m_colors.begin(); it != m_colors.end(); ++it)
+        colors.insert(it.key(), it.value());
+    return colors;
+}
+
+// Black or white, whichever reads on the accent (WCAG relative luminance).
+QColor Theme::accentForeground() const {
+    return luminance(accent()) > .179 ? QColor("black") : QColor("white");
+}
+
+void Theme::reload() {
+    const auto paths = m_watcher.files() + m_watcher.directories();
+    if (!paths.isEmpty())
+        m_watcher.removePaths(paths);
+
+    // A theme switch replaces symlinks and files, so watch the parents too and
+    // re-arm after every change. Watching the nearest existing ancestor means
+    // installing Omarchy later works without restarting the app.
+    QString ancestor = m_directory;
+    while (!QFileInfo::exists(ancestor) && ancestor != "/")
+        ancestor = QFileInfo(ancestor).absolutePath();
+    QStringList candidates{ancestor, QFileInfo(ancestor).absolutePath(), m_directory,
+                           m_directory + "/theme", m_directory + "/theme/colors.toml"};
+    candidates.removeDuplicates();
+    for (const auto &path : candidates)
+        if (QFileInfo::exists(path))
+            m_watcher.addPath(path);
+
+    apply(readThemeColors(m_directory + "/theme/colors.toml"));
+}
+
+void Theme::apply(const Palette &palette) {
+    const bool light = palette.colors.isEmpty() ? false : palette.light;
+    if (palette.colors != m_colors || light != m_light) {
+        m_colors = palette.colors;
+        m_light = light;
+        emit changed();
+    }
+}
+
+// The surfaces and text of Windows 11's own dark and light mode.
+void Theme::followWindows() {
+    Palette palette;
+    palette.light = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Light;
+    palette.colors = {{"background", palette.light ? QColor("#F3F3F3") : QColor("#202020")},
+                      {"foreground", palette.light ? QColor("#1A1A1A") : QColor("#FFFFFF")},
+                      {"accent", QGuiApplication::palette().color(QPalette::Accent)}};
+    apply(palette);
+}
+
+bool Theme::eventFilter(QObject *watched, QEvent *event) {
+    if (event->type() == QEvent::ApplicationPaletteChange && watched == QCoreApplication::instance())
+        followWindows();
+    return QObject::eventFilter(watched, event);
+}

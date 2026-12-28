@@ -1,0 +1,76 @@
+#pragma once
+
+#include <QObject>
+#include <QSettings>
+#include <QString>
+#include <QStringList>
+#include <QtQmlIntegration/qqmlintegration.h>
+
+// The user's choices, saved as soon as they change. Unusable values, such as
+// from a hand-edited file, are ignored and leave the previous choice in place.
+class Settings : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("Created in main.cpp")
+    // Empty colors follow the desktop theme.
+    Q_PROPERTY(QString barColor READ barColor WRITE setBarColor NOTIFY changed)
+    Q_PROPERTY(QString accentColor READ accentColor WRITE setAccentColor NOTIFY changed)
+    Q_PROPERTY(bool animateBar READ animateBar WRITE setAnimateBar NOTIFY changed)
+    Q_PROPERTY(bool animateCopy READ animateCopy WRITE setAnimateCopy NOTIFY changed)
+    Q_PROPERTY(bool animateTyping READ animateTyping WRITE setAnimateTyping NOTIFY changed)
+    // "nl", "en", or empty for the system language.
+    Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY changed)
+    // The keys held for every shortcut, as Hyprland names them.
+    Q_PROPERTY(QStringList modifiers READ modifiers WRITE setModifiers NOTIFY changed)
+    // Whether other devices on the network can see this one.
+    Q_PROPERTY(bool discoverable READ discoverable WRITE setDiscoverable NOTIFY changed)
+    Q_PROPERTY(QString historyKey READ historyKey WRITE setHistoryKey NOTIFY changed)
+
+public:
+    static constexpr int FewestModifiers = 2;
+
+    explicit Settings(const QString &path, QObject *parent = nullptr);
+
+    QString barColor() const { return m_barColor; }
+    void setBarColor(const QString &color);
+    QString accentColor() const { return m_accentColor; }
+    void setAccentColor(const QString &color);
+    bool animateBar() const { return m_animateBar; }
+    void setAnimateBar(bool animate);
+    bool animateCopy() const { return m_animateCopy; }
+    void setAnimateCopy(bool animate);
+    bool animateTyping() const { return m_animateTyping; }
+    void setAnimateTyping(bool animate);
+    QString language() const { return m_language; }
+    void setLanguage(const QString &language);
+    QStringList modifiers() const { return m_modifiers; }
+    void setModifiers(const QStringList &modifiers);
+    QString historyKey() const { return m_historyKey; }
+    void setHistoryKey(const QString &key);
+    bool discoverable() const { return m_discoverable; }
+    void setDiscoverable(bool discoverable);
+
+    static bool isColor(const QString &text);
+    // Whether the user already answered the question about the firewall.
+    bool firewallAnswered() const { return m_file.value("firewallAnswered").toBool(); }
+    void setFirewallAnswered() { m_file.setValue("firewallAnswered", true); }
+    // True once, on the first start: that is when start on boot gets its default.
+    bool takeFirstStart();
+
+signals:
+    void changed();
+
+private:
+    template <typename Value> void store(Value &member, const Value &value, const char *key);
+
+    QSettings m_file;
+    QString m_barColor;
+    QString m_accentColor;
+    bool m_animateBar = true;
+    bool m_animateCopy = true;
+    bool m_animateTyping = true;
+    QString m_language;
+    QStringList m_modifiers{QStringLiteral("CTRL"), QStringLiteral("ALT")};
+    QString m_historyKey = QStringLiteral("V");
+    bool m_discoverable = true;
+};

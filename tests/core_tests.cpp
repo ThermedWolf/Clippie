@@ -1,0 +1,333 @@
+#include <QAbstractItemModelTester>
+#include <QDirIterator>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include "bar_controller.h"
+#include "history_model.h"
+#include "chord_tracker.h"
+#include "history_store.h"
+#include "settings.h"
+#include "translator.h"
+
+class CoreTests : public QObject {
+    Q_OBJECT
+
+private:
+    QTemporaryDir m_directory;
+    int m_files = 0;
+
+    QString newPath() { return m_directory.filePath(QStringLiteral("sub/%1.db").arg(++m_files)); }
+
+    static QStringList previews(const HistoryStore &store) {
+        QStringList texts;
+        for (const ClipSummary &clip : store.recent())
+            texts << clip.preview;
+        return texts;
+    }
+
+private slots:
+    void storeKeepsNewestFirst() {
+        HistoryStore store;
+        QVERIFY(store.open(newPath()));
+        for (const char *text : {"one", "two", "three"})
+            QVERIFY(store.add(text));
+        QCOMPARE(previews(store), QStringList({"three", "two", "one"}));
+    }
+
+    void copyingAgainMovesToFront() {
+        HistoryStore store;
+        QVERIFY(store.open(newPath()));
+        for (const char *text : {"one", "two", "one"})
+            QVERIFY(store.add(text));
+        QCOMPARE(previews(store), QStringList({"one", "two"}));
+    }
+
+    void storeDropsTheOldestBeyondTheLimit() {
+        HistoryStore store;
+        QVERIFY(store.open(newPath()));
+        for (int i = 0; i <= HistoryStore::MaxClips; ++i)
+            QVERIFY(store.add(QString::number(i)));
+        const QStringList texts = previews(store);
+        QCOMPARE(texts.size(), HistoryStore::MaxClips);
+        QCOMPARE(texts.constLast(), QStringLiteral("1"));
+    }
+
+    void storeReturnsFullTextUnchanged() {
+        HistoryStore store;
+        QVERIFY(store.open(newPath()));
+        const QString text = "  '; DROP TABLE clips; -- 😀\n" + QString(2000, 'x') + "\n";
+        QVERIFY(store.add(text));
+        const auto clips = store.recent();
+        QCOMPARE(clips.size(), 1);
+        QVERIFY(clips.constFirst().preview.size() <= HistoryStore::PreviewLength);
+        QCOMPARE(store.text(clips.constFirst().id), text);
+    }
+
+    void historySurvivesReopening() {
+        const QString path = newPath();
+        {
+            HistoryStore store;
+            QVERIFY(store.open(path));
+            QVERIFY(store.add("kept"));
+        }
+        HistoryStore reopened;
+        QVERIFY(reopened.open(path));
+        QCOMPARE(previews(reopened), QStringList("kept"));
+    }
+
+    void onlyTheOwnerCanReadTheFile() {
+#ifdef Q_OS_WIN
+        QSKIP("Windows protects the profile folder with ACLs instead");
+#endif
+        const QString path = newPath();
+        HistoryStore store;
+        QVERIFY(store.open(path));
+        constexpr auto others = QFile::ReadGroup | QFile::WriteGroup | QFile::ReadOther | QFile::WriteOther;
+        QVERIFY(!(QFileInfo(path).permissions() & others));
+    }
+
+    void openingAnUnusablePathFails() {
+        HistoryStore store;
+        const QString file = newPath();
+        QVERIFY(QFile(file).open(QIODevice::WriteOnly));
+        QVERIFY(!store.open(file + "/history.db")); // A file cannot hold a folder.
+        QVERIFY(!store.lastError().isEmpty());
+        QVERIFY(!store.add("lost"));
+    }
+
+    void clearCanBeUndone() {
+        HistoryStore store;
+        QVERIFY(store.open(newPath()));
+        HistoryModel model(store, 60000);
+        QAbstractItemModelTester tester(&model);
+        model.add("one");
+        model.add("two");
+        model.clear();
+        QCOMPARE(model.count(), 0);
+        QVERIFY(model.canUndoClear());
+        model.undoClear();
+        QCOMPARE(model.count(), 2);
+        QCOMPARE(model.textAt(0), QStringLiteral("two"));
+    }
+
+    void clearDeletesAfterTheWaitButKeepsNewCopies() {
+        HistoryStore store;
+        QVERIFY(store.open(newPath()));
+        HistoryModel model(store, 20);
+        model.add("old");
+        model.clear();
+        model.add("new");
+        QCOMPARE(model.count(), 1);
+        QTRY_VERIFY(!model.canUndoClear());
+        QCOMPARE(previews(store), QStringList("new"));
+    }
+
+    void quittingDuringTheWaitStillClears() {
+        HistoryStore store;
+        QVERIFY(store.open(newPath()));
+        {
+            HistoryModel model(store, 60000);
+            model.add("private");
+            model.clear();
+        }
+        QVERIFY(store.recent().isEmpty());
+    }
+
+    void settingsSurviveARestart() {
+        const QString path = m_directory.filePath("settings.ini");
+        {
+            Settings settings(path);
+            QVERIFY(settings.takeFirstStart());
+            QCOMPARE(settings.modifiers(), QStringList({"CTRL", "ALT"}));
+            settings.setBarColor("#aabbcc");
+            settings.setAnimateCopy(false);
+            settings.setLanguage("nl");
+            settings.setModifiers({"ALT", "SUPER"});
+            settings.setHistoryKey("b");
+        }
+        Settings reopened(path);
+        QVERIFY(!reopened.takeFirstStart());
+        QCOMPARE(reopened.barColor(), QStringLiteral("#AABBCC"));
+        QVERIFY(!reopened.animateCopy() && reopened.animateBar());
+        QCOMPARE(reopened.language(), QStringLiteral("nl"));
+        QCOMPARE(reopened.modifiers(), QStringList({"SUPER", "ALT"}));
+        QCOMPARE(reopened.historyKey(), QStringLiteral("B"));
+    }
+
+    void aRequestWaitsForTheHistoryToClose() {
+        BarController bar;
+        bar.setClipCount(3);
+        bar.toggleHistory();
+        bar.setQuestionWaiting(true);
+        QCOMPARE(bar.mode(), BarController::Row);
+        bar.close();
+        QCOMPARE(bar.mode(), BarController::Question);
+        bar.setQuestionWaiting(false);
+        QCOMPARE(bar.mode(), BarController::Strip);
+        bar.setHovered(true);
+        bar.setQuestionWaiting(false); // Nothing was waiting, so the buttons stay.
+        QCOMPARE(bar.mode(), BarController::Buttons);
+    }
+
+    void unusableSettingsAreIgnored() {
+        Settings settings(m_directory.filePath("other.ini"));
+        QSignalSpy changed(&settings, &Settings::changed);
+        settings.setBarColor("red");
+        settings.setAccentColor("#12345");
+        settings.setLanguage("fr");
+        settings.setModifiers({"CTRL"});
+        settings.setModifiers({"CTRL", "\"}) os.exit("});
+        settings.setHistoryKey("1");
+        settings.setHistoryKey("");
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(settings.modifiers(), QStringList({"CTRL", "ALT"}));
+    }
+
+    void translatesToDutchAndBack() {
+        Translator translator;
+        translator.setLanguage("nl");
+        QCOMPARE(translator.translate("", "Settings", nullptr, -1), QStringLiteral("Instellingen"));
+        translator.setLanguage("en");
+        QVERIFY(translator.translate("", "Settings", nullptr, -1).isNull());
+    }
+
+    // Catches a new or changed text that nobody translated, and leftovers.
+    void dutchCatalogMatchesTheSources() {
+        static const QRegularExpression marked(
+            "(?:qsTr|\\btr|QT_TR_NOOP)\\(\"([^\"]+)\"|QT_TRANSLATE_NOOP\\(\"\\w+\", \"([^\"]+)\"");
+        QSet<QString> used;
+        QDirIterator files(CLIPPIE_SOURCE_DIR "/src", {"*.qml", "*.cpp", "*.h"}, QDir::Files, QDirIterator::Subdirectories);
+        while (files.hasNext()) {
+            QFile file(files.next());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            auto matches = marked.globalMatch(QString::fromUtf8(file.readAll()));
+            while (matches.hasNext()) {
+                const auto match = matches.next();
+                used << (match.captured(1).isEmpty() ? match.captured(2) : match.captured(1));
+            }
+        }
+        QFile catalog(CLIPPIE_SOURCE_DIR "/src/i18n/nl.json");
+        QVERIFY(catalog.open(QIODevice::ReadOnly));
+        const QJsonObject texts = QJsonDocument::fromJson(catalog.readAll()).object();
+        const QStringList keys = texts.keys();
+        const QSet<QString> translated(keys.begin(), keys.end());
+        QCOMPARE(QStringList((used - translated).values()), QStringList());
+        QCOMPARE(QStringList((translated - used).values()), QStringList());
+        for (const QString &key : keys)
+            for (const char *placeholder : {"%1", "%2", "%3"})
+                QCOMPARE(texts.value(key).toString().count(placeholder), key.count(placeholder));
+    }
+
+    void shortcutsNeedExactlyTheirKeys() {
+        using Action = ChordTracker::Action;
+        const auto chord = ChordTracker::Ctrl | ChordTracker::Alt;
+        ChordTracker tracker;
+        QCOMPARE(tracker.press('V', {}, 0).action, Action::None); // No keys set yet.
+        tracker.setKeys(chord, 'V', {'3'});
+
+        QCOMPARE(tracker.press('V', ChordTracker::Ctrl, 0).action, Action::None);
+        QVERIFY(!tracker.press('V', chord | ChordTracker::Shift, 0).swallow);
+        QVERIFY(!tracker.press('1', chord | ChordTracker::AltGr, 0).swallow);
+        QVERIFY(!tracker.press('3', chord, 0).swallow); // Belongs to another program.
+        QVERIFY(!tracker.press('X', chord, 0).swallow);
+        QCOMPARE(tracker.press(ChordTracker::DragKey, chord, 0).action, Action::StartDrag);
+        QCOMPARE(tracker.press('V', chord, 0).action, Action::OpenHistory);
+        const auto repeat = tracker.press('V', {}, 0);
+        QVERIFY(repeat.swallow && repeat.action == Action::None);
+        QVERIFY(tracker.release('V') && !tracker.release('V'));
+    }
+
+    void pastesWaitForTheKeysToGoUp() {
+        const auto chord = ChordTracker::Ctrl | ChordTracker::Alt;
+        ChordTracker tracker;
+        tracker.setKeys(chord, 'V', {});
+        tracker.press('2', chord, 0);
+        tracker.release('2');
+        tracker.press('1', chord, 0);
+        QCOMPARE(tracker.modifiersChanged(ChordTracker::Ctrl, 50), QList<int>());
+        QCOMPARE(tracker.modifiersChanged({}, 60), QList<int>({1, 0}));
+        QCOMPARE(tracker.modifiersChanged({}, 70), QList<int>());
+
+        tracker.release('1');
+        tracker.press('1', chord, 0);
+        QCOMPARE(tracker.modifiersChanged({}, ChordTracker::LongestWaitMs + 1), QList<int>());
+    }
+
+    void hoverOpensAndLeavingCloses() {
+        BarController bar(10);
+        bar.setHovered(true);
+        QCOMPARE(bar.mode(), BarController::Buttons);
+        bar.setHovered(false);
+        bar.setHovered(true);
+        QTest::qWait(30);
+        QCOMPARE(bar.mode(), BarController::Buttons); // A brief slip does not close it.
+        bar.setHovered(false);
+        QTRY_COMPARE(bar.mode(), BarController::Strip);
+    }
+
+    void leavingDoesNotCloseTheHistory() {
+        BarController bar(5);
+        bar.setHovered(true);
+        bar.toggleHistory();
+        bar.setHovered(false);
+        QTest::qWait(30);
+        QCOMPARE(bar.mode(), BarController::Row);
+    }
+
+    void arrowsWalkThroughTheModes() {
+        BarController bar;
+        bar.setClipCount(12);
+        bar.toggleHistory();
+        QCOMPARE(bar.mode(), BarController::Row);
+        bar.moveDown();
+        QCOMPARE(bar.mode(), BarController::Grid);
+        bar.moveDown();
+        QCOMPARE(bar.selected(), 5);
+        bar.moveDown();
+        bar.moveDown();
+        QCOMPARE(bar.selected(), 11); // Stops at the last copy.
+        bar.moveUp();
+        bar.moveUp();
+        QCOMPARE(bar.selected(), 1);
+        bar.moveUp();
+        QCOMPARE(bar.mode(), BarController::Row);
+        bar.moveUp();
+        QCOMPARE(bar.mode(), BarController::Strip);
+    }
+
+    void selectionStaysInRange() {
+        BarController bar;
+        bar.setClipCount(2);
+        bar.toggleHistory();
+        bar.moveLeft();
+        QCOMPARE(bar.selected(), 0);
+        bar.moveRight();
+        bar.moveRight();
+        QCOMPARE(bar.selected(), 1);
+        bar.setClipCount(1);
+        QCOMPARE(bar.selected(), 0);
+    }
+
+    void choosingReportsTheCopyAndCloses() {
+        BarController bar;
+        QSignalSpy chosen(&bar, &BarController::chosen);
+        bar.toggleHistory();
+        bar.chooseSelected();
+        QCOMPARE(chosen.count(), 0); // Nothing saved yet.
+        bar.setClipCount(3);
+        bar.moveRight();
+        bar.chooseSelected();
+        QCOMPARE(chosen.count(), 1);
+        QCOMPARE(chosen.at(0).at(0).toInt(), 1);
+        QCOMPARE(bar.mode(), BarController::Strip);
+    }
+};
+
+QTEST_GUILESS_MAIN(CoreTests)
+#include "core_tests.moc"
