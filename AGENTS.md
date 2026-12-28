@@ -30,7 +30,9 @@ Commands and architecture are in `CLAUDE.md`.
 - Windows: never send plain Ctrl+C to a terminal. Without a selection it stops the running program. Windows Terminal passes on Ctrl+Shift+C as well then, so it gets Ctrl+Insert. A copy nobody asked for (`copyEveryDrag`) uses Ctrl+Insert in ordinary apps too, since they can contain a terminal.
 - Android: an accessibility service (`CopyWatcher`) notices copies, off until the user turns it on. It may only look for signs of a copy, and never keeps or sends anything else it can see. It misses some copies, so the selection menu, Share, the button and the Clippie keyboard stay.
 - Android: the app follows the phone's language and colors, so it has no settings for them.
-- Android: the signing key and its password live in `~/.local/share/clippie-android-key`, never in the project, which Syncthing and GitHub share. Never read or replace them: installed apps can only be updated with that key.
+- Android: the signing key and its password live in `~/.local/share/clippie-android-key`, never in the project, which Syncthing and GitHub share. GitHub has them only as secrets, for release builds of a tag. Never read or replace them: installed apps can only be updated with that key.
+- Updates: nothing is downloaded before the user agrees. On a computer Clippie then installs it; on Android it only downloads, and the user installs it. Copies somebody built are never checked, since no release can replace them.
+- Updates: a file without a matching SHA-256 from GitHub is never installed.
 - Android: `targetSdk` stays at 36 for now. From 37 on, Android asks a permission for the local network.
 
 ## Traps
@@ -56,6 +58,8 @@ Commands and architecture are in `CLAUDE.md`.
 - Omarchy's firewall drops broadcasts, also those from this computer itself. `DeviceFinder` therefore also calls on `127.255.255.255`, which the tests rely on.
 - Windows: `windeployqt` leaves out Qt's OpenSSL plugin and DLLs, and a missing one shows no error until the first connection. `installer_test.ps1` checks it.
 - The sync protocol exists twice: `src/sync/` and `android/.../sync/`. Change both, and run `bin/test` and `bin/android test`.
+- The Arch package is built with Omarchy's packages, which are older than Arch's. A program does not start with an older Qt than it was built with, so `PKGBUILD` also makes `pacman` refuse that.
+- After an update on Linux, the new Clippie may only start once the old one is gone. Otherwise it hands its command to the old one and quits.
 - Android: only the screen with focus and the active keyboard can read the clipboard, and reading it elsewhere gives nothing, without an error. Writing always works.
 - Android: the preview of a new copy is recognised by its view name (`clipboard_ui`), since its window has no title. A second copy while it shows gives no event, so `CopyWatcher` looks again when it closes. On Android 17 the selection menu belongs to the system and reports no taps.
 - Android: `CopyWatcher` reads the clipboard by taking the focus with an invisible window. Without `FLAG_ALT_FOCUSABLE_IM` that could close the keyboard the user is typing on.

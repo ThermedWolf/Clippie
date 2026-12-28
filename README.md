@@ -83,22 +83,26 @@ pkexec ufw allow 47653 comment clippie
 
 ### Windows
 
-Run `ClippieSetup`, which needs no administrator rights. It is in the artifacts of the latest [Windows build](https://github.com/ThermedWolf/Clippie/actions/workflows/windows.yml). It is not signed, so Windows warns about an unknown publisher: choose **More info**, then **Run anyway**.
+Run `ClippieSetup` from the latest [release](https://github.com/ThermedWolf/Clippie/releases/latest). It needs no administrator rights. It is not signed, so Windows warns about an unknown publisher: choose **More info**, then **Run anyway**.
 
 - Only the left `Alt` key counts, so `AltGr` keeps typing characters such as €.
 - Windows keeps Clippie's shortcuts out of apps that run as administrator.
 
 ### Omarchy and Arch Linux
 
+Download the file that ends in `.pkg.tar.zst` from the latest [release](https://github.com/ThermedWolf/Clippie/releases/latest) and install it with `sudo pacman -U <file>`. Or build it yourself:
+
 ```bash
 bin/package    # builds and tests a package, then prints the command that installs it
 ```
 
-`pacman` then installs what Clippie needs, updates it, and removes it with `sudo pacman -R clippie`. After an update, run `clippie --quit` and start it again. Building needs `base-devel`, `cmake` and `ninja`.
+`pacman` then installs what Clippie needs, updates it, and removes it with `sudo pacman -R clippie`. After an update by hand, run `clippie --quit` and start it again. Building needs `base-devel`, `cmake` and `ninja`.
 
 ### Android
 
-Needs Android 10 or newer. There is no download yet, so build it on a computer with the Android SDK, and connect the phone with USB debugging on:
+Needs Android 10 or newer. Download the `.apk` from the latest [release](https://github.com/ThermedWolf/Clippie/releases/latest) on your phone and open it. Android asks once whether that app may install others.
+
+Or build it on a computer with the Android SDK, and connect the phone with USB debugging on:
 
 ```bash
 bin/android install
@@ -122,15 +126,43 @@ Start Clippie from the app menu. From its first start on, it also starts when yo
 
 `clippie --history` opens or closes the history of the running app, so any desktop can bind a key to it. `clippie --settings` opens the settings and `clippie --quit` stops it.
 
+## Updates
+
+At each start, Clippie asks GitHub whether there is a newer release. If so, the bar asks whether to install it. After **Update** it downloads the file, checks that it arrived unchanged, installs it and starts again:
+
+- **Windows**: with Clippie's own installer, which shows its progress.
+- **Omarchy and Arch Linux**: with `pacman`, after your password. If your system has older versions of Qt than the release needs, `pacman` refuses and nothing changes; update your system first.
+
+After **Not now**, it asks again at the next start. A copy you built with `bin/build` or `bin/install` does not look for updates.
+
+The Android app looks when you open it. It only downloads the new version: tap the notification to install it. After an answer it waits a day before it asks again. An app you signed with another key cannot be updated this way.
+
 ## Your data
 
 Copies go only to the devices you added yourself, directly and encrypted, without a server in between. On each device they are saved unencrypted in `~/.local/share/clippie/history.db`, which only your user account can read. The key that identifies the device is beside it in `device.pem`; don't copy that file to another device.
 
-While **Let other devices find this one** is on, anyone on your network can see the name of your computer, and whether it is a laptop or a desktop, in their Clippie. With it off and no devices of your own, Clippie uses the network only while you search for devices in the settings.
+While **Let other devices find this one** is on, anyone on your network can see the name of your computer, and whether it is a laptop or a desktop, in their Clippie. With it off and no devices of your own, Clippie uses the network only while you search for devices in the settings, and to look for [updates](#updates). GitHub then sees your IP address, but nothing about you or your copies.
 
 Your settings are in `~/.config/clippie/settings.ini`. On Windows these files are in `%LOCALAPPDATA%\clippie`; uninstalling leaves them there. Clearing the history overwrites the deleted text.
 
 On Android, the history and settings are in the app's own storage, are not part of backups, and disappear when you uninstall it. The key of the phone is in Android's keystore, which it cannot leave.
+
+## Making a release
+
+1. Put the new version in `CMakeLists.txt` and `share/arch/PKGBUILD`, and merge that into `main`.
+2. Push a tag with that version, such as `v0.5.0`.
+
+[GitHub](.github/workflows/release.yml) then builds the Windows installer, the Arch package and the Android app, and publishes the release once all three are there. If a release for the tag exists already, it adds the files to that one.
+
+The Android app needs your signing key, as two secrets of the repository. Set them once, on the computer that has the key:
+
+```bash
+base64 -w0 ~/.local/share/clippie-android-key/key.p12 | gh secret set CLIPPIE_ANDROID_KEY --repo ThermedWolf/Clippie
+```
+
+```bash
+gh secret set CLIPPIE_ANDROID_PASSWORD --repo ThermedWolf/Clippie < ~/.local/share/clippie-android-key/password
+```
 
 ## Roadmap
 
