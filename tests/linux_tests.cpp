@@ -43,6 +43,12 @@ private:
         QVERIFY(file.open(QIODevice::WriteOnly) && file.write(content) == content.size());
     }
 
+    static QString writeScript(const QString &path, const QByteArray &commands) {
+        write(path, "#!/bin/sh\n" + commands);
+        QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        return path;
+    }
+
 private slots:
     void readsFirewallRules() {
         const auto allows = [](const char *rules) { return Firewall::allows(rules, 47653); };
@@ -61,16 +67,16 @@ private slots:
         QTemporaryDir directory;
         QVERIFY(QDir(directory.path()).mkpath("packages/clippie-1.0.0-1"));
         QVERIFY(QDir(directory.path()).mkpath("packages/qt6-base-6.12.1-1"));
-        // A stand-in pacman that would install these packages.
+        const QByteArray log = "'" + directory.filePath("log").toUtf8() + "'";
+        // A stand-in pacman that would install these packages, and logs the file it gets to install.
         const auto plan = [&](const QByteArray &names, int code = 0) {
             const QString path = directory.filePath("pacman-" + QString::fromLatin1(names).replace(u' ', u'_') + QString::number(code));
-            write(path, "#!/bin/sh\nprintf '%s\\n' " + names + "\nexit " + QByteArray::number(code) + "\n");
-            QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-            return path;
+            return writeScript(path, "if [ \"$2\" = --noconfirm ]; then echo \"$1 $3\" >> " + log + "; cat \"$3\" >> " + log
+                                         + "; exit; fi\nprintf '%s\\n' " + names + "\nexit " + QByteArray::number(code) + "\n");
         };
         FakeGitHub github("v2.0.0", "clippie-2.0.0-1-x86_64.pkg.tar.zst", "the package");
         const Updater::Options options{.currentVersion = "1.0.0", .folder = directory.filePath("update"),
-                                       .latestRelease = github.url("/latest"), .elevate = fakeHyprctl(directory, {}),
+                                       .latestRelease = github.url("/latest"), .elevate = writeScript(directory.filePath("elevate"), "exec \"$@\"\n"),
                                        .pacman = plan("clippie"), .packages = directory.filePath("packages")};
         Updater updater(options);
         QSignalSpy installed(&updater, &Updater::installed);
@@ -82,11 +88,25 @@ private slots:
         updater.accept();
         QTRY_COMPARE(installed.count(), 1);
         QVERIFY(!updater.asking());
-        const QString package = options.folder + "/clippie-update-x86_64.pkg.tar.zst";
-        QCOMPARE(logOf(directory), options.pacman.toUtf8() + " -U --noconfirm " + package.toUtf8() + '\n');
-        QFile file(package);
-        QVERIFY(file.open(QIODevice::ReadOnly));
-        QCOMPARE(file.readAll(), QByteArray("the package"));
+        const QList<QByteArray> lines = logOf(directory).split('\n');
+        QCOMPARE(lines.size(), 2);
+        QVERIFY(lines.at(0).startsWith("-U /") && lines.at(0).endsWith("-x86_64.pkg.tar.zst"));
+        QVERIFY(!lines.at(0).contains(directory.path().toUtf8())); // A copy the user cannot reach.
+        QCOMPARE(lines.at(1), QByteArray("the package"));
+        QVERIFY(!QFile::exists(QFileInfo(QString::fromUtf8(lines.at(0).sliced(3))).path())); // Cleaned up.
+
+        // Another program changes the download while the password is asked.
+        QFile::remove(directory.filePath("log"));
+        auto swapping = options;
+        swapping.elevate = writeScript(directory.filePath("swap"), "echo changed > \"$6\"\nexec \"$@\"\n");
+        Updater swapped(swapping);
+        QSignalSpy wrong(&swapped, &Updater::installed);
+        swapped.check();
+        QTRY_COMPARE(swapped.state(), Updater::Available);
+        swapped.accept();
+        QTRY_COMPARE(swapped.state(), Updater::Failed);
+        QCOMPARE(wrong.count(), 0);
+        QCOMPARE(logOf(directory), QByteArray());
 
         auto refusing = options;
         refusing.elevate = "false";

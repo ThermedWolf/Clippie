@@ -20,6 +20,20 @@ QNetworkRequest requestFor(const QUrl &url) {
     return request;
 }
 
+#ifndef Q_OS_WIN
+// Runs as administrator, with pacman, the package and its SHA-256. Any program of the user can
+// change the download while the password is asked. So this takes a copy that only the
+// administrator can reach, and installs that if it is still the file GitHub has.
+constexpr auto InstallScript = R"(set -e
+folder=$(mktemp -d)
+trap 'rm -rf "$folder"' EXIT
+package=$folder/clippie-x86_64.pkg.tar.zst
+cp -- "$2" "$package"
+echo "$3  $package" | sha256sum --check --status
+"$1" -U --noconfirm "$package"
+)";
+#endif
+
 } // namespace
 
 Updater::Updater(const Options &options, QObject *parent)
@@ -28,7 +42,7 @@ Updater::Updater(const Options &options, QObject *parent)
         if (status != QProcess::NormalExit || code != 0 || upgradesOthers(m_plan.readAllStandardOutput()))
             setState(SystemTooOld);
         else
-            m_process.start(m_options.elevate, {m_options.pacman, "-U", "--noconfirm", m_file.fileName()});
+            installChecked();
     });
     connect(&m_plan, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart)
@@ -148,6 +162,13 @@ void Updater::install() {
 #else
     setState(Installing);
     m_plan.start(m_options.pacman, {"-U", "--print", "--print-format", "%n", m_file.fileName()});
+#endif
+}
+
+void Updater::installChecked() {
+#ifndef Q_OS_WIN
+    m_process.start(m_options.elevate, {"/bin/sh", "-c", InstallScript, "clippie-update", m_options.pacman,
+                                        m_file.fileName(), QString::fromLatin1(m_release.sha256.toHex())});
 #endif
 }
 
