@@ -282,6 +282,25 @@ private slots:
         QCOMPARE(copied.count(), 1);
     }
 
+    void aReceivedPasswordDisappearsWhilePausedAndOnQuitting() {
+        const auto text = [] { return QGuiApplication::clipboard()->text(); };
+        ClipboardMonitor clipboard(nullptr, 300);
+        clipboard.setPrivateText("hunter2");
+        clipboard.setPaused(true);
+        copyAsPasswordManager("hunter2"); // As a clipboard keeper reports it again.
+        QTRY_COMPARE(text(), QString());
+
+        clipboard.setPrivateText("hunter3");
+        QGuiApplication::clipboard()->setText("copied by the user");
+        QTest::qWait(500);
+        QCOMPARE(text(), QStringLiteral("copied by the user"));
+        {
+            ClipboardMonitor quitting;
+            quitting.setPrivateText("hunter4");
+        }
+        QCOMPARE(text(), QString());
+    }
+
     void aDragWithoutNewSelectionCopiesNothing() {
         ClipboardMonitor clipboard;
         QSignalSpy copied(&clipboard, &ClipboardMonitor::selectionCopied);

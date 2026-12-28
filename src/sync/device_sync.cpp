@@ -26,6 +26,7 @@ constexpr int MostNearby = 50;
 // also keeps someone in between from trying until the codes happen to be equal.
 constexpr int RefusalRestMs = 30000;
 constexpr int ConfirmLimitMs = 10000;
+constexpr int OfferLimitMs = 3000;
 // After these it waits until the device calls out, or until there is a new copy.
 constexpr int RetryDelaysMs[]{1000, 5000, 20000};
 // Two connections made within this time are the two devices calling each other.
@@ -33,7 +34,7 @@ constexpr int SameMomentMs = 5000;
 
 // Field names and message types on the network.
 constexpr QLatin1StringView Type("type"), Hello("hello"), Commit("commit"), Number("number"), Reveal("reveal"),
-    Accept("accept"), Decline("decline"), Remove("remove"), Sync("sync"), Copy("copy"), PrivateCopy("private"), Confirm("confirm"),
+    Accept("accept"), Decline("decline"), Remove("remove"), Sync("sync"), Copy("copy"), PrivateCopy("private"), Offer("offer"), Want("want"), Confirm("confirm"),
     Value("value"), Name("name"), Version("version"), Known("known"), Late("late"), Sequence("sequence");
 
 QCborMap messageOf(QLatin1StringView type, const QCborValue &value = {}) {
@@ -70,6 +71,9 @@ DeviceSync::DeviceSync(const Options &options, QObject *parent)
         const bool otherIsSilent = m_pairing.asking ? !m_pairing.agreedThere : m_pairing.agreedHere;
         endPairing(otherIsSilent ? QT_TR_NOOP("%1 did not answer.") : nullptr);
     });
+    m_privateLimit.setSingleShot(true);
+    m_privateLimit.setInterval(OfferLimitMs);
+    connect(&m_privateLimit, &QTimer::timeout, this, &DeviceSync::forgetPrivateCopy);
     m_searching.setSingleShot(true);
     m_searching.setInterval(SearchMs);
     connect(&m_searching, &QTimer::timeout, this, [this] {
@@ -350,6 +354,14 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
         device.connection->send(confirmation);
         if (wanted)
             emit copyReceived(text, late);
+    } else if (type == Offer) {
+        QCborMap answer = messageOf(Want);
+        answer.insert(Sequence, message.value(Sequence));
+        if (device.sync)
+            device.connection->send(answer);
+    } else if (type == Want) {
+        if (m_privateLimit.isActive() && message.value(Sequence).toInteger() == m_privateSequence && mayHavePrivate(device))
+            device.connection->send(messageOf(PrivateCopy, m_privateCopy));
     } else if (type == PrivateCopy) {
         const QString text = message.value(Value).toString();
         if (device.sync && isUsable(text))
@@ -383,12 +395,26 @@ void DeviceSync::share(const QString &text) {
     }
 }
 
-// A message of its own, so it can never end up among the copies that wait or are
-// sent again, and a Clippie that does not know it ignores it.
+bool DeviceSync::mayHavePrivate(const Device &device) {
+    return device.sync && device.syncThere && device.sharesPrivate && device.connection;
+}
+
+// Messages of their own, so a password can never end up among the copies that
+// wait or are sent again, and a Clippie that does not know them ignores them.
 void DeviceSync::sharePrivate(const QString &text) {
+    m_privateCopy = text;
+    m_privateSequence = ++m_lastCopy;
+    m_privateLimit.start();
+    QCborMap offer = messageOf(Offer);
+    offer.insert(Sequence, m_privateSequence);
     for (const Device &device : std::as_const(m_devices))
-        if (device.sync && device.syncThere && device.sharesPrivate && device.connection)
-            device.connection->send(messageOf(PrivateCopy, text));
+        if (mayHavePrivate(device))
+            device.connection->send(offer);
+}
+
+void DeviceSync::forgetPrivateCopy() {
+    m_privateLimit.stop();
+    m_privateCopy.clear();
 }
 
 void DeviceSync::sendWaiting(Device &device) {

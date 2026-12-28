@@ -145,7 +145,11 @@ void ClipboardMonitor::copySelection() {
 }
 
 std::optional<QString> ClipboardMonitor::textToKeep(const QMimeData *data) {
-    return data && !isPrivate(*data) ? textIn(*data) : std::nullopt;
+    if (!data)
+        return std::nullopt;
+    // The mark is looked for last: a clipboard that was busy may hide it at first.
+    const auto text = textIn(*data);
+    return text && !isPrivate(*data) ? text : std::nullopt;
 }
 
 bool ClipboardMonitor::isSameText(QString placed, QString text) {
@@ -157,10 +161,9 @@ void ClipboardMonitor::readClipboard() {
     const auto notToSave = std::exchange(m_textNotToSave, std::nullopt);
     const bool dragged = m_copyRequested.isActive();
     m_copyRequested.stop();
-    if (m_paused && !dragged) {
-        stopForgetting();
+    // A password placed here still has to be followed, or it could stay forever.
+    if (m_paused && !dragged && !m_forgetPrivate.isActive())
         return;
-    }
     const QMimeData *data = systemClipboard()->mimeData(QClipboard::Clipboard);
     if (data && isPrivate(*data)) {
         privateTextFound(*data);

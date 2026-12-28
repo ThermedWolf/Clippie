@@ -126,6 +126,8 @@ int main(int argc, char *argv[]) {
         paster.setTypingAnimated(settings.animateTyping());
         devices.setDiscoverable(settings.discoverable());
         clipboard.setReportsPrivate(settings.sharePrivate());
+        if (!settings.sharePrivate())
+            devices.forgetPrivateCopy();
     };
     applySettings();
     QObject::connect(&settings, &Settings::changed, &app, applySettings);

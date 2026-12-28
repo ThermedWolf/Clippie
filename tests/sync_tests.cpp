@@ -87,6 +87,41 @@ private:
         }
     };
 
+    // Passes everything on, until the network seems to vanish: nothing arrives any
+    // more, but nobody is told that the connection is gone.
+    class Network : public QTcpServer {
+    public:
+        explicit Network(quint16 target) : m_target(target) { listen(QHostAddress::LocalHost); }
+        void setWorking(bool working) {
+            m_working = working;
+            for (const auto &way : std::as_const(m_ways))
+                pass(way.first, way.second);
+        }
+
+    protected:
+        void incomingConnection(qintptr descriptor) override {
+            auto *caller = new QTcpSocket(this), *called = new QTcpSocket(this);
+            caller->setSocketDescriptor(descriptor);
+            called->connectToHost(QHostAddress::LocalHost, m_target);
+            join(caller, called);
+            join(called, caller);
+        }
+
+    private:
+        void join(QTcpSocket *from, QTcpSocket *to) {
+            m_ways << std::pair(from, to);
+            connect(from, &QTcpSocket::readyRead, this, [this, from, to] { pass(from, to); });
+            connect(from, &QTcpSocket::disconnected, to, &QTcpSocket::disconnectFromHost);
+        }
+        void pass(QTcpSocket *from, QTcpSocket *to) {
+            if (m_working && from->bytesAvailable())
+                to->write(from->readAll());
+        }
+        quint16 m_target;
+        bool m_working = true;
+        QList<std::pair<QTcpSocket *, QTcpSocket *>> m_ways;
+    };
+
 private slots:
     void usesOpenSsl() { QCOMPARE(QSslSocket::activeBackend(), QStringLiteral("openssl")); }
 
@@ -237,7 +272,7 @@ private slots:
         orko.start();
         QCOMPARE(orko.yours(DeviceList::SharesPrivateRole), QVariant(false));
 
-        // Turning sync off covers private copies as well, on either side.
+        // Turning sync off on the other side covers private copies as well.
         orko.sync->setSharesPrivate(wiz.sync->id(), true);
         orko.sync->deviceFound(wiz.asFound());
         QTRY_VERIFY(orko.connected() && wiz.connected());
@@ -248,6 +283,41 @@ private slots:
         QTRY_VERIFY(orko.connected());
         orko.sync->share("public again");
         QTRY_COMPARE(wiz.received().last(), QStringLiteral("public again"));
+        QCOMPARE(secrets.count(), 1);
+    }
+
+    void aSleepingDeviceDoesNotGetAPrivateCopyLater() {
+        Computer orko("Orko"), wiz("Wiz");
+        Network network(wiz.sync->port());
+        FoundDevice found = wiz.asFound();
+        found.port = network.serverPort();
+        orko.sync->deviceFound(found);
+        orko.sync->add(wiz.sync->id());
+        QTRY_COMPARE(wiz.sync->requestName(), QStringLiteral("Orko"));
+        wiz.sync->acceptRequest();
+        QTRY_VERIFY(orko.sync->confirming());
+        orko.sync->confirmAdding();
+        QTRY_VERIFY(orko.connected() && wiz.connected());
+        QSignalSpy secrets(wiz.sync.get(), &DeviceSync::privateCopyReceived);
+        orko.sync->sharePrivate("hunter2");
+        QTRY_COMPARE(secrets.count(), 1);
+
+        network.setWorking(false);
+        orko.sync->sharePrivate("hunter3");
+        QTest::qWait(3500);
+        QVERIFY(orko.connected()); // It does not know better.
+        network.setWorking(true);
+        orko.sync->share("public");
+        QTRY_COMPARE(wiz.received(), QStringList("public"));
+        QTest::qWait(100);
+        QCOMPARE(secrets.count(), 1);
+
+        network.setWorking(false); // Changing one's mind while the offer is out.
+        orko.sync->sharePrivate("hunter4");
+        QTest::qWait(50);
+        orko.sync->setSharesPrivate(wiz.sync->id(), false);
+        network.setWorking(true);
+        QTest::qWait(200);
         QCOMPARE(secrets.count(), 1);
     }
 

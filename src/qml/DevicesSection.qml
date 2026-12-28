@@ -104,7 +104,7 @@ SettingsSection {
                     enabled: device.sync
                     text: qsTr("Private copies too")
                     checked: device.sharesPrivate
-                    Accessible.name: qsTr("Send private copies to %1").arg(device.name)
+                    Accessible.name: qsTr("Private copies too, for %1").arg(device.name)
                     onToggled: section.devices.setSharesPrivate(device.deviceId, checked)
                 }
             }
@@ -137,9 +137,11 @@ SettingsSection {
         visible: section.devices.yours.count > 0
         text: qsTr("Send private copies to your devices")
         checked: section.settings.sharePrivate
+        Accessible.description: sharePrivateText.text
         onToggled: section.settings.sharePrivate = checked
     }
     SettingsText {
+        id: sharePrivateText
         objectName: "sharePrivateText"
         tokens: section.tokens
         Layout.fillWidth: true

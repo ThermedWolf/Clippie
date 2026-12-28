@@ -90,7 +90,7 @@
     "Yes, add it": "Ja, toevoegen",
     "%1 accepted. Does it really show %2?": "%1 heeft geaccepteerd. Staat daar echt %2?",
     "Private copies too": "Ook privékopieën",
-    "Send private copies to %1": "Privékopieën naar %1 sturen",
     "Send private copies to your devices": "Privékopieën naar je apparaten sturen",
-    "Passwords and other copies that an app marks as private. They are never saved, and leave the other device's clipboard after %1 seconds.": "Wachtwoorden en andere kopieën die een app als privé markeert. Ze worden nooit bewaard en verdwijnen na %1 seconden van het klembord van het andere apparaat."
+    "Passwords and other copies that an app marks as private. They are never saved, and leave the other device's clipboard after %1 seconds.": "Wachtwoorden en andere kopieën die een app als privé markeert. Ze worden nooit bewaard en verdwijnen na %1 seconden van het klembord van het andere apparaat.",
+    "Private copies too, for %1": "Ook privékopieën, voor %1"
 }
