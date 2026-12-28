@@ -240,7 +240,7 @@ OverlayWindow {
             target: window.controller
             function onSettingsRequested() {
                 settingsLoader.active = true;
-                (settingsLoader.item as SettingsWindow).requestActivate();
+                window.bringForward(settingsLoader.item as SettingsWindow);
             }
         }
 

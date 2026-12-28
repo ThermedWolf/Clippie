@@ -34,6 +34,9 @@ public:
     bool ignoresPointer() const { return flags().testFlag(Qt::WindowTransparentForInput); }
     void setIgnoresPointer(bool ignores);
 
+    // Gives `window` the keyboard, also when this one has just handed it back.
+    Q_INVOKABLE void bringForward(QWindow *window);
+
 signals:
     // The user moved on to another window while this one had the keyboard.
     void keyboardLost();
