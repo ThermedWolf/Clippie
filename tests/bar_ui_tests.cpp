@@ -159,6 +159,9 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(bar.window));
         QTest::keyClick(bar.window, Qt::Key_Return);
         QVERIFY(bar.clipboard.paused());
+        QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, {}, true);
+        QCoreApplication::sendEvent(bar.window, &repeat);
+        QVERIFY(bar.clipboard.paused());
         QTest::keyClick(bar.window, Qt::Key_Escape);
         QCOMPARE(bar.controller.mode(), BarController::Strip);
         QVERIFY(!bar.window->grabsKeyboard() && !bar.item("pauseButton")->property("active").toBool());

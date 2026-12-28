@@ -151,7 +151,8 @@ private:
             return swallowsModifier(key, down);
         if (!down)
             return m_tracker.release(key);
-        const auto outcome = m_tracker.press(key, held(), now());
+        // This still tells how the key was before this event.
+        const auto outcome = m_tracker.press(key, held(), now(), isDown(key));
         locker.unlock(); // See hideModifiers.
         if (outcome.action == ChordTracker::Action::MoveInBar) {
             tellOwner([key](WindowsShortcuts &owner) { owner.reportArrow(key); });

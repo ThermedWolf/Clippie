@@ -100,6 +100,8 @@ private slots:
         QCOMPARE(taken(R"([{"modmask":12,"key":"DELETE","description":"Other"}])"), QStringList());
         QCOMPARE(taken(R"([{"modmask":12,"key":"V","submap":"resize","description":"Other"}])"), QStringList());
         QCOMPARE(taken(R"([{"modmask":12,"key":"V","description":"Clippie: clipboard history"}])"), QStringList());
+        QCOMPARE(taken(R"([{"modmask":0,"key":"LEFT"},{"modmask":0,"key":"","keycode":116},{"modmask":12,"key":"right"}])"),
+                 QStringList({"Left", "Down"}));
         QCOMPARE(taken(R"([{"modmask":12,"key":"v"},{"modmask":12,"key":"","keycode":12},{"modmask":12,"key":"mouse:272"}])"),
                  QStringList({"V", "3", "mouse:272"}));
     }
@@ -146,7 +148,7 @@ private slots:
         shortcuts.setCatchesArrows(true); // Before Hyprland has the script.
         const auto calls = [&](const char *state) { return logOf(directory).count(QByteArray("catch_arrows(") + state + ")"); };
         QTRY_COMPARE(calls("true"), 1);
-        QVERIFY(logOf(directory).contains(R"(["left"] = true)"));
+        QVERIFY(logOf(directory).contains(R"(["Left"] = true)"));
         QCOMPARE(shortcuts.problem(), QString());
         // The last wish wins, however fast the user moves.
         shortcuts.setCatchesArrows(false);
@@ -160,6 +162,23 @@ private slots:
         events->flush();
         QTRY_COMPARE(down.count(), 1);
         QCOMPARE(left.count(), 1);
+    }
+
+    void givesTheArrowsBackAfterAFailedCall() {
+        QTemporaryDir directory;
+        QLocalServer hyprland;
+        QVERIFY(hyprland.listen(directory.filePath("events")));
+        const QString hyprctl = fakeHyprctl(directory, "[]");
+        HyprlandShortcuts shortcuts(hyprctl, hyprland.fullServerName());
+        shortcuts.setKeys({"CTRL", "ALT"}, "V");
+        shortcuts.setCatchesArrows(true);
+        QTRY_VERIFY(logOf(directory).contains("catch_arrows(true)"));
+        QTest::qWait(100);
+        QVERIFY(QFile::rename(hyprctl, hyprctl + ".away"));
+        shortcuts.setCatchesArrows(false);
+        QTest::qWait(100);
+        QVERIFY(QFile::rename(hyprctl + ".away", hyprctl));
+        QTRY_VERIFY(logOf(directory).contains("catch_arrows(false)"));
     }
 
     void reportsShortcutsAndDrags() {

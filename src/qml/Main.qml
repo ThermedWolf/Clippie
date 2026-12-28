@@ -64,11 +64,12 @@ OverlayWindow {
         Keys.onUpPressed: window.controller.moveUp()
         Keys.onDownPressed: window.controller.moveDown()
         Keys.onEscapePressed: window.controller.close()
-        Keys.onReturnPressed: choose()
-        Keys.onEnterPressed: choose()
+        Keys.onReturnPressed: event => choose(event.isAutoRepeat)
+        Keys.onEnterPressed: event => choose(event.isAutoRepeat)
 
-        function choose(): void {
-            if (window.mode === BarController.Buttons)
+        function choose(repeated: bool): void {
+            // Holding Enter would pause and resume over and over.
+            if (window.mode === BarController.Buttons && !repeated)
                 buttons.pressActive();
             else
                 window.controller.chooseSelected();

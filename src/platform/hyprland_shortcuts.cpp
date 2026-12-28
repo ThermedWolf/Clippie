@@ -20,18 +20,33 @@ constexpr auto MessagePrefix = "custom>>clippie:";
 constexpr auto StopScript = "if clippie then clippie.stop() end";
 constexpr int FirstReconnectMs = 1000;
 constexpr int SlowestReconnectMs = 60000;
+constexpr int ArrowRetryMs = 1000;
 
 QString sessionScript() {
     QFile file(QStringLiteral(":/clippie/hyprland_session.lua"));
     return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
 }
 
-// The key part of a binding. Configs may name digits by keycode instead.
+// As the script calls them, by keycode. They are used on their own.
+const QHash<int, QString> &arrows() {
+    static const QHash<int, QString> names{{113, "Left"}, {114, "Right"}, {116, "Down"}};
+    return names;
+}
+
+bool isArrow(const QString &key) {
+    return arrows().values().contains(key);
+}
+
+// The key part of a binding, always spelled the same way. Configs may name keys
+// by keycode instead.
 QString keyOf(const QJsonObject &bind) {
     const int digit = bind.value("keycode").toInt() - FirstDigitKeycode + 1;
     if (digit >= 1 && digit <= Shortcuts::PasteShortcuts)
         return QString::number(digit);
     const QString key = bind.value("key").toString();
+    for (const auto [code, name] : arrows().asKeyValueRange())
+        if (bind.value("keycode").toInt() == code || key.compare(name, Qt::CaseInsensitive) == 0)
+            return name;
     return key.size() == 1 ? key.toUpper() : key;
 }
 
@@ -39,11 +54,6 @@ bool isOurKey(const QString &key, const QString &historyKey) {
     if (key == QLatin1String(Shortcuts::DragKey) || key == historyKey)
         return true;
     return key.size() == 1 && key.at(0) >= u'1' && key.at(0) <= u'9';
-}
-
-bool isArrow(const QString &key) {
-    static const QStringList arrows{"Left", "Right", "Down"};
-    return arrows.contains(key, Qt::CaseInsensitive);
 }
 
 // Missing arrow keys are no problem worth reporting: the bar works without them.
@@ -114,7 +124,19 @@ void HyprlandShortcuts::applyArrows() {
     m_adding = true;
     m_arrowsCaught = catchesArrows();
     const QString script = QStringLiteral("if clippie then clippie.catch_arrows(%1) end").arg(m_arrowsCaught ? "true" : "false");
-    Hyprctl::run(this, m_hyprctl, {"eval", script}, [this](bool, const QByteArray &) { finishRun(); });
+    Hyprctl::run(this, m_hyprctl, {"eval", script}, [this](bool told, const QByteArray &) {
+        if (told) {
+            finishRun();
+            return;
+        }
+        // The keys must not stay with the bar because of one failed call.
+        m_arrowsCaught = !m_arrowsCaught;
+        m_adding = false;
+        if (std::exchange(m_addAgain, false))
+            addShortcuts();
+        else
+            QTimer::singleShot(ArrowRetryMs, this, &HyprlandShortcuts::applyArrows);
+    });
 }
 
 QStringList HyprlandShortcuts::takenKeys(const QByteArray &bindsJson, const QStringList &modifiers,

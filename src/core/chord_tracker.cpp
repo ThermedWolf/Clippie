@@ -9,8 +9,8 @@ void ChordTracker::setKeys(Modifiers chord, int historyKey, const QSet<int> &tak
     m_waiting.clear();
 }
 
-ChordTracker::Outcome ChordTracker::press(int key, Modifiers held, qint64 now) {
-    if (m_catchesArrows && !held && (key == LeftKey || key == RightKey || key == DownKey)) {
+ChordTracker::Outcome ChordTracker::press(int key, Modifiers held, qint64 now, bool wasDown) {
+    if (m_catchesArrows && !held && !wasDown && (key == LeftKey || key == RightKey || key == DownKey)) {
         m_swallowed << key;
         return {Action::MoveInBar, true};
     }

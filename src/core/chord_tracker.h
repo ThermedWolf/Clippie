@@ -33,7 +33,9 @@ public:
     bool isChord(Modifiers held) const { return m_chord && held == m_chord; }
     bool usesDrag() const { return !m_taken.contains(DragKey); }
 
-    Outcome press(int key, Modifiers held, qint64 now);
+    // `wasDown` is whether the app already saw this key go down. It keeps such an
+    // arrow key until it goes up, or the app would never hear of that.
+    Outcome press(int key, Modifiers held, qint64 now, bool wasDown = false);
     // True when the app never saw the key go down.
     bool release(int key) { return m_swallowed.remove(key); }
     // Which copies to paste, counted from 0, now that only `held` is still down.

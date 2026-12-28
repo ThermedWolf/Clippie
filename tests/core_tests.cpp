@@ -346,6 +346,11 @@ private slots:
         tracker.setCatchesArrows(false);
         QVERIFY(tracker.release(ChordTracker::LeftKey)); // The app never saw it go down.
         QVERIFY(!tracker.press(ChordTracker::LeftKey, {}, 0).swallow);
+
+        tracker.setCatchesArrows(true); // While the user holds the key to scroll.
+        QVERIFY(!tracker.press(ChordTracker::DownKey, {}, 0, true).swallow);
+        QVERIFY(!tracker.release(ChordTracker::DownKey));
+        QVERIFY(tracker.press(ChordTracker::DownKey, {}, 0).swallow);
     }
 
     void selectionStaysInRange() {

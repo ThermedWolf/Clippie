@@ -477,6 +477,40 @@ private slots:
         QVERIFY(targetIsActive());
     }
 
+    void anArrowKeyHeldBeforeHoveringStaysWithTheApp() {
+        setEditorText(L"text");
+        RECT area{};
+        GetWindowRect(m_bar, &area);
+        key(VK_RIGHT, true);
+        moveMouse((area.left + area.right) / 2, area.top + 2);
+        QTRY_VERIFY(barHeight() > 30);
+        key(VK_RIGHT, true); // As the keyboard repeats it.
+        key(VK_RIGHT, false);
+        QTest::qWait(100);
+        QVERIFY(targetIsActive());
+        QVERIFY(!(GetAsyncKeyState(VK_RIGHT) & 0x8000));
+        moveMouse(300, EditorTop + 250);
+        QTRY_VERIFY(barHeight() < 30);
+    }
+
+    void theArrowKeysOpenTheSettings() {
+        RECT area{};
+        GetWindowRect(m_bar, &area);
+        moveMouse((area.left + area.right) / 2, area.top + 2);
+        QTRY_VERIFY(barHeight() > 30);
+        for (int i = 0; i < 3; ++i)
+            tap(VK_RIGHT);
+        QTRY_VERIFY(clippieIsActive());
+        tap(VK_DOWN);
+        HWND settings = nullptr;
+        QTRY_VERIFY((settings = windowOf(m_clippie, L"Clippie settings")));
+        QTRY_COMPARE(GetForegroundWindow(), settings);
+        moveMouse(300, EditorTop + 250);
+        tap(VK_ESCAPE);
+        QTRY_VERIFY(!windowOf(m_clippie, L"Clippie settings"));
+        focusTarget();
+    }
+
     void staysBehindFullscreenApps() {
         const auto onTop = [this] { return bool(GetWindowLongW(m_bar, GWL_EXSTYLE) & WS_EX_TOPMOST); };
         QVERIFY(onTop());
