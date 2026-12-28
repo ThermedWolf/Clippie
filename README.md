@@ -18,7 +18,7 @@ A clipboard manager for Linux, Windows and Android: a thin bar at the top of you
 - Copies that an app marks as private, as password managers do, are never saved. They are not shared either, unless you turn that on: for all your devices, or only some. The other device then clears them from its clipboard after 30 seconds. Clippie cannot recognise a password without that mark, such as one copied from a text file.
 - What you copy on one of your devices appears on the others by itself. On a computer, a small picture of the sending device drops out of the bar when a copy arrives.
 - The bar follows the colors of your Omarchy theme or of Windows, or uses colors you pick.
-- In the settings you can also turn off each animation, change the shortcuts, choose Dutch or English, and start Clippie when you log in.
+- In the settings you can also turn off each animation, change the shortcuts, choose Dutch or English, start Clippie when you log in, and quit it.
 
 These are the default shortcuts. The keys you hold and the history letter can be changed.
 

@@ -444,6 +444,19 @@ private slots:
         QCOMPARE(bar.warnings, QStringList());
     }
 
+    void theSettingsCanQuitClippie() {
+        Bar bar(1);
+        // Clippie itself ends on this signal, and the test must not.
+        QObject::disconnect(&bar.engine, &QQmlEngine::quit, nullptr, nullptr);
+        QSignalSpy quit(&bar.engine, &QQmlEngine::quit);
+        bar.controller.openSettings();
+        QQuickWindow *window = bar.settingsWindow();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        Bar::click(window, findVisual(window->contentItem(), "quitButton"));
+        QCOMPARE(quit.count(), 1);
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
     void theArrowKeysGoAlongTheTabs() {
         Bar bar(1);
         bar.controller.openSettings();
