@@ -1,6 +1,7 @@
 #include "device_sync.h"
 
 #include <QCborMap>
+#include <QDateTime>
 #include <QNetworkInformation>
 #include <QNetworkInterface>
 #include <QSettings>
@@ -42,6 +43,12 @@ QCborMap messageOf(QLatin1StringView type, const QCborValue &value = {}) {
     if (!value.isUndefined())
         message.insert(Value, value);
     return message;
+}
+
+// By the clock on the wall, because timers stand still while a computer sleeps.
+bool isWithinOfferLimit(qint64 since) {
+    const qint64 passed = QDateTime::currentMSecsSinceEpoch() - since;
+    return passed >= 0 && passed <= OfferLimitMs;
 }
 
 bool isUsable(const QString &text) {
@@ -355,16 +362,26 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
         if (wanted)
             emit copyReceived(text, late);
     } else if (type == Offer) {
+        if (!device.sync)
+            return;
+        device.wantedSequence = message.value(Sequence).toInteger();
+        device.wantedAt = QDateTime::currentMSecsSinceEpoch();
         QCborMap answer = messageOf(Want);
-        answer.insert(Sequence, message.value(Sequence));
-        if (device.sync)
-            device.connection->send(answer);
+        answer.insert(Sequence, *device.wantedSequence);
+        device.connection->send(answer);
     } else if (type == Want) {
-        if (m_privateLimit.isActive() && message.value(Sequence).toInteger() == m_privateSequence && mayHavePrivate(device))
-            device.connection->send(messageOf(PrivateCopy, m_privateCopy));
+        if (!m_privateLimit.isActive() || !isWithinOfferLimit(m_privateOfferedAt) || !mayHavePrivate(device)
+            || message.value(Sequence).toInteger() != m_privateSequence)
+            return;
+        QCborMap copy = messageOf(PrivateCopy, m_privateCopy);
+        copy.insert(Sequence, m_privateSequence);
+        device.connection->send(copy);
     } else if (type == PrivateCopy) {
         const QString text = message.value(Value).toString();
-        if (device.sync && isUsable(text))
+        // This device may have slept since it asked, and then the password is old.
+        const auto wanted = std::exchange(device.wantedSequence, std::nullopt);
+        const bool inTime = wanted && message.value(Sequence).toInteger() == *wanted && isWithinOfferLimit(device.wantedAt);
+        if (inTime && device.sync && isUsable(text))
             emit privateCopyReceived(text);
     } else if (type == Confirm) {
         device.unconfirmed.remove(message.value(Sequence).toInteger());
@@ -378,6 +395,7 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
 }
 
 void DeviceSync::share(const QString &text) {
+    forgetPrivateCopy(); // It would arrive after this newer copy and replace it.
     const auto ids = m_devices.keys();
     for (const QString &id : ids) {
         Device &device = m_devices[id];
@@ -404,6 +422,7 @@ bool DeviceSync::mayHavePrivate(const Device &device) {
 void DeviceSync::sharePrivate(const QString &text) {
     m_privateCopy = text;
     m_privateSequence = ++m_lastCopy;
+    m_privateOfferedAt = QDateTime::currentMSecsSinceEpoch();
     m_privateLimit.start();
     QCborMap offer = messageOf(Offer);
     offer.insert(Sequence, m_privateSequence);

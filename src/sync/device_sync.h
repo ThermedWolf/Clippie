@@ -8,6 +8,7 @@
 #include <QTcpServer>
 #include <QTimer>
 #include <QtQmlIntegration/qqmlintegration.h>
+#include <optional>
 
 #include "device_finder.h"
 #include "device_identity.h"
@@ -99,6 +100,9 @@ private:
         QString name;
         bool sync = true;
         bool syncThere = true;
+        // The password it was told to send, and when.
+        std::optional<qint64> wantedSequence;
+        qint64 wantedAt = 0;
         bool sharesPrivate = true; // Only counts when the user shares private copies at all.
         QHostAddress address;
         quint16 port = 0;
@@ -176,6 +180,7 @@ private:
     // The password on offer.
     QString m_privateCopy;
     qint64 m_privateSequence = 0;
+    qint64 m_privateOfferedAt = 0;
     QTimer m_privateLimit;
     DeviceList m_yours;
     DeviceList m_nearbyList;
