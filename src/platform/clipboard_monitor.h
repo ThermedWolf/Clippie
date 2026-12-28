@@ -2,7 +2,9 @@
 
 #include <QMimeData>
 #include <QObject>
+#include <QRect>
 #include <QString>
+#include <QTimer>
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <optional>
 
@@ -21,6 +23,14 @@ public:
     bool paused() const { return m_paused; }
     void setPaused(bool paused);
     void setText(const QString &text);
+    // For pasting: the text is already in the history and keeps its place there.
+    void setTextWithoutSaving(const QString &text);
+
+    // Copies what the user selects between these two calls. Apps publish their
+    // selection by themselves, so no Ctrl+C is sent; that would stop programs
+    // in a terminal.
+    void beginSelection();
+    void finishSelection(const QRect &area);
 
     // The text worth keeping, or nothing for blank, oversized, non-text and
     // password-manager copies.
@@ -29,9 +39,16 @@ public:
 signals:
     void pausedChanged();
     void textCopied(const QString &text);
+    // `area` is where on the desktop the user dragged.
+    void selectionCopied(const QString &text, const QRect &area);
 
 private:
     void readClipboard();
+    void copySelection();
 
     bool m_paused = false;
+    std::optional<QString> m_textNotToSave;
+    bool m_selectionChanged = false;
+    QRect m_selectionArea;
+    QTimer m_selectionSettle;
 };

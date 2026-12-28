@@ -16,6 +16,8 @@ class OverlayWindow : public QQuickWindow {
     Q_PROPERTY(bool grabsKeyboard READ grabsKeyboard WRITE setGrabsKeyboard NOTIFY grabsKeyboardChanged)
     // Covers the whole screen instead of docking to its top edge.
     Q_PROPERTY(bool coversScreen READ coversScreen WRITE setCoversScreen NOTIFY coversScreenChanged)
+    // Shows something without ever receiving the pointer.
+    Q_PROPERTY(bool ignoresPointer READ ignoresPointer WRITE setIgnoresPointer NOTIFY ignoresPointerChanged)
 
 public:
     explicit OverlayWindow(QWindow *parent = nullptr);
@@ -26,11 +28,14 @@ public:
     void setGrabsKeyboard(bool grabs);
     bool coversScreen() const { return m_coversScreen; }
     void setCoversScreen(bool covers);
+    bool ignoresPointer() const { return flags().testFlag(Qt::WindowTransparentForInput); }
+    void setIgnoresPointer(bool ignores);
 
 signals:
     void inputAreaChanged();
     void grabsKeyboardChanged();
     void coversScreenChanged();
+    void ignoresPointerChanged();
 
 private:
     QRect m_inputArea;

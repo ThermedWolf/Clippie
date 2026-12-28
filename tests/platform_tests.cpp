@@ -1,4 +1,6 @@
+#include <QClipboard>
 #include <QFile>
+#include <QGuiApplication>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QSignalSpy>
@@ -9,8 +11,7 @@
 #include "clipboard_monitor.h"
 #include "hyprland_shortcuts.h"
 #include "single_instance.h"
-
-using Owner = HyprlandShortcuts::Owner;
+#include "text_paster.h"
 
 class PlatformTests : public QObject {
     Q_OBJECT
@@ -61,44 +62,124 @@ private slots:
         QVERIFY(!ClipboardMonitor::textToKeep(nullptr));
     }
 
-    void recognisesWhoOwnsTheShortcut() {
-        const auto owner = &HyprlandShortcuts::historyShortcutOwner;
-        QCOMPARE(owner("[]"), Owner::Nobody);
-        QCOMPARE(owner("not json"), Owner::Nobody);
-        QCOMPARE(owner(R"([{"modmask":68,"key":"V","description":"Other"}])"), Owner::Nobody);
-        QCOMPARE(owner(R"([{"modmask":12,"key":"V","submap":"resize","description":"Other"}])"), Owner::Nobody);
-        QCOMPARE(owner(R"([{"modmask":12,"key":"v","description":"Other"}])"), Owner::SomeoneElse);
-        QCOMPARE(owner(R"([{"modmask":12,"key":"V","description":"Clippie: clipboard history"}])"), Owner::Clippie);
+    void findsShortcutsUsedByOthers() {
+        const auto taken = &HyprlandShortcuts::takenShortcuts;
+        QCOMPARE(taken("not json"), QStringList());
+        QCOMPARE(taken(R"([{"modmask":68,"key":"V","description":"Other"}])"), QStringList());
+        QCOMPARE(taken(R"([{"modmask":12,"key":"DELETE","description":"Other"}])"), QStringList());
+        QCOMPARE(taken(R"([{"modmask":12,"key":"V","submap":"resize","description":"Other"}])"), QStringList());
+        QCOMPARE(taken(R"([{"modmask":12,"key":"V","description":"Clippie: clipboard history"}])"), QStringList());
+        QCOMPARE(taken(R"([{"modmask":12,"key":"v"},{"modmask":12,"key":"","keycode":12},{"modmask":12,"key":"mouse:272"}])"),
+                 QStringList({"CTRL + ALT + V", "CTRL + ALT + 3", "CTRL + ALT + mouse:272"}));
     }
 
-    void bindsOnConnectAndAfterEveryReload() {
+    void addsShortcutsOnConnectAndAfterEveryReload() {
+        QTemporaryDir directory;
+        QLocalServer hyprland;
+        QVERIFY(hyprland.listen(directory.filePath("events")));
+        HyprlandShortcuts shortcuts(fakeHyprctl(directory, R"([{"modmask":12,"key":"3","description":"Mine"}])"),
+                                    hyprland.fullServerName());
+        QTRY_COMPARE(logOf(directory).count("clippie.start({ [\"CTRL + ALT + 3\"] = true, })"), 1);
+        QTRY_VERIFY(shortcuts.problem().contains("CTRL + ALT + 3"));
+
+        QVERIFY(hyprland.hasPendingConnections() || hyprland.waitForNewConnection(1000));
+        QLocalSocket *events = hyprland.nextPendingConnection();
+        events->write("configreloaded>>\n");
+        events->flush();
+        QTRY_COMPARE(logOf(directory).count("clippie.start({ ["), 2);
+    }
+
+    void reportsShortcutsAndDrags() {
         QTemporaryDir directory;
         QLocalServer hyprland;
         QVERIFY(hyprland.listen(directory.filePath("events")));
         HyprlandShortcuts shortcuts(fakeHyprctl(directory, "[]"), hyprland.fullServerName());
-        QSignalSpy requested(&shortcuts, &HyprlandShortcuts::historyRequested);
-        QTRY_COMPARE(logOf(directory).count("eval hl.bind"), 1);
-
+        QSignalSpy history(&shortcuts, &HyprlandShortcuts::historyRequested);
+        QSignalSpy paste(&shortcuts, &HyprlandShortcuts::pasteRequested);
+        QSignalSpy started(&shortcuts, &HyprlandShortcuts::dragStarted);
+        QSignalSpy finished(&shortcuts, &HyprlandShortcuts::dragFinished);
         QVERIFY(hyprland.hasPendingConnections() || hyprland.waitForNewConnection(1000));
         QLocalSocket *events = hyprland.nextPendingConnection();
-        events->write("workspace>>2\ncustom>>clippie:history\ncustom>>other\nconfigreloaded>>\n");
+        events->write("workspace>>2\ncustom>>clippie:history\ncustom>>other:history\ncustom>>clippie:paste 2\n"
+                      "custom>>clippie:paste 0\ncustom>>clippie:paste 10\ncustom>>clippie:paste\n"
+                      "custom>>clippie:drag-start\ncustom>>clippie:drag-end 300 200 100 180\n");
         events->flush();
-        QTRY_COMPARE(logOf(directory).count("eval hl.bind"), 2);
-        QCOMPARE(requested.count(), 1);
-        QVERIFY(shortcuts.problem().isEmpty());
+        QTRY_COMPARE(finished.count(), 1);
+        QCOMPARE(history.count(), 1);
+        QCOMPARE(paste.count(), 1);
+        QCOMPARE(paste.at(0).at(0).toInt(), 1);
+        QCOMPARE(started.count(), 1);
+        const QRect area = finished.at(0).at(0).toRect();
+        QVERIFY(area.contains(200, 190));
+        QVERIFY(area.width() >= 199 && area.height() >= 19);
     }
 
-    void leavesSomeoneElsesShortcutAlone() {
+    void choosesHowToPaste() {
+        using Method = TextPaster::Method;
+        const QByteArray editor = R"({"address":"0x1","class":"firefox","tags":[]})";
+        const QByteArray tagged = R"({"address":"0x1","class":"x","tags":["terminal*"]})";
+        const QByteArray named = R"({"address":"0x1","class":"com.mitchellh.ghostty"})";
+        QCOMPARE(TextPaster::methodFor("hi", "{}"), Method::None);
+        QCOMPARE(TextPaster::methodFor("hi", "Invalid"), Method::None);
+        QCOMPARE(TextPaster::methodFor("héllo 😀", editor), Method::Type);
+        QCOMPARE(TextPaster::methodFor("ls\n", editor), Method::Paste);
+        QCOMPARE(TextPaster::methodFor("a\tb", editor), Method::Paste);
+        QCOMPARE(TextPaster::methodFor(QString("a") + QChar::LineSeparator + "b", editor), Method::Paste);
+        QCOMPARE(TextPaster::methodFor(QString(TextPaster::MaxTypedLength + 1, 'x'), editor), Method::Paste);
+        QCOMPARE(TextPaster::methodFor("ls", tagged), Method::PasteInTerminal);
+        QCOMPARE(TextPaster::methodFor("ls", named), Method::PasteInTerminal);
+    }
+
+    void typingNeverTakesLong() {
+        QCOMPARE(TextPaster::typingDelay(1), 12);
+        for (int length = 1; length <= TextPaster::MaxTypedLength; ++length)
+            QVERIFY(TextPaster::typingDelay(length) >= 1 && TextPaster::typingDelay(length) * length <= 700);
+    }
+
+    void typesOverStdinInOrder() {
         QTemporaryDir directory;
-        QLocalServer hyprland;
-        QVERIFY(hyprland.listen(directory.filePath("events")));
-        {
-            HyprlandShortcuts shortcuts(fakeHyprctl(directory, R"([{"modmask":12,"key":"V","description":"Mine"}])"),
-                                        hyprland.fullServerName());
-            QTRY_VERIFY(!shortcuts.problem().isEmpty());
-        }
-        QTest::qWait(50);
-        QVERIFY(!logOf(directory).contains("bind("));
+        QTemporaryDir typed;
+        const QString wtype = typed.filePath("wtype");
+        QFile script(wtype);
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\necho \"$@\" >> '" + typed.filePath("arguments").toUtf8() + "'\ncat >> '"
+                     + typed.filePath("log").toUtf8() + "'\n");
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        ClipboardMonitor clipboard;
+        TextPaster paster(clipboard, fakeHyprctl(directory, R"({"address":"0x1","class":"firefox"})"), wtype);
+        paster.paste("one ");
+        paster.paste("two");
+        QVERIFY(paster.busy());
+        QTRY_VERIFY(!paster.busy());
+        QCOMPARE(logOf(typed), QByteArray("one two"));
+        QFile arguments(typed.filePath("arguments"));
+        QVERIFY(arguments.open(QIODevice::ReadOnly));
+        QVERIFY(!arguments.readAll().contains("one")); // Visible to other users.
+        QCOMPARE(paster.problem(), QString());
+    }
+
+    void pastesLongTextWithoutSavingItAgain() {
+        QTemporaryDir directory;
+        ClipboardMonitor clipboard;
+        QSignalSpy copied(&clipboard, &ClipboardMonitor::textCopied);
+        TextPaster paster(clipboard, fakeHyprctl(directory, R"({"address":"0x1","class":"foot"})"), "/bin/false");
+        paster.paste("line one\nline two");
+        QTRY_VERIFY(!paster.busy());
+        QVERIFY(logOf(directory).contains("CTRL SHIFT"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("line one\nline two"));
+        QCOMPARE(copied.count(), 0);
+        QGuiApplication::clipboard()->setText("copied by the user");
+        QTRY_COMPARE(copied.count(), 1);
+    }
+
+    void aDragWithoutNewSelectionCopiesNothing() {
+        ClipboardMonitor clipboard;
+        QSignalSpy copied(&clipboard, &ClipboardMonitor::selectionCopied);
+        clipboard.beginSelection();
+        clipboard.finishSelection({0, 0, 10, 10});
+        QTest::qWait(250);
+        QCOMPARE(copied.count(), 0);
     }
 
     void secondLaunchHandsOverItsCommand() {

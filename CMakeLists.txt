@@ -22,18 +22,27 @@ qt_add_qml_module(clippie_core
         src/core/history_store.h src/core/history_store.cpp
         src/core/theme.h src/core/theme.cpp
         src/platform/clipboard_monitor.h src/platform/clipboard_monitor.cpp
+        src/platform/hyprctl.h src/platform/hyprctl.cpp
         src/platform/hyprland_shortcuts.h src/platform/hyprland_shortcuts.cpp
         src/platform/overlay_window.h src/platform/overlay_window.cpp
+        src/platform/quit_signals.h src/platform/quit_signals.cpp
         src/platform/single_instance.h src/platform/single_instance.cpp
+        src/platform/text_paster.h src/platform/text_paster.cpp
     QML_FILES
         src/qml/Main.qml
         src/qml/BarButton.qml
         src/qml/ButtonRow.qml
         src/qml/ClipCard.qml
+        src/qml/CopyFlight.qml
         src/qml/HistoryView.qml
         src/qml/Tokens.qml
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Clippie
+)
+qt_add_resources(clippie_core session_script
+    PREFIX /clippie
+    BASE src/platform
+    FILES src/platform/hyprland_session.lua
 )
 target_include_directories(clippie_core PUBLIC src src/core src/platform)
 target_link_libraries(clippie_core PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Sql)

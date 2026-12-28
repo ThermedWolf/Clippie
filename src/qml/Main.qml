@@ -9,13 +9,14 @@ OverlayWindow {
     required property BarController controller
     required property ClipboardMonitor clipboard
     required property HyprlandShortcuts shortcuts
+    required property TextPaster paster
     required property Theme theme
 
     readonly property int mode: controller.mode
     readonly property int targetWidth: {
         if (controller.browsing)
             return width;
-        return mode === BarController.Buttons ? Math.min(width, buttons.implicitWidth) : designTokens.stripWidth;
+        return mode === BarController.Buttons ? Math.min(width, buttons.implicitWidth) : strip.width;
     }
     readonly property int targetHeight: {
         if (controller.browsing)
@@ -58,7 +59,7 @@ OverlayWindow {
             height: window.targetHeight
             clip: true
             color: window.mode === BarController.Strip ? strip.color : designTokens.surface
-            radius: window.mode === BarController.Strip ? designTokens.radiusSmall : designTokens.radius
+            radius: window.mode === BarController.Strip ? designTokens.radiusStrip : designTokens.radiusPanel
             border.width: window.mode === BarController.Strip ? 0 : 1
             border.color: designTokens.border
             Accessible.role: Accessible.ToolBar
@@ -71,6 +72,12 @@ OverlayWindow {
                 }
             }
             Behavior on height {
+                NumberAnimation {
+                    duration: designTokens.durationPanel
+                    easing.type: Easing.OutCubic
+                }
+            }
+            Behavior on radius {
                 NumberAnimation {
                     duration: designTokens.durationPanel
                     easing.type: Easing.OutCubic
@@ -96,7 +103,7 @@ OverlayWindow {
                 history: window.history
                 controller: window.controller
                 clipboard: window.clipboard
-                problem: window.history.problem || window.shortcuts.problem
+                problem: window.history.problem || window.paster.problem || window.shortcuts.problem
 
                 Behavior on opacity {
                     NumberAnimation {
@@ -125,28 +132,53 @@ OverlayWindow {
             }
         }
 
-        // The resting bar's color: dimmed while paused, briefly accented when a copy is saved.
+        // The resting bar stretches and lights up when a copy lands or is pasted; it dims while paused.
         QtObject {
             id: strip
-            property bool justSaved: false
+            property bool flashing: false
+            readonly property bool active: flashing || window.paster.busy
+            readonly property int width: active ? designTokens.stripActiveWidth : designTokens.stripWidth
             readonly property color color: {
-                if (justSaved)
+                if (active)
                     return designTokens.accent;
                 return window.clipboard.paused ? designTokens.border : designTokens.textMuted;
             }
         }
         Timer {
-            id: savedFlash
-            interval: 500
-            onTriggered: strip.justSaved = false
+            id: flash
+            interval: designTokens.durationFlash
+            onTriggered: strip.flashing = false
+
+            function show(): void {
+                strip.flashing = true;
+                restart();
+            }
         }
         Connections {
             target: window.history
             function onAdded() {
-                strip.justSaved = true;
-                savedFlash.restart();
+                flash.show();
             }
         }
+        // Keeps the light on for a moment after pastes too quick to notice.
+        Connections {
+            target: window.paster
+            function onBusyChanged() {
+                flash.show();
+            }
+        }
+        Connections {
+            target: window.clipboard
+            function onSelectionCopied(text, area) {
+                copyFlight.fly(text, area);
+            }
+        }
+    }
+
+    CopyFlight {
+        id: copyFlight
+        objectName: "copyFlight"
+        tokens: designTokens
     }
 
     // Clicking anywhere else closes the history. It sits one layer below the bar.

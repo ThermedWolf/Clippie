@@ -74,3 +74,10 @@ void OverlayWindow::setCoversScreen(bool covers) {
 #endif
     emit coversScreenChanged();
 }
+
+void OverlayWindow::setIgnoresPointer(bool ignores) {
+    if (ignoresPointer() == ignores)
+        return;
+    setFlag(Qt::WindowTransparentForInput, ignores);
+    emit ignoresPointerChanged();
+}

@@ -112,7 +112,7 @@ Item {
             bottom: parent.bottom
             bottomMargin: view.tokens.spaceLarge
         }
-        text: view.grid ? qsTr("Arrows: select    Enter: copy    Esc: close") : qsTr("← →: select    ↓: show more    ↑ or Esc: close    Enter: copy")
+        text: view.grid ? qsTr("Arrows: select    Enter: paste    Esc: close") : qsTr("← →: select    ↓: show more    ↑ or Esc: close    Enter: paste")
         textFormat: Text.PlainText
         color: view.tokens.textMuted
         font.pixelSize: view.tokens.fontMeta

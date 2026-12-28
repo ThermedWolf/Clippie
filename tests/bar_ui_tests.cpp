@@ -11,6 +11,7 @@
 #include "history_store.h"
 #include "hyprland_shortcuts.h"
 #include "overlay_window.h"
+#include "text_paster.h"
 #include "theme.h"
 
 Q_IMPORT_QML_PLUGIN(ClippiePlugin)
@@ -23,6 +24,7 @@ struct Bar {
     BarController controller{10};
     ClipboardMonitor clipboard;
     HyprlandShortcuts shortcuts;
+    TextPaster paster{clipboard};
     Theme theme{directory.path()};
     QStringList warnings;
     QQmlApplicationEngine engine;
@@ -45,6 +47,7 @@ struct Bar {
             {"controller", QVariant::fromValue(&controller)},
             {"clipboard", QVariant::fromValue(&clipboard)},
             {"shortcuts", QVariant::fromValue(&shortcuts)},
+            {"paster", QVariant::fromValue(&paster)},
             {"theme", QVariant::fromValue(&theme)},
         });
         engine.loadFromModule("Clippie", "Main");
@@ -120,6 +123,26 @@ private slots:
         const double cards = (list->property("contentWidth").toReal() + 8) / 6;
         QVERIFY(5 * cards - 8 <= list->width());
         QVERIFY(6 * cards - 8 > list->width());
+    }
+
+    void savingACopyStretchesTheStripBriefly() {
+        Bar bar(1);
+        bar.history->add("new");
+        QCOMPARE(bar.window->inputArea().width(), 168);
+        QTRY_COMPARE(bar.window->inputArea().width(), 120);
+    }
+
+    void draggedCopyFliesToTheBarAndDisappears() {
+        Bar bar(1);
+        auto *flight = bar.window->findChild<OverlayWindow *>("copyFlight");
+        QVERIFY(flight && !flight->isVisible() && flight->ignoresPointer());
+        emit bar.clipboard.selectionCopied("dragged", QRect(100, 300, 200, 40));
+        QVERIFY(flight->isVisible());
+        auto *card = flight->findChild<QQuickItem *>("flightCard");
+        QTRY_COMPARE(card->y(), 26.0);
+        QTRY_VERIFY(!flight->isVisible());
+        QCOMPARE(flight->property("text").toString(), QString());
+        QCOMPARE(bar.warnings, QStringList());
     }
 
     void emptyHistoryExplainsItself() {

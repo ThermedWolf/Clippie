@@ -10,7 +10,9 @@
 #include "core/theme.h"
 #include "platform/clipboard_monitor.h"
 #include "platform/hyprland_shortcuts.h"
+#include "platform/quit_signals.h"
 #include "platform/single_instance.h"
+#include "platform/text_paster.h"
 
 Q_IMPORT_QML_PLUGIN(ClippiePlugin)
 
@@ -18,6 +20,8 @@ namespace {
 
 constexpr auto HistoryCommand = "history";
 constexpr auto QuitCommand = "quit";
+// The app below needs a moment to get the keyboard back after the bar closes.
+constexpr int FocusReturnMs = 150;
 
 QString socketName() {
 #ifdef Q_OS_WIN
@@ -57,6 +61,7 @@ int main(int argc, char *argv[]) {
     if (SingleInstance::sendToRunning(socketName(), command) || command == QuitCommand)
         return 0;
 
+    quitOnTerminationSignals(app);
     SingleInstance instance(socketName());
     if (!instance.listen())
         qWarning("could not open the command socket; a second Clippie may start");
@@ -71,6 +76,7 @@ int main(int argc, char *argv[]) {
     BarController bar;
     ClipboardMonitor clipboard;
     HyprlandShortcuts shortcuts;
+    TextPaster paster(clipboard);
     Theme theme;
 
     bar.setClipCount(history.count());
@@ -78,9 +84,20 @@ int main(int argc, char *argv[]) {
     QObject::connect(&clipboard, &ClipboardMonitor::textCopied, &history, &HistoryModel::add);
     QObject::connect(&shortcuts, &HyprlandShortcuts::historyRequested, &bar, &BarController::toggleHistory);
     QObject::connect(&bar, &BarController::chosen, &clipboard, [&](int index) {
-        if (const QString text = history.textAt(index); !text.isEmpty())
-            clipboard.setText(text);
+        const QString text = history.textAt(index);
+        if (text.isEmpty())
+            return;
+        clipboard.setText(text);
+        QTimer::singleShot(FocusReturnMs, &paster, [&paster, text] { paster.paste(text); });
     });
+    QObject::connect(&shortcuts, &HyprlandShortcuts::pasteRequested, &paster, [&](int index) {
+        const QString text = history.textAt(index);
+        const int delay = bar.browsing() ? FocusReturnMs : 0;
+        bar.close();
+        QTimer::singleShot(delay, &paster, [&paster, text] { paster.paste(text); });
+    });
+    QObject::connect(&shortcuts, &HyprlandShortcuts::dragStarted, &clipboard, &ClipboardMonitor::beginSelection);
+    QObject::connect(&shortcuts, &HyprlandShortcuts::dragFinished, &clipboard, &ClipboardMonitor::finishSelection);
     QObject::connect(&instance, &SingleInstance::commandReceived, &app, [&](const QByteArray &received) {
         if (received == QuitCommand)
             app.quit();
@@ -94,6 +111,7 @@ int main(int argc, char *argv[]) {
         {"controller", QVariant::fromValue(&bar)},
         {"clipboard", QVariant::fromValue(&clipboard)},
         {"shortcuts", QVariant::fromValue(&shortcuts)},
+        {"paster", QVariant::fromValue(&paster)},
         {"theme", QVariant::fromValue(&theme)},
     });
     engine.loadFromModule("Clippie", "Main");

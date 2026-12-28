@@ -1,0 +1,26 @@
+#include "hyprctl.h"
+
+#include <QProcess>
+#include <QStandardPaths>
+
+QString Hyprctl::executable() {
+    if (qEnvironmentVariableIsEmpty("HYPRLAND_INSTANCE_SIGNATURE"))
+        return {};
+    return QStandardPaths::findExecutable(QStringLiteral("hyprctl"));
+}
+
+void Hyprctl::run(QObject *context, const QString &executable, const QStringList &arguments,
+                  const Finished &finished) {
+    auto *process = new QProcess(context);
+    QObject::connect(process, &QProcess::finished, context, [=](int code, QProcess::ExitStatus status) {
+        finished(code == 0 && status == QProcess::NormalExit, process->readAllStandardOutput());
+        process->deleteLater();
+    });
+    QObject::connect(process, &QProcess::errorOccurred, context, [=](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        finished(false, {});
+        process->deleteLater();
+    });
+    process->start(executable, arguments);
+}

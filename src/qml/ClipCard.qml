@@ -16,7 +16,7 @@ Rectangle {
         return isToday ? moment.toLocaleTimeString(Qt.locale(), Locale.ShortFormat) : moment.toLocaleDateString(Qt.locale(), Locale.ShortFormat);
     }
 
-    radius: tokens.radiusSmall
+    radius: tokens.radiusCard
     color: hover.hovered ? tokens.cardHover : tokens.card
     border.width: selected ? 2 : 1
     border.color: selected ? tokens.accent : tokens.border
@@ -33,6 +33,8 @@ Rectangle {
             top: parent.top
             bottom: time.top
             margins: card.tokens.spaceMedium
+            leftMargin: card.tokens.spaceLarge
+            rightMargin: card.tokens.spaceLarge
             bottomMargin: card.tokens.spaceSmall
         }
         // Copied text is never interpreted as markup.
@@ -51,6 +53,7 @@ Rectangle {
             left: parent.left
             bottom: parent.bottom
             margins: card.tokens.spaceMedium
+            leftMargin: card.tokens.spaceLarge
         }
         textFormat: Text.PlainText
         text: card.copiedLabel(card.copiedAt)

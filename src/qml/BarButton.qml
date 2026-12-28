@@ -7,14 +7,14 @@ T.Button {
     required property Tokens tokens
     property bool primary: false
 
-    implicitWidth: label.implicitWidth + 2 * tokens.spaceLarge
+    implicitWidth: label.implicitWidth + 2 * tokens.spaceExtraLarge
     implicitHeight: tokens.buttonHeight
     focusPolicy: Qt.NoFocus
     opacity: enabled ? 1 : 0.5
     Accessible.name: text
 
     background: Rectangle {
-        radius: button.tokens.radiusSmall
+        radius: button.tokens.radiusButton
         color: {
             if (button.primary)
                 return button.down || button.hovered ? Qt.darker(button.tokens.accent, 1.08) : button.tokens.accent;
