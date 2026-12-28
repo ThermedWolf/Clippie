@@ -47,6 +47,15 @@ QString socketName() {
 #endif
 }
 
+QString lockPath() {
+#ifdef Q_OS_WIN
+    const auto place = QStandardPaths::TempLocation;
+#else
+    const auto place = QStandardPaths::RuntimeLocation;
+#endif
+    return QStandardPaths::writableLocation(place) + QStringLiteral("/clippie.lock");
+}
+
 // Set by tests. On Linux they use XDG_DATA_HOME and XDG_CONFIG_HOME, but
 // Windows has no such variables.
 QString testProfile() {
@@ -89,13 +98,14 @@ int main(int argc, char *argv[]) {
     app.setQuitOnLastWindowClosed(false);
 
     const QByteArray command = commandFromArguments(app);
-    if (SingleInstance::sendToRunning(socketName(), command) || command == QuitCommand)
+    if (command == QuitCommand) {
+        SingleInstance::sendToRunning(socketName(), command);
         return 0;
-
+    }
+    SingleInstance instance(socketName(), lockPath());
+    if (!instance.becomeFirst(command))
+        return 0;
     quitOnTerminationSignals(app);
-    SingleInstance instance(socketName());
-    if (!instance.listen())
-        qWarning("could not open the command socket; a second Clippie may start");
 
     Settings settings(settingsPath());
     Translator translator;
