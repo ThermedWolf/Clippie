@@ -12,8 +12,8 @@ internal object Field {
     const val SEQUENCE = "sequence"
 }
 
-/** The picture this device gets in the settings of a computer. */
-internal const val OWN_KIND = "phone"
+/** The picture this device gets on the others. */
+internal val OWN_KIND = DeviceKind.PHONE
 
 internal object Type {
     const val HELLO = "hello"

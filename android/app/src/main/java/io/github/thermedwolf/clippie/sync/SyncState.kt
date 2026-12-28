@@ -17,17 +17,19 @@ enum class DeviceStatus { NOT_CONNECTED, CONNECTED, TURNED_OFF_THERE }
 data class YourDevice(
     val id: String,
     val name: String,
+    val kind: DeviceKind,
     val status: DeviceStatus,
     val sync: Boolean,
     val sharesPrivate: Boolean,
 )
 
-data class NearbyDevice(val id: String, val name: String)
+data class NearbyDevice(val id: String, val name: String, val kind: DeviceKind)
 
 /** The code is shown on both devices, and empty until it is known. */
 data class AskedDevice(
     val id: String,
     val name: String,
+    val kind: DeviceKind,
     val code: String,
     /** It accepted; the user still has to compare the codes here. */
     val isConfirming: Boolean,

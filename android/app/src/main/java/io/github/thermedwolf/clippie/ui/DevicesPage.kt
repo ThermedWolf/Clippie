@@ -3,6 +3,7 @@ package io.github.thermedwolf.clippie.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -82,7 +84,10 @@ private fun YourDeviceRows(device: YourDevice, sharesPrivate: Boolean, sync: Dev
         device.status == DeviceStatus.CONNECTED -> R.string.connected
         else -> R.string.not_connected
     }
-    SwitchRow(device.name, device.sync, stringResource(status)) { sync.setSync(device.id, it) }
+    val isConnected = device.sync && device.status == DeviceStatus.CONNECTED
+    SwitchRow(device.name, device.sync, stringResource(status), picture = { DevicePicture(device.kind, isConnected) }) {
+        sync.setSync(device.id, it)
+    }
     if (sharesPrivate)
         SwitchRow(stringResource(R.string.private_too), device.sharesPrivate, isEnabled = device.sync) {
             sync.setSharesPrivate(device.id, it)
@@ -108,7 +113,10 @@ private fun NearbyDevices(state: SyncState, sync: DeviceSync) {
     if (asked != null)
         AskedDeviceRows(asked, sync)
     for (device in state.nearby.filter { it.id != asked?.id })
-        ActionRow(device.name, action = stringResource(R.string.add), isEnabled = asked == null) { sync.add(device.id) }
+        ActionRow(
+            device.name, action = stringResource(R.string.add), isEnabled = asked == null,
+            picture = { DevicePicture(device.kind) },
+        ) { sync.add(device.id) }
     if (state.nearby.isEmpty() && asked == null)
         Explanation(
             if (state.isSearching) stringResource(R.string.searching)
@@ -121,7 +129,10 @@ private fun AskedDeviceRows(asked: AskedDevice, sync: DeviceSync) = Column(
     Modifier.fillMaxWidth().padding(horizontal = Space.large, vertical = Space.small), Arrangement.spacedBy(Space.small),
 ) {
     val touches = remember(asked.id) { CoveredTouches() }
-    Text(asked.name, style = MaterialTheme.typography.bodyLarge)
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.large), verticalAlignment = Alignment.CenterVertically) {
+        DevicePicture(asked.kind)
+        Text(asked.name, style = MaterialTheme.typography.bodyLarge)
+    }
     val text = when {
         asked.code.isEmpty() -> stringResource(R.string.connecting)
         asked.isConfirming -> stringResource(R.string.compare_code, asked.name, asked.code)

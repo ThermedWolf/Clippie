@@ -36,6 +36,8 @@ class PeerConnection private constructor(
     /** Proven by the other side; empty until secured. */
     var peerId = ""
         private set
+    /** What the other side says it is; for its picture only. */
+    var kind = DeviceKind.UNKNOWN
     val age get() = (System.nanoTime() - securedAt) / 1_000_000
 
     private var securedAt = 0L

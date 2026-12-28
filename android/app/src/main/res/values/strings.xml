@@ -34,6 +34,10 @@
     <string name="decline">Decline</string>
     <string name="no_devices">None yet. Add one that is on your network below.</string>
     <string name="devices_explained">What you copy there appears here by itself, and what you save here appears there.</string>
+    <string name="kind_phone">Phone</string>
+    <string name="kind_laptop">Laptop</string>
+    <string name="kind_desktop">Desktop computer</string>
+    <string name="kind_unknown">Device</string>
     <string name="connected">Connected</string>
     <string name="not_connected">Not connected</string>
     <string name="sync_off">Sync is turned off</string>

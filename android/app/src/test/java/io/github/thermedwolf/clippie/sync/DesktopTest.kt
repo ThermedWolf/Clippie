@@ -34,7 +34,7 @@ class DesktopTest {
             .map { it[1].chunked(2).map { byte -> byte.toInt(16).toByte() }.toByteArray().decodeToString() }
         val state get() = reports.lastOrNull { it[0] == "state" }.orEmpty()
         val isConnected get() = state.getOrNull(3) == "1"
-        fun asFound() = FoundDevice(id, "Desktop", port, InetAddress.getLoopbackAddress())
+        fun asFound() = FoundDevice(id, "Desktop", port, InetAddress.getLoopbackAddress(), DeviceKind.LAPTOP)
 
         override fun close() {
             commands.close()
@@ -83,6 +83,8 @@ class DesktopTest {
         phone.sync.share(text)
         desktop.share("share", text.reversed())
         eventually("both copies arrive") { desktop.received("copy") == listOf(text) && phone.copies == listOf(text.reversed()) }
+        assertEquals(DeviceKind.LAPTOP, phone.state.yours.single().kind)
+        assertEquals(listOf(DeviceKind.LAPTOP), phone.senders)
     }
 
     @Test
@@ -97,6 +99,7 @@ class DesktopTest {
         eventually("the desktop confirms") { desktop.state[1] == "confirming" }
         desktop.tell("confirm")
         eventually("both are connected") { phone.isConnected && desktop.isConnected }
+        assertEquals(DeviceKind.LAPTOP, phone.state.yours.single().kind)
     }
 
     @Test
@@ -117,6 +120,7 @@ class DesktopTest {
         eventually("both arrive") {
             desktop.received("private") == listOf("from the phone") && phone.privateCopies == listOf("from the desktop")
         }
+        assertEquals(listOf(DeviceKind.LAPTOP), phone.senders)
         assertTrue(desktop.received("copy").isEmpty() && phone.copies.isEmpty())
     }
 

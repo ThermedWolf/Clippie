@@ -31,10 +31,10 @@ class DeviceSync(
 
     /** Called on the loop. */
     interface Receiver {
-        /** [late] copies were made while this device was away. */
-        fun copyReceived(text: String, late: Boolean)
+        /** [late] copies were made while this device was away. [from] tells what sent it. */
+        fun copyReceived(text: String, late: Boolean, from: DeviceKind)
         /** Never to be saved. */
-        fun privateCopyReceived(text: String)
+        fun privateCopyReceived(text: String, from: DeviceKind)
     }
 
     val id = identity?.id.orEmpty()
@@ -68,6 +68,7 @@ class DeviceSync(
         loop.runAndWait {
             for (saved in storage.load()) {
                 devices[saved.id] = YourDeviceLink(saved.id, saved.name).apply {
+                    kind = saved.kind
                     sync = saved.sync
                     sharesPrivate = saved.sharesPrivate
                     address = saved.address
@@ -327,7 +328,7 @@ class DeviceSync(
             connection.send(
                 messageOf(
                     Type.HELLO, null,
-                    Field.VERSION to PROTOCOL_VERSION, Field.NAME to ownName, Field.KIND to OWN_KIND,
+                    Field.VERSION to PROTOCOL_VERSION, Field.NAME to ownName, Field.KIND to OWN_KIND.savedName,
                     Field.KNOWN to (peer in devices),
                 ),
             )
@@ -353,10 +354,12 @@ class DeviceSync(
             return
         }
         val name = DeviceFinder.cleanName(message[Field.NAME] as? String ?: "")
+        connection.kind = DeviceKind.fromName(message[Field.KIND] as? String)
         val device = devices[connection.peerId]
         if (device != null && message[Field.KNOWN] == true) {
             if (name.isNotEmpty())
                 device.name = name
+            device.kind = connection.kind
             adopt(device, connection)
             return
         }
@@ -474,7 +477,7 @@ class DeviceSync(
             Type.COPY -> {
                 connection.send(messageOf(Type.CONFIRM, null, Field.SEQUENCE to message.sequence))
                 if (device.sync && isUsable(message.text))
-                    receiver.copyReceived(message.text, late = message[Field.LATE] == true)
+                    receiver.copyReceived(message.text, late = message[Field.LATE] == true, device.kind)
             }
             Type.CONFIRM -> {
                 device.confirmed(message.sequence)
@@ -493,7 +496,7 @@ class DeviceSync(
                 device.wantedPassword = null
                 val isInTime = wanted != null && wanted.sequence == message.sequence && PrivateOffer.isInTime(wanted.since)
                 if (isInTime && device.sync && isUsable(message.text))
-                    receiver.privateCopyReceived(message.text)
+                    receiver.privateCopyReceived(message.text, device.kind)
             }
             Type.REMOVE -> forget(device)
         }
@@ -532,6 +535,7 @@ class DeviceSync(
         override fun paired(connection: PeerConnection, name: String) {
             val found = nearby.remove(connection.peerId)
             val device = YourDeviceLink(connection.peerId, name)
+            device.kind = connection.kind
             device.port = found?.port ?: options.port
             devices[device.id] = device
             updateNetwork()
@@ -578,7 +582,7 @@ class DeviceSync(
     private fun updateState() {
         shown.value = SyncState(
             yours = devices.values.map { it.toShown() }.sortedBy { it.name.lowercase() },
-            nearby = nearby.values.map { NearbyDevice(it.id, it.name) }.sortedBy { it.name.lowercase() },
+            nearby = nearby.values.map { NearbyDevice(it.id, it.name, it.kind) }.sortedBy { it.name.lowercase() },
             isSearching = searching != null,
             asked = pairing.asked,
             request = pairing.request,

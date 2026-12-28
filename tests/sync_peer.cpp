@@ -61,7 +61,7 @@ int main(int argc, char *argv[]) {
     std::ios::sync_with_stdio(false); // Or in_avail() does not know what is waiting.
     QCoreApplication app(argc, argv);
     const QTemporaryDir folder;
-    DeviceSync sync({folder.path(), QStringLiteral("Desktop"), 0, false});
+    DeviceSync sync({folder.path(), QStringLiteral("Desktop"), 0, false, DeviceKind::Laptop});
     sync.setDiscoverable(true);
     QObject::connect(&sync, &DeviceSync::copyReceived, &app, [](const QString &text, bool late) {
         report({late ? "late" : "copy", QString::fromLatin1(text.toUtf8().toHex())});

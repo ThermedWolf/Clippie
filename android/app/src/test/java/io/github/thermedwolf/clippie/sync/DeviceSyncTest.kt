@@ -73,6 +73,7 @@ class DeviceSyncTest {
         pair(a, b)
         a.restart()
         assertEquals("B", a.state.yours.single().name)
+        assertEquals(DeviceKind.PHONE, a.state.yours.single().kind)
         a.sync.deviceFound(b.asFound())
         eventually("both are connected") { a.isConnected && b.isConnected }
         b.sync.share("hello again")

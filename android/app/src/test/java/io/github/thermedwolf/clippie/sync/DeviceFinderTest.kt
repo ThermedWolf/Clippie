@@ -9,9 +9,18 @@ class DeviceFinderTest {
 
     @Test
     fun readsWhatItWrites() {
-        val call = DeviceFinder.readPacket(DeviceFinder.packetFor(FoundDevice(id, "Phone", 47653), asks = true))!!
-        assertEquals(FoundDevice(id, "Phone", 47653), call.device)
+        val phone = FoundDevice(id, "Phone", 47653, kind = DeviceKind.PHONE)
+        val call = DeviceFinder.readPacket(DeviceFinder.packetFor(phone, asks = true))!!
+        assertEquals(phone, call.device)
         assertEquals(true, call.asks)
+    }
+
+    @Test
+    fun acceptsKindsItDoesNotKnow() {
+        for (kind in listOf("", ""","kind":"watch"""", ""","kind":7""")) {
+            val packet = """{"clippie":1,"id":"$id","port":1$kind}"""
+            assertEquals(packet, DeviceKind.UNKNOWN, DeviceFinder.readPacket(packet.toByteArray())!!.device.kind)
+        }
     }
 
     @Test

@@ -42,21 +42,29 @@ private fun Label(title: String, detail: String?, modifier: Modifier) = Column(m
 
 /** The whole row is the switch. */
 @Composable
-fun SwitchRow(title: String, isOn: Boolean, detail: String? = null, isEnabled: Boolean = true, onChange: (Boolean) -> Unit) = Row(
+fun SwitchRow(
+    title: String, isOn: Boolean, detail: String? = null, isEnabled: Boolean = true,
+    picture: @Composable () -> Unit = {}, onChange: (Boolean) -> Unit,
+) = Row(
     Modifier.fillMaxWidth().toggleable(isOn, enabled = isEnabled, role = Role.Switch, onValueChange = onChange).heightIn(min = rowHeight)
         .padding(horizontal = Space.large, vertical = Space.small),
     Arrangement.spacedBy(Space.large), Alignment.CenterVertically,
 ) {
+    picture()
     Label(title, detail, Modifier.weight(1f))
     Switch(isOn, onCheckedChange = null, enabled = isEnabled)
 }
 
 /** Without an [action] it only tells something. */
 @Composable
-fun ActionRow(title: String, detail: String? = null, action: String? = null, isEnabled: Boolean = true, onAction: () -> Unit = {}) = Row(
+fun ActionRow(
+    title: String, detail: String? = null, action: String? = null, isEnabled: Boolean = true,
+    picture: @Composable () -> Unit = {}, onAction: () -> Unit = {},
+) = Row(
     Modifier.fillMaxWidth().heightIn(min = rowHeight).padding(horizontal = Space.large, vertical = Space.small),
     Arrangement.spacedBy(Space.large), Alignment.CenterVertically,
 ) {
+    picture()
     Label(title, detail, Modifier.weight(1f))
     if (action != null)
         OutlinedButton(onAction, enabled = isEnabled) { Text(action) }

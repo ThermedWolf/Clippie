@@ -33,6 +33,10 @@
     <string name="decline">Weigeren</string>
     <string name="no_devices">Nog geen. Voeg hieronder een apparaat op je netwerk toe.</string>
     <string name="devices_explained">Wat je daar kopieert verschijnt hier vanzelf, en wat je hier bewaart verschijnt daar.</string>
+    <string name="kind_phone">Telefoon</string>
+    <string name="kind_laptop">Laptop</string>
+    <string name="kind_desktop">Desktopcomputer</string>
+    <string name="kind_unknown">Apparaat</string>
     <string name="connected">Verbonden</string>
     <string name="not_connected">Niet verbonden</string>
     <string name="sync_off">Synchroniseren staat uit</string>

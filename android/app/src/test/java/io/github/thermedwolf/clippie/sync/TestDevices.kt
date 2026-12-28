@@ -52,6 +52,8 @@ class TestPhone(private val name: String, private val identity: DeviceIdentity? 
     val copies = CopyOnWriteArrayList<String>()
     val lateCopies = CopyOnWriteArrayList<String>()
     val privateCopies = CopyOnWriteArrayList<String>()
+    /** What each of those copies came from. */
+    val senders = CopyOnWriteArrayList<DeviceKind>()
     var sync = start()
         private set
 
@@ -77,13 +79,15 @@ class TestPhone(private val name: String, private val identity: DeviceIdentity? 
     fun blockSaving() = check(File(folder, "devices.json.new").mkdir())
     fun allowSaving() = check(File(folder, "devices.json.new").delete())
 
-    fun asFound() = FoundDevice(sync.id, name, sync.port, InetAddress.getLoopbackAddress())
+    fun asFound() = FoundDevice(sync.id, name, sync.port, InetAddress.getLoopbackAddress(), DeviceKind.PHONE)
 
-    override fun copyReceived(text: String, late: Boolean) {
+    override fun copyReceived(text: String, late: Boolean, from: DeviceKind) {
+        senders += from
         (if (late) lateCopies else copies) += text
     }
 
-    override fun privateCopyReceived(text: String) {
+    override fun privateCopyReceived(text: String, from: DeviceKind) {
+        senders += from
         privateCopies += text
     }
 
