@@ -5,11 +5,15 @@ internal object Field {
     const val TYPE = "type"
     const val VALUE = "value"
     const val NAME = "name"
+    const val KIND = "kind"
     const val VERSION = "version"
     const val KNOWN = "known"
     const val LATE = "late"
     const val SEQUENCE = "sequence"
 }
+
+/** The picture this device gets in the settings of a computer. */
+internal const val OWN_KIND = "phone"
 
 internal object Type {
     const val HELLO = "hello"

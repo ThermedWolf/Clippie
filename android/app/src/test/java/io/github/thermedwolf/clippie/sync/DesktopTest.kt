@@ -78,6 +78,7 @@ class DesktopTest {
     @Test
     fun isAddedFromThePhone() {
         addFromPhone()
+        assertEquals("phone", desktop.state[4])
         val text = "Regel één\nzweite Zeile 🎉"
         phone.sync.share(text)
         desktop.share("share", text.reversed())

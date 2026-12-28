@@ -27,7 +27,8 @@ void reportState(DeviceSync &sync) {
     const QString question = !sync.requestName().isEmpty() ? QStringLiteral("asked")
                            : sync.confirming()             ? QStringLiteral("confirming")
                                                            : QStringLiteral("-");
-    report({"state", question, code, status});
+    const auto kind = yours.count() ? yours.data(yours.index(0), DeviceList::KindRole).value<DeviceKind::Kind>() : DeviceKind::Unknown;
+    report({"state", question, code, status, DeviceKind::nameOf(kind)});
 }
 
 void obey(DeviceSync &sync, const QStringList &words) {

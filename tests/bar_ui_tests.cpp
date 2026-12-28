@@ -115,6 +115,12 @@ static QQuickItem *findVisual(QQuickItem *parent, const char *name) {
     return nullptr;
 }
 
+// Waits until the page is laid out, so its controls can be clicked.
+static void openTab(QQuickWindow *window, const char *name) {
+    Bar::click(window, findVisual(window->contentItem(), name));
+    QTest::qWait(50);
+}
+
 class BarUiTests : public QObject {
     Q_OBJECT
 
@@ -255,17 +261,17 @@ private slots:
             auto *item = window->findChild<QQuickItem *>(name);
             return item ? item : findVisual(window->contentItem(), name);
         };
-        QTRY_VERIFY(find("shortcutSummary")->mapToScene({0, 0}).y() < 2000);
-
         Bar::click(window, find("language-nl"));
         QCOMPARE(bar.settings.language(), QStringLiteral("nl"));
         Bar::click(window, find("autostartSwitch"));
         QVERIFY(bar.autostart.enabled());
+        openTab(window, "tab-appearance");
         Bar::click(window, find("animateBarSwitch"));
         Bar::click(window, find("animateCopySwitch"));
         Bar::click(window, find("animateTypingSwitch"));
         QVERIFY(!bar.settings.animateBar() && !bar.settings.animateCopy() && !bar.settings.animateTyping());
 
+        openTab(window, "tab-shortcuts");
         QVERIFY(!find("modifier-CTRL")->isEnabled()); // Two keys is the minimum.
         Bar::click(window, find("modifier-SUPER"));
         Bar::click(window, find("modifier-CTRL"));
@@ -283,6 +289,7 @@ private slots:
         QTest::keyClick(window, Qt::Key_B);
         QCOMPARE(bar.settings.historyKey(), QStringLiteral("B"));
 
+        openTab(window, "tab-appearance");
         QQuickItem *color = findVisual(find("barColor"), "customColor");
         Bar::click(window, color);
         for (const char key : QByteArray("#12ab"))
@@ -308,30 +315,53 @@ private slots:
         QCOMPARE(bar.warnings, QStringList());
     }
 
+    void theArrowKeysGoAlongTheTabs() {
+        Bar bar(1);
+        bar.controller.openSettings();
+        QQuickWindow *window = bar.settingsWindow();
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        const auto find = [&](const char *name) { return findVisual(window->contentItem(), name); };
+        QVERIFY(find("autostartSwitch") && !find("shortcutSummary"));
+        QTest::keyClick(window, Qt::Key_Tab);
+        QVERIFY(find("tab-general")->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Left); // Around to the last one.
+        QVERIFY(find("tab-shortcuts")->hasActiveFocus());
+        QVERIFY(find("shortcutSummary") && !find("autostartSwitch"));
+        QTest::keyClick(window, Qt::Key_Tab); // Into the page, past the other tabs.
+        QVERIFY(find("modifier-SUPER")->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!bar.settingsWindow());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
     void theSettingsScrollTheFullDistance() {
         Bar bar(1);
         bar.controller.openSettings();
         QQuickWindow *window = bar.settingsWindow();
         window->resize(600, 320);
         QVERIFY(QTest::qWaitForWindowExposed(window));
+        openTab(window, "tab-appearance");
         QQuickItem *page = findVisual(window->contentItem(), "settingsPage");
         const auto place = [page] { return page->property("contentY").toReal(); };
         const QPointF pointer(300, 160);
         for (int step = 0; step < 3; ++step) // Faster than the page can follow.
-            QTest::wheelEvent(window, pointer, {0, -120});
-        QTRY_COMPARE(place(), 360.0);
+            QTest::wheelEvent(window, pointer, {0, -50});
+        QTRY_COMPARE(place(), 150.0);
         QTest::wheelEvent(window, pointer, {0, 60});
-        QTRY_COMPARE(place(), 300.0);
+        QTRY_COMPARE(place(), 90.0);
         QTest::wheelEvent(window, pointer, {0, 12000});
         QTRY_COMPARE(place(), 0.0);
         QTest::wheelEvent(window, pointer, {0, -120000});
         QTRY_COMPARE(place(), page->property("contentHeight").toReal() - page->height());
+        openTab(window, "tab-shortcuts");
+        QCOMPARE(place(), 0.0); // Another page starts at its top.
         QCOMPARE(bar.warnings, QStringList());
     }
 
     void addsAndManagesADeviceInTheSettings() {
         QTemporaryDir folder;
-        DeviceSync wiz({folder.path(), "Wiz", 0, false});
+        DeviceSync wiz({folder.path(), "Wiz", 0, false, DeviceKind::Laptop});
         Bar orko(1);
         for (DeviceSync *device : {&orko.devices, &wiz})
             device->setDiscoverable(true);
@@ -339,6 +369,7 @@ private slots:
         QQuickWindow *settings = orko.settingsWindow();
         settings->resize(600, 2000);
         QVERIFY(QTest::qWaitForWindowExposed(settings));
+        openTab(settings, "tab-devices");
         const auto find = [&](const char *name) { return findVisual(settings->contentItem(), name); };
         const auto text = [&](const char *name) { return find(name) ? find(name)->property("text").toString() : QString(); };
 
@@ -356,6 +387,11 @@ private slots:
         QTest::qWait(50);
         Bar::click(settings, find("nearbyConfirm"));
         QTRY_COMPARE(text("deviceStatus"), QStringLiteral("Connected"));
+        QCOMPARE(find("devicePicture")->property("kind").toInt(), int(DeviceKind::Laptop));
+        QVERIFY(find("devicePicture")->property("lit").toBool());
+        const auto middle = [&](const char *name) { return find(name)->mapToScene({0, find(name)->height() / 2}).y(); };
+        QTRY_COMPARE(middle("deviceRemove"), middle("deviceSync"));
+        QCOMPARE(middle("devicePicture"), middle("deviceSync"));
         QVERIFY(!orko.settings.sharePrivate() && !find("deviceSharesPrivate")->isVisible());
         QVERIFY(find("sharePrivateText")->property("text").toString().contains(
             QString::number(ClipboardMonitor::PrivateTextMs / 1000)));
@@ -441,6 +477,8 @@ private slots:
         QCOMPARE(bar.controller.mode(), BarController::Strip);
 
         bar.controller.openSettings(); // Where it can still be done later.
+        QVERIFY(QTest::qWaitForWindowExposed(bar.settingsWindow()));
+        openTab(bar.settingsWindow(), "tab-devices");
         QQuickItem *settings = bar.settingsWindow()->contentItem();
         QTRY_VERIFY(findVisual(settings, "firewallAllow") && findVisual(settings, "firewallAllow")->isVisible());
         QCOMPARE(bar.warnings, QStringList());

@@ -46,6 +46,7 @@ public:
         QString name;   // How this device is called on the others.
         quint16 port = DeviceFinder::DefaultPort;
         bool findDevices = true; // Tests connect devices themselves.
+        DeviceKind::Kind kind = DeviceKind::Unknown;
     };
     explicit DeviceSync(const Options &options, QObject *parent = nullptr);
     ~DeviceSync() override;
@@ -98,6 +99,7 @@ signals:
 private:
     struct Device {
         QString name;
+        DeviceKind::Kind kind = DeviceKind::Unknown;
         bool sync = true;
         bool syncThere = true;
         // The password it was told to send, and when.

@@ -35,8 +35,10 @@ qt_add_qml_module(clippie_core
         src/platform/shortcuts.h src/platform/shortcuts.cpp
         src/platform/single_instance.h src/platform/single_instance.cpp
         src/platform/text_paster.h src/platform/text_paster.cpp
+        src/platform/this_computer.h src/platform/this_computer.cpp
         src/sync/device_finder.h src/sync/device_finder.cpp
         src/sync/device_identity.h src/sync/device_identity.cpp
+        src/sync/device_kind.h src/sync/device_kind.cpp
         src/sync/device_list.h src/sync/device_list.cpp
         src/sync/device_sync.h src/sync/device_sync.cpp
         src/sync/pairing_code.h src/sync/pairing_code.cpp
@@ -50,12 +52,17 @@ qt_add_qml_module(clippie_core
         src/qml/CopyFlight.qml
         src/qml/ChoiceButton.qml
         src/qml/ColorChoice.qml
+        src/qml/AppearanceSettings.qml
+        src/qml/DevicePicture.qml
         src/qml/DeviceRequest.qml
         src/qml/DevicesSection.qml
         src/qml/FirewallQuestion.qml
+        src/qml/GeneralSettings.qml
         src/qml/HistoryView.qml
         src/qml/SettingsSection.qml
+        src/qml/SettingsTab.qml
         src/qml/SettingsWindow.qml
+        src/qml/ShortcutSettings.qml
         src/qml/SettingSwitch.qml
         src/qml/SettingsText.qml
         src/qml/SettingField.qml
@@ -84,7 +91,7 @@ if(WIN32)
         src/platform/windows_shortcuts.h src/platform/windows_shortcuts.cpp
     )
     target_compile_definitions(clippie_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-    target_link_libraries(clippie_core PUBLIC user32 shell32 advapi32 ws2_32)
+    target_link_libraries(clippie_core PUBLIC user32 shell32 advapi32 ws2_32 powrprof)
 else()
     target_sources(clippie_core PRIVATE
         src/platform/hyprctl.h src/platform/hyprctl.cpp

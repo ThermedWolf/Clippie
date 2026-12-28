@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
 
 // Every change here takes effect and is saved at once, so there is no save button.
 Window {
@@ -14,11 +13,41 @@ Window {
     required property DeviceSync devices
     required property Firewall firewall
 
-    readonly property string heldKeys: settings.modifiers.map(name => shortcuts.keyLabel(name)).join("+")
+    readonly property var tabs: [
+        {
+            name: "general",
+            title: qsTr("General"),
+            page: generalPage
+        },
+        {
+            name: "devices",
+            title: qsTr("Devices"),
+            page: devicesPage
+        },
+        {
+            name: "appearance",
+            title: qsTr("Appearance"),
+            page: appearancePage
+        },
+        {
+            name: "shortcuts",
+            title: qsTr("Shortcuts"),
+            page: shortcutsPage
+        }
+    ]
+    property int currentTab: 0
 
-    function toggleModifier(name: string): void {
-        const held = settings.modifiers;
-        settings.modifiers = held.includes(name) ? held.filter(other => other !== name) : held.concat(name);
+    function openTab(index: int): void {
+        currentTab = index;
+        page.showTop();
+    }
+
+    // For the arrow keys, which go around at both ends.
+    function stepTab(step: int): void {
+        const next = (currentTab + step + tabs.length) % tabs.length;
+        // Before the switch, because the open tab cannot leave the Tab order while it has focus.
+        tabButtons.itemAt(next).forceActiveFocus(Qt.TabFocusReason);
+        openTab(next);
     }
 
     width: 600
@@ -39,312 +68,148 @@ Window {
         animated: window.settings.animateBar
     }
 
-    Flickable {
-        id: page
-        objectName: "settingsPage"
+    Component {
+        id: generalPage
+        GeneralSettings {
+            tokens: designTokens
+            settings: window.settings
+            autostart: window.autostart
+        }
+    }
+    Component {
+        id: devicesPage
+        DevicesSection {
+            tokens: designTokens
+            settings: window.settings
+            devices: window.devices
+            firewall: window.firewall
+        }
+    }
+    Component {
+        id: appearancePage
+        AppearanceSettings {
+            tokens: designTokens
+            settings: window.settings
+        }
+    }
+    Component {
+        id: shortcutsPage
+        ShortcutSettings {
+            tokens: designTokens
+            settings: window.settings
+            shortcuts: window.shortcuts
+        }
+    }
+
+    Item {
         anchors.fill: parent
-        contentWidth: width
-        contentHeight: content.implicitHeight + 2 * designTokens.spaceSection
-        boundsBehavior: Flickable.StopAtBounds
         focus: true
         Keys.onEscapePressed: window.close()
 
-        // A page moves this far for one step of the wheel in a browser, too. Qt's own
-        // scrolling is shorter and drops part of a quick turn.
-        function scrollBy(distance: real): void {
-            const from = glide.running ? glide.to : contentY;
-            glide.stop();
-            glide.to = Math.max(0, Math.min(contentHeight - height, from + distance));
-            glide.start();
-        }
-        NumberAnimation {
-            id: glide
-            target: page
-            property: "contentY"
-            duration: designTokens.durationFast
-            easing.type: Easing.OutCubic
-        }
-        WheelHandler {
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: event => page.scrollBy(-event.angleDelta.y)
-        }
-        onMovementStarted: glide.stop()
+        // Wraps in a narrow window, so every tab stays in view.
+        Flow {
+            id: tabRow
+            // The names line up with the settings below them.
+            x: content.x - designTokens.spaceLarge
+            y: designTokens.spaceMedium
+            width: content.width + 2 * designTokens.spaceLarge
+            Accessible.role: Accessible.PageTabList
+            Accessible.name: window.title
+            Keys.onLeftPressed: window.stepTab(-1)
+            Keys.onRightPressed: window.stepTab(1)
 
-        // Tabbing to a control below the edge brings it into view.
-        function reveal(item: Item): void {
-            if (!item || !content.contains(item.mapToItem(content, 0, 0)))
-                return;
-            glide.stop();
-            const top = item.mapToItem(contentItem, 0, 0).y;
-            if (top < contentY)
-                contentY = Math.max(0, top - designTokens.spaceExtraLarge);
-            else if (top + item.height > contentY + height)
-                contentY = Math.min(contentHeight - height, top + item.height + designTokens.spaceExtraLarge - height);
+            Repeater {
+                id: tabButtons
+                model: window.tabs
+                delegate: SettingsTab {
+                    required property var modelData
+                    required property int index
+
+                    objectName: "tab-" + modelData.name
+                    tokens: designTokens
+                    text: modelData.title
+                    current: window.currentTab === index
+                    onClicked: window.openTab(index)
+                }
+            }
         }
-        Connections {
-            target: window
-            function onActiveFocusItemChanged() {
-                if (window.activeFocusItem && window.activeFocusItem !== page)
+        Rectangle {
+            id: tabLine
+            anchors.top: tabRow.bottom
+            width: parent.width
+            height: 1
+            color: designTokens.border
+        }
+
+        Flickable {
+            id: page
+            objectName: "settingsPage"
+            anchors.top: tabLine.bottom
+            anchors.bottom: parent.bottom
+            width: parent.width
+            clip: true
+            contentWidth: width
+            contentHeight: content.height + 2 * designTokens.spaceSection
+            boundsBehavior: Flickable.StopAtBounds
+
+            // A page moves this far for one step of the wheel in a browser, too. Qt's own
+            // scrolling is shorter and drops part of a quick turn.
+            function scrollBy(distance: real): void {
+                const from = glide.running ? glide.to : contentY;
+                glide.stop();
+                glide.to = Math.max(0, Math.min(contentHeight - height, from + distance));
+                glide.start();
+            }
+            function showTop(): void {
+                glide.stop();
+                contentY = 0;
+            }
+            NumberAnimation {
+                id: glide
+                target: page
+                property: "contentY"
+                duration: designTokens.durationFast
+                easing.type: Easing.OutCubic
+            }
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: event => page.scrollBy(-event.angleDelta.y)
+            }
+            onMovementStarted: glide.stop()
+
+            function isOnPage(item: Item): bool {
+                for (let parent = item; parent; parent = parent.parent)
+                    if (parent === content)
+                        return true;
+                return false;
+            }
+
+            // Tabbing to a control below the edge brings it into view.
+            function reveal(item: Item): void {
+                if (!isOnPage(item))
+                    return;
+                glide.stop();
+                const top = item.mapToItem(contentItem, 0, 0).y;
+                if (top < contentY)
+                    contentY = Math.max(0, top - designTokens.spaceExtraLarge);
+                else if (top + item.height > contentY + height)
+                    contentY = Math.min(contentHeight - height, top + item.height + designTokens.spaceExtraLarge - height);
+            }
+            Connections {
+                target: window
+                function onActiveFocusItemChanged() {
                     page.reveal(window.activeFocusItem);
-            }
-        }
-
-        ColumnLayout {
-            id: content
-            // A tiled window can be very wide; a switch should stay near its label.
-            x: (page.width - width) / 2
-            y: designTokens.spaceSection
-            width: Math.min(designTokens.maxSettingsWidth, page.width - 2 * designTokens.spaceSection)
-            spacing: designTokens.spaceSection
-
-            SettingsSection {
-                tokens: designTokens
-                title: qsTr("General")
-
-                SettingsText {
-                    tokens: designTokens
-                    text: qsTr("Language")
-                }
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: designTokens.spaceMedium
-
-                    Repeater {
-                        model: [
-                            {
-                                code: "",
-                                name: qsTr("Same as system")
-                            },
-                            {
-                                code: "nl",
-                                name: "Nederlands"
-                            },
-                            {
-                                code: "en",
-                                name: "English"
-                            }
-                        ]
-                        delegate: ChoiceButton {
-                            required property var modelData
-
-                            objectName: "language-" + modelData.code
-                            tokens: designTokens
-                            text: modelData.name
-                            chosen: window.settings.language === modelData.code
-                            onClicked: window.settings.language = modelData.code
-                        }
-                    }
-                }
-                SettingSwitch {
-                    objectName: "autostartSwitch"
-                    tokens: designTokens
-                    enabled: window.autostart.available
-                    text: qsTr("Start when I log in")
-                    checked: window.autostart.enabled
-                    onToggled: window.autostart.enabled = checked
-                }
-                SettingsText {
-                    tokens: designTokens
-                    Layout.fillWidth: true
-                    visible: text !== ""
-                    text: {
-                        if (!window.autostart.available)
-                            return qsTr("Available once Clippie is installed.");
-                        return window.autostart.failed ? qsTr("⚠ This could not be changed. Check your system's settings for startup apps.") : "";
-                    }
-                    font.pixelSize: designTokens.fontMeta
-                    color: designTokens.textMuted
                 }
             }
 
-            DevicesSection {
-                tokens: designTokens
-                settings: window.settings
-                devices: window.devices
-                firewall: window.firewall
-            }
-
-            SettingsSection {
-                tokens: designTokens
-                title: qsTr("Colors")
-
-                ColorChoice {
-                    objectName: "barColor"
-                    tokens: designTokens
-                    label: qsTr("Bar")
-                    value: window.settings.barColor
-                    presets: [
-                        {
-                            name: qsTr("Charcoal"),
-                            color: "#1F2430"
-                        },
-                        {
-                            name: qsTr("Navy"),
-                            color: "#14284B"
-                        },
-                        {
-                            name: qsTr("Forest"),
-                            color: "#1B3A2F"
-                        },
-                        {
-                            name: qsTr("Plum"),
-                            color: "#43233F"
-                        },
-                        {
-                            name: qsTr("White"),
-                            color: "#FFFFFF"
-                        }
-                    ]
-                    onPicked: color => window.settings.barColor = color
-                }
-                ColorChoice {
-                    objectName: "accentColor"
-                    tokens: designTokens
-                    label: qsTr("Highlights")
-                    value: window.settings.accentColor
-                    presets: [
-                        {
-                            name: qsTr("Blue"),
-                            color: "#4C8DFF"
-                        },
-                        {
-                            name: qsTr("Green"),
-                            color: "#3FB97F"
-                        },
-                        {
-                            name: qsTr("Yellow"),
-                            color: "#F2C230"
-                        },
-                        {
-                            name: qsTr("Orange"),
-                            color: "#F08A3C"
-                        },
-                        {
-                            name: qsTr("Pink"),
-                            color: "#E85D9E"
-                        }
-                    ]
-                    onPicked: color => window.settings.accentColor = color
-                }
-            }
-
-            SettingsSection {
-                tokens: designTokens
-                title: qsTr("Animations")
-
-                SettingSwitch {
-                    objectName: "animateBarSwitch"
-                    tokens: designTokens
-                    text: qsTr("Slide the bar open and closed")
-                    checked: window.settings.animateBar
-                    onToggled: window.settings.animateBar = checked
-                }
-                SettingSwitch {
-                    objectName: "animateCopySwitch"
-                    tokens: designTokens
-                    text: qsTr("Fly dragged copies into the bar")
-                    checked: window.settings.animateCopy
-                    onToggled: window.settings.animateCopy = checked
-                }
-                SettingSwitch {
-                    objectName: "animateTypingSwitch"
-                    tokens: designTokens
-                    text: qsTr("Type short pastes letter by letter")
-                    checked: window.settings.animateTyping
-                    onToggled: window.settings.animateTyping = checked
-                }
-            }
-
-            SettingsSection {
-                tokens: designTokens
-                title: qsTr("Shortcuts")
-
-                SettingsText {
-                    tokens: designTokens
-                    text: qsTr("Keys to hold (at least two)")
-                }
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: designTokens.spaceMedium
-
-                    Repeater {
-                        model: ["SUPER", "CTRL", "ALT", "SHIFT"]
-                        delegate: ChoiceButton {
-                            required property string modelData
-
-                            objectName: "modifier-" + modelData
-                            tokens: designTokens
-                            exclusive: false
-                            text: window.shortcuts.keyLabel(modelData)
-                            chosen: window.settings.modifiers.includes(modelData)
-                            enabled: !chosen || window.settings.modifiers.length > 2
-                            onClicked: window.toggleModifier(modelData)
-                        }
-                    }
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: designTokens.spaceLarge
-
-                    SettingsText {
-                        tokens: designTokens
-                        Layout.fillWidth: true
-                        text: qsTr("Letter that opens the history")
-                    }
-                    SettingField {
-                        id: historyKey
-                        objectName: "historyKey"
-                        tokens: designTokens
-                        implicitWidth: designTokens.settingHeight + designTokens.spaceMedium
-                        horizontalAlignment: TextInput.AlignHCenter
-                        text: window.settings.historyKey
-                        // Selected on focus, so typing a letter replaces the old one.
-                        maximumLength: 1
-                        validator: RegularExpressionValidator {
-                            regularExpression: /[A-Za-z]/
-                        }
-                        Accessible.name: qsTr("Letter that opens the history")
-                        onActiveFocusChanged: activeFocus ? selectAll() : text = window.settings.historyKey
-                        onTextEdited: {
-                            if (text === "")
-                                return;
-                            window.settings.historyKey = text;
-                            text = window.settings.historyKey;
-                            selectAll();
-                        }
-                    }
-                }
-                SettingSwitch {
-                    objectName: "copyEveryDragSwitch"
-                    tokens: designTokens
-                    text: qsTr("Always copy text I drag over")
-                    checked: window.settings.copyEveryDrag
-                    onToggled: window.settings.copyEveryDrag = checked
-                }
-                SettingsText {
-                    tokens: designTokens
-                    Layout.fillWidth: true
-                    text: qsTr("Works without holding keys. Each selection then replaces what is on your clipboard, and goes to your history and your devices like any other copy.")
-                    color: designTokens.textMuted
-                    font.pixelSize: designTokens.fontMeta
-                }
-                SettingsText {
-                    objectName: "shortcutSummary"
-                    tokens: designTokens
-                    Layout.fillWidth: true
-                    text: qsTr("History: %1. Paste: %2 to 9. Copy: hold %3 and drag over text.").arg(window.heldKeys + "+" + window.settings.historyKey).arg(window.heldKeys + "+1").arg(window.heldKeys)
-                    color: designTokens.textMuted
-                    font.pixelSize: designTokens.fontMeta
-                }
-                SettingsText {
-                    objectName: "shortcutProblem"
-                    tokens: designTokens
-                    Layout.fillWidth: true
-                    visible: window.shortcuts.problem !== ""
-                    text: "⚠ " + window.shortcuts.problem
-                    Accessible.role: Accessible.AlertMessage
-                    Accessible.name: text
-                }
+            // Only the open page exists. Going to the devices therefore searches for them again.
+            Loader {
+                id: content
+                // A tiled window can be very wide; a switch should stay near its label.
+                x: (page.width - width) / 2
+                y: designTokens.spaceSection
+                width: Math.min(designTokens.maxSettingsWidth, page.width - 2 * designTokens.spaceSection)
+                sourceComponent: window.tabs[window.currentTab].page
             }
         }
     }

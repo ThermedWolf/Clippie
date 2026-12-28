@@ -327,7 +327,8 @@ class DeviceSync(
             connection.send(
                 messageOf(
                     Type.HELLO, null,
-                    Field.VERSION to PROTOCOL_VERSION, Field.NAME to ownName, Field.KNOWN to (peer in devices),
+                    Field.VERSION to PROTOCOL_VERSION, Field.NAME to ownName, Field.KIND to OWN_KIND,
+                    Field.KNOWN to (peer in devices),
                 ),
             )
         }

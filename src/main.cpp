@@ -16,6 +16,7 @@
 #include "platform/firewall.h"
 #include "platform/quit_signals.h"
 #include "platform/single_instance.h"
+#include "platform/this_computer.h"
 #include "sync/device_sync.h"
 #ifdef Q_OS_WIN
 #include "platform/windows_paster.h"
@@ -127,7 +128,9 @@ int main(int argc, char *argv[]) {
     DesktopShortcuts shortcuts;
     DesktopPaster paster(clipboard);
     Theme theme;
-    DeviceSync devices({dataFolder(), QSysInfo::machineHostName().section(u'.', 0, 0)});
+    DeviceSync devices({.folder = dataFolder(),
+                        .name = QSysInfo::machineHostName().section(u'.', 0, 0),
+                        .kind = ThisComputer::kind()});
     Firewall firewall(DeviceFinder::DefaultPort);
 
     const auto applySettings = [&] {

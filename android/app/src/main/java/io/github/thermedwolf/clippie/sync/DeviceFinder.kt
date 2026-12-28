@@ -136,7 +136,7 @@ class DeviceFinder(private val loop: SyncLoop, private val onFound: (FoundDevice
         fun packetFor(device: FoundDevice, asks: Boolean): ByteArray {
             val packet = JSONObject().put("clippie", PROTOCOL_VERSION).put("id", device.id).put("port", device.port).put("asks", asks)
             if (device.name.isNotEmpty())
-                packet.put("name", device.name)
+                packet.put("name", device.name).put("kind", OWN_KIND)
             return packet.toString().toByteArray()
         }
 

@@ -5,12 +5,15 @@
 #include <QTimer>
 #include <QUdpSocket>
 
+#include "device_kind.h"
+
 // A Clippie seen on the network. Nothing in it is proven yet.
 struct FoundDevice {
     QString id;
     QString name; // Empty when it does not want to be listed.
     QHostAddress address;
     quint16 port = 0;
+    DeviceKind::Kind kind = DeviceKind::Unknown;
 };
 
 // Finds other Clippies on the local network. A device calls out when it starts,
@@ -22,7 +25,7 @@ public:
     static constexpr quint16 DefaultPort = 47653;
     static constexpr qsizetype LongestName = 40;
 
-    explicit DeviceFinder(quint16 port = DefaultPort, QObject *parent = nullptr);
+    explicit DeviceFinder(quint16 port = DefaultPort, DeviceKind::Kind kind = DeviceKind::Unknown, QObject *parent = nullptr);
 
     bool start(const QString &id, quint16 connectionPort);
     void stop();
@@ -43,6 +46,7 @@ private:
     void broadcast(bool asks);
 
     quint16 m_port;
+    DeviceKind::Kind m_kind;
     QUdpSocket m_socket;
     QString m_id;
     QString m_name;
