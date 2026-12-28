@@ -4,7 +4,7 @@ import java.net.InetAddress
 
 /** One of the user's devices: what is known about it, and what still has to go there. */
 internal class YourDeviceLink(val id: String, var name: String) {
-    var kind = DeviceKind.UNKNOWN
+    var look = DeviceLook()
     var sync = true
     var syncThere = true
     var sharesPrivate = true // Only counts when the user shares private copies at all.
@@ -63,10 +63,10 @@ internal class YourDeviceLink(val id: String, var name: String) {
 
     fun forgetWaiting() = waiting.clear()
 
-    fun toSaved() = SavedDevice(id, name, kind, sync, sharesPrivate, address, port)
+    fun toSaved() = SavedDevice(id, name, look, sync, sharesPrivate, address, port)
 
     fun toShown() = YourDevice(
-        id, name, kind,
+        id, name, look,
         when {
             connection == null -> DeviceStatus.NOT_CONNECTED
             syncThere -> DeviceStatus.CONNECTED

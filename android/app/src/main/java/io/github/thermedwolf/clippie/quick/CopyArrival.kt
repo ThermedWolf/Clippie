@@ -18,8 +18,7 @@ import android.view.animation.DecelerateInterpolator
 import androidx.core.animation.doOnEnd
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
-import io.github.thermedwolf.clippie.R
-import io.github.thermedwolf.clippie.sync.DeviceKind
+import io.github.thermedwolf.clippie.sync.DeviceLook
 import io.github.thermedwolf.clippie.ui.DeviceDrawing
 import kotlin.math.min
 
@@ -27,19 +26,19 @@ import kotlin.math.min
  * Shows that a copy came from another device, as CopyArrival.qml does on the desktop:
  * a card with that device slides out of the edge handle and then merges back into it.
  */
-class CopyArrival(private val context: Context) {
+class CopyArrival(private val context: Context, private val colors: HandleColors) {
     private val windows = context.getSystemService(WindowManager::class.java)
     private val density = context.resources.displayMetrics.density
     private val card = CardView(context)
     private var animation: AnimatorSet? = null
 
     /** [handle] is where the edge handle is now. */
-    fun show(kind: DeviceKind, handle: WindowManager.LayoutParams, isOnLeft: Boolean) {
+    fun show(look: DeviceLook, handle: WindowManager.LayoutParams, isOnLeft: Boolean) {
         cancel()
         val isSeen = context.getSystemService(PowerManager::class.java).isInteractive
         if (!isSeen || !ValueAnimator.areAnimatorsEnabled() || !Settings.canDrawOverlays(context))
             return
-        card.kind = kind
+        card.look = look
         card.isOnLeft = isOnLeft
         card.out = 0f
         windows.addView(card, layoutOver(handle))
@@ -81,13 +80,9 @@ class CopyArrival(private val context: Context) {
     }
 
     private inner class CardView(context: Context) : View(context) {
-        private val accent = context.getColor(R.color.handle)
-        private val surface = context.getColor(R.color.arrival_card)
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val picture = DeviceDrawing(
-            line = context.getColor(R.color.arrival_line), screen = context.getColor(R.color.arrival_screen), bar = accent,
-        )
-        var kind = DeviceKind.UNKNOWN
+        private val picture = DeviceDrawing(colors.line, colors.screen, bar = colors.accent)
+        var look = DeviceLook()
         var isOnLeft = false
 
         /** 0 is the strip of the handle, 1 the card beside it. */
@@ -115,9 +110,9 @@ class CopyArrival(private val context: Context) {
 
         private fun drawCard(canvas: Canvas, left: Float, top: Float, width: Float, height: Float) {
             val radius = min(CARD_RADIUS, min(width, height) / 2)
-            paint.color = accent
+            paint.color = colors.accent
             canvas.drawRoundRect(left, top, left + width, top + height, radius, radius, paint)
-            paint.color = ColorUtils.blendARGB(accent, surface, out)
+            paint.color = ColorUtils.blendARGB(colors.accent, colors.card, out)
             val inner = radius - BORDER
             canvas.drawRoundRect(left + BORDER, top + BORDER, left + width - BORDER, top + height - BORDER, inner, inner, paint)
         }
@@ -127,7 +122,7 @@ class CopyArrival(private val context: Context) {
             scale(out, out)
             translate(-DeviceDrawing.WIDTH / 2f, -DeviceDrawing.HEIGHT / 2f)
             saveLayerAlpha(0f, 0f, DeviceDrawing.WIDTH.toFloat(), DeviceDrawing.HEIGHT.toFloat(), (out * out * 255).toInt())
-            picture.draw(this, kind)
+            picture.draw(this, look)
             restore()
         }
     }

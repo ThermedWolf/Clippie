@@ -19,40 +19,51 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.withScale
 import io.github.thermedwolf.clippie.R
+import io.github.thermedwolf.clippie.sync.BarSide
 import io.github.thermedwolf.clippie.sync.DeviceKind
+import io.github.thermedwolf.clippie.sync.DeviceLook
 
 /**
- * A small drawing of a device with Clippie's bar at the top of its screen, the same as
+ * A small drawing of a device, with Clippie's bar where that device has it. The same as
  * DevicePicture.qml. An unknown kind is only a screen. Sizes are in dp.
  */
 class DeviceDrawing(private val line: Int, private val screen: Int, private val bar: Int) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    fun draw(canvas: Canvas, kind: DeviceKind) {
-        when (kind) {
-            DeviceKind.PHONE -> drawScreen(canvas, top = 0f, width = 18f, height = 32f, radius = 5f, barWidth = 6f)
+    fun draw(canvas: Canvas, look: DeviceLook) {
+        when (look.kind) {
+            DeviceKind.PHONE -> drawScreen(canvas, look.barSide, top = 0f, width = 18f, height = 32f, radius = 5f, barWidth = 6f)
             DeviceKind.LAPTOP -> {
-                drawScreen(canvas, top = 3f, width = 32f, height = 22f)
+                drawScreen(canvas, look.barSide, top = 3f, width = 32f, height = 22f)
                 drawCentred(canvas, top = 26f, width = 40f, height = 3f, radius = 1.5f, line) // The keyboard.
             }
             DeviceKind.DESKTOP -> {
-                drawScreen(canvas, top = 0f, width = 38f, height = 24f)
+                drawScreen(canvas, look.barSide, top = 0f, width = 38f, height = 24f)
                 drawCentred(canvas, top = 24f, width = 4f, height = 6f, radius = 0f, line)
                 drawCentred(canvas, top = 30f, width = 16f, height = 2f, radius = 1f, line)
             }
-            DeviceKind.UNKNOWN -> drawScreen(canvas, top = 4f, width = 38f, height = 24f)
+            DeviceKind.UNKNOWN -> drawScreen(canvas, look.barSide, top = 4f, width = 38f, height = 24f)
         }
     }
 
-    private fun drawScreen(canvas: Canvas, top: Float, width: Float, height: Float, radius: Float = 3f, barWidth: Float = 12f) {
+    private fun drawScreen(
+        canvas: Canvas, barSide: BarSide, top: Float, width: Float, height: Float, radius: Float = 3f, barWidth: Float = BAR_LENGTH,
+    ) {
         drawCentred(canvas, top, width, height, radius, line)
         drawCentred(canvas, top + BORDER, width - 2 * BORDER, height - 2 * BORDER, radius - BORDER, screen)
-        drawCentred(canvas, top + 4f, barWidth, height = 3f, radius = 1.5f, bar)
+        val barTop = top + (height - BAR_LENGTH) / 2
+        val sideways = (width - BAR_THICKNESS) / 2 - BAR_GAP // From the middle of the screen.
+        when (barSide) {
+            BarSide.TOP -> drawCentred(canvas, top + BAR_GAP, barWidth, BAR_THICKNESS, BAR_THICKNESS / 2, bar)
+            BarSide.BOTTOM -> drawCentred(canvas, top + height - BAR_GAP - BAR_THICKNESS, barWidth, BAR_THICKNESS, BAR_THICKNESS / 2, bar)
+            BarSide.LEFT -> drawCentred(canvas, barTop, BAR_THICKNESS, BAR_LENGTH, BAR_THICKNESS / 2, bar, offset = -sideways)
+            BarSide.RIGHT -> drawCentred(canvas, barTop, BAR_THICKNESS, BAR_LENGTH, BAR_THICKNESS / 2, bar, offset = sideways)
+        }
     }
 
-    private fun drawCentred(canvas: Canvas, top: Float, width: Float, height: Float, radius: Float, color: Int) {
+    private fun drawCentred(canvas: Canvas, top: Float, width: Float, height: Float, radius: Float, color: Int, offset: Float = 0f) {
         paint.color = color
-        val left = (WIDTH - width) / 2
+        val left = (WIDTH - width) / 2 + offset
         canvas.drawRoundRect(left, top, left + width, top + height, radius, radius, paint)
     }
 
@@ -60,14 +71,17 @@ class DeviceDrawing(private val line: Int, private val screen: Int, private val 
         const val WIDTH = 40
         const val HEIGHT = 32
         private const val BORDER = 2f
+        private const val BAR_LENGTH = 12f
+        private const val BAR_THICKNESS = 3f
+        private const val BAR_GAP = 4f
     }
 }
 
 /** The bar in it [isLit] while the device is connected. */
 @Composable
-fun DevicePicture(kind: DeviceKind, isLit: Boolean = false) {
+fun DevicePicture(look: DeviceLook, isLit: Boolean = false) {
     val colors = MaterialTheme.colorScheme
-    val name = stringResource(nameOf(kind))
+    val name = stringResource(nameOf(look.kind))
     val drawing = DeviceDrawing(
         line = colors.onSurfaceVariant.toArgb(), screen = colors.surfaceContainerHigh.toArgb(),
         bar = (if (isLit) colors.primary else colors.outlineVariant).toArgb(),
@@ -79,7 +93,7 @@ fun DevicePicture(kind: DeviceKind, isLit: Boolean = false) {
         },
     ) {
         drawIntoCanvas { canvas ->
-            canvas.nativeCanvas.withScale(density, density) { drawing.draw(this, kind) }
+            canvas.nativeCanvas.withScale(density, density) { drawing.draw(this, look) }
         }
     }
 }

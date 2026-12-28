@@ -70,10 +70,13 @@ class DeviceSyncTest {
     @Test
     fun remembersDevicesAndFindsThemAgain() {
         val (a, b) = phone("A") to phone("B")
+        b.sync.setBarSide(BarSide.LEFT)
         pair(a, b)
+        eventually("a knows where the handle is") { a.state.yours.single().look.barSide == BarSide.LEFT }
         a.restart()
         assertEquals("B", a.state.yours.single().name)
-        assertEquals(DeviceKind.PHONE, a.state.yours.single().kind)
+        assertEquals(BarSide.LEFT, a.state.yours.single().look.barSide)
+        assertEquals(DeviceKind.PHONE, a.state.yours.single().look.kind)
         a.sync.deviceFound(b.asFound())
         eventually("both are connected") { a.isConnected && b.isConnected }
         b.sync.share("hello again")

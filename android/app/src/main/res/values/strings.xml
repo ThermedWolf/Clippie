@@ -113,4 +113,22 @@
     <string name="download">Download</string>
     <string name="update_downloading">Downloading. Tap the notification once it is done to install the update.</string>
     <string name="update_not_downloaded">⚠ The update could not be downloaded.</string>
+    <string name="copying">Copying</string>
+    <string name="appearance">Appearance</string>
+    <string name="colors">Colors</string>
+    <string name="background_color">Background</string>
+    <string name="accent_color">Highlights</string>
+    <string name="follow_phone">Follow phone</string>
+    <string name="custom_color">Custom color</string>
+    <string name="color_wrong">⚠ Type # and six digits or letters A to F, such as #1F2430.</string>
+    <string name="color_charcoal">Charcoal</string>
+    <string name="color_navy">Navy</string>
+    <string name="color_forest">Forest</string>
+    <string name="color_plum">Plum</string>
+    <string name="color_white">White</string>
+    <string name="color_blue">Blue</string>
+    <string name="color_green">Green</string>
+    <string name="color_yellow">Yellow</string>
+    <string name="color_orange">Orange</string>
+    <string name="color_pink">Pink</string>
 </resources>

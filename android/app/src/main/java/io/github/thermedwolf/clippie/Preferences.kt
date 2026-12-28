@@ -3,6 +3,7 @@ package io.github.thermedwolf.clippie
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import io.github.thermedwolf.clippie.sync.BarSide
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,11 +13,24 @@ data class Choices(
     /** Whether copies from other devices also arrive while Clippie is closed. */
     val receivesInBackground: Boolean = true,
     val showsEdgeHandle: Boolean = false,
+    /** Whether the edge handle is on the left side of the screen instead of the right. */
+    val isHandleOnLeft: Boolean = false,
     /** Whether other devices on the network can see this one. */
     val isDiscoverable: Boolean = true,
     /** Whether passwords and other private copies go to the user's devices. */
     val sharesPrivate: Boolean = false,
-)
+    /** "#RRGGBB", or empty to follow the phone. */
+    val backgroundColor: String = "",
+    val accentColor: String = "",
+) {
+    /** The edge handle is the bar of a phone. Without it, the pictures show one at the top. */
+    val barSide
+        get() = when {
+            !showsEdgeHandle -> BarSide.TOP
+            isHandleOnLeft -> BarSide.LEFT
+            else -> BarSide.RIGHT
+        }
+}
 
 /** Saves each change at once. */
 class Preferences(context: Context) {
@@ -29,8 +43,11 @@ class Preferences(context: Context) {
         file.edit {
             putBoolean(BACKGROUND, next.receivesInBackground)
             putBoolean(EDGE_HANDLE, next.showsEdgeHandle)
+            putBoolean(HANDLE_ON_LEFT, next.isHandleOnLeft)
             putBoolean(DISCOVERABLE, next.isDiscoverable)
             putBoolean(SHARE_PRIVATE, next.sharesPrivate)
+            putString(BACKGROUND_COLOR, next.backgroundColor)
+            putString(ACCENT_COLOR, next.accentColor)
         }
         current.value = next
     }
@@ -39,8 +56,11 @@ class Preferences(context: Context) {
         Choices(
             receivesInBackground = file.getBoolean(BACKGROUND, it.receivesInBackground),
             showsEdgeHandle = file.getBoolean(EDGE_HANDLE, it.showsEdgeHandle),
+            isHandleOnLeft = file.getBoolean(HANDLE_ON_LEFT, it.isHandleOnLeft),
             isDiscoverable = file.getBoolean(DISCOVERABLE, it.isDiscoverable),
             sharesPrivate = file.getBoolean(SHARE_PRIVATE, it.sharesPrivate),
+            backgroundColor = file.getString(BACKGROUND_COLOR, null) ?: it.backgroundColor,
+            accentColor = file.getString(ACCENT_COLOR, null) ?: it.accentColor,
         )
     }
 
@@ -48,11 +68,6 @@ class Preferences(context: Context) {
     var handlePosition: Float
         get() = file.getFloat(HANDLE_POSITION, 0.35f)
         set(value) = file.edit { putFloat(HANDLE_POSITION, value) }
-
-    /** Whether the edge handle is on the left side of the screen instead of the right. */
-    var isHandleOnLeft: Boolean
-        get() = file.getBoolean(HANDLE_ON_LEFT, false)
-        set(value) = file.edit { putBoolean(HANDLE_ON_LEFT, value) }
 
     /** When the copy was made that Clippie saw last, so it saves each one by itself only once. */
     var lastSeenCopy: Long
@@ -79,6 +94,8 @@ class Preferences(context: Context) {
         const val EDGE_HANDLE = "edgeHandle"
         const val DISCOVERABLE = "discoverable"
         const val SHARE_PRIVATE = "sharePrivate"
+        const val BACKGROUND_COLOR = "backgroundColor"
+        const val ACCENT_COLOR = "accentColor"
         const val HANDLE_POSITION = "handlePosition"
         const val HANDLE_ON_LEFT = "handleOnLeft"
         const val LAST_SEEN_COPY = "lastSeenCopy"

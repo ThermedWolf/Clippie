@@ -24,6 +24,7 @@ internal object Type {
     const val DECLINE = "decline"
     const val REMOVE = "remove"
     const val SYNC = "sync"
+    const val BAR = "bar"
     const val COPY = "copy"
     const val CONFIRM = "confirm"
     const val OFFER = "offer"

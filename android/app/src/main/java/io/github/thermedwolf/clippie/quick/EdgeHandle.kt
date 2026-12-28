@@ -16,7 +16,7 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import io.github.thermedwolf.clippie.Preferences
 import io.github.thermedwolf.clippie.R
-import io.github.thermedwolf.clippie.sync.DeviceKind
+import io.github.thermedwolf.clippie.sync.DeviceLook
 import kotlin.math.abs
 
 /**
@@ -26,13 +26,16 @@ import kotlin.math.abs
 class EdgeHandle(private val context: Context, private val preferences: Preferences) {
     private val windows = context.getSystemService(WindowManager::class.java)
     private val density = context.resources.displayMetrics.density
+    private val colors = HandleColors.of(context, preferences.choices.value)
     private val view = HandleView(context)
-    private val arrival = CopyArrival(context)
+    private val arrival = CopyArrival(context, colors)
     private val layout = WindowManager.LayoutParams(
         px(TOUCH_WIDTH), px(HEIGHT), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
         PixelFormat.TRANSLUCENT,
     )
+
+    private val isOnLeft get() = preferences.choices.value.isHandleOnLeft
 
     private fun px(dp: Int) = (dp * density).toInt()
 
@@ -50,10 +53,10 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
         windows.removeView(view)
     }
 
-    /** A copy came in from a device of this kind. */
-    fun showArrival(from: DeviceKind) {
+    /** A copy came in from a device that looks like this. */
+    fun showArrival(from: DeviceLook) {
         if (!view.isMoving)
-            arrival.show(from, layout, preferences.isHandleOnLeft)
+            arrival.show(from, layout, isOnLeft)
     }
 
     /** Again, after the screen turned or a move ended. */
@@ -68,7 +71,7 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
 
     @SuppressLint("RtlHardcoded") // The user chose a side of the screen, whatever the language.
     private fun useSavedPlace() {
-        layout.gravity = Gravity.TOP or if (preferences.isHandleOnLeft) Gravity.LEFT else Gravity.RIGHT
+        layout.gravity = Gravity.TOP or if (isOnLeft) Gravity.LEFT else Gravity.RIGHT
         layout.x = 0
         layout.y = (room * preferences.handlePosition).toInt()
     }
@@ -82,7 +85,8 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
 
     private fun settle(fingerX: Float) {
         preferences.handlePosition = layout.y.toFloat() / room
-        preferences.isHandleOnLeft = fingerX < context.resources.displayMetrics.widthPixels / 2f
+        val isOnLeft = fingerX < context.resources.displayMetrics.widthPixels / 2f
+        preferences.change { it.copy(isHandleOnLeft = isOnLeft) }
         place()
     }
 
@@ -90,7 +94,7 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
         context.startActivity(Intent(context, HistorySheetActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     private inner class HandleView(context: Context) : View(context) {
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.handle) }
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colors.accent }
         // Keeps it visible on any background.
         private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.handle_outline) }
         private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
@@ -111,7 +115,7 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
         }
 
         override fun onDraw(canvas: Canvas) {
-            if (preferences.isHandleOnLeft)
+            if (isOnLeft)
                 canvas.scale(-1f, 1f, width / 2f, 0f) // Drawn below for the right side.
             val line = px(1).toFloat()
             val left = (width - px(STRIP_WIDTH)).toFloat()
@@ -127,7 +131,7 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
         }
 
         private fun inwards(event: MotionEvent) =
-            if (preferences.isHandleOnLeft) event.rawX - startX else startX - event.rawX
+            if (isOnLeft) event.rawX - startX else startX - event.rawX
 
         @SuppressLint("ClickableViewAccessibility") // A tap does call performClick.
         override fun onTouchEvent(event: MotionEvent): Boolean {

@@ -16,7 +16,7 @@ data class FoundDevice(
     val name: String,
     val port: Int,
     val address: InetAddress? = null,
-    val kind: DeviceKind = DeviceKind.UNKNOWN,
+    val look: DeviceLook = DeviceLook(),
 )
 
 /**
@@ -26,6 +26,7 @@ data class FoundDevice(
 class DeviceFinder(private val loop: SyncLoop, private val onFound: (FoundDevice) -> Unit) {
     /** What this device tells the others. Its name is empty when it does not want to be listed. */
     var name = ""
+    var look = DeviceLook(OWN_KIND)
 
     private var id = ""
     private var connectionPort = 0
@@ -105,7 +106,7 @@ class DeviceFinder(private val loop: SyncLoop, private val onFound: (FoundDevice
     }
 
     private fun broadcast(asks: Boolean) {
-        val packet = packetFor(FoundDevice(id, name, connectionPort, kind = OWN_KIND), asks)
+        val packet = packetFor(FoundDevice(id, name, connectionPort, look = look), asks)
         val current = socket ?: return
         // Sending from the loop is fine: a datagram does not wait for the other side.
         for (address in LocalNetwork.broadcastAddresses()) {
@@ -137,7 +138,7 @@ class DeviceFinder(private val loop: SyncLoop, private val onFound: (FoundDevice
         fun packetFor(device: FoundDevice, asks: Boolean): ByteArray {
             val packet = JSONObject().put("clippie", PROTOCOL_VERSION).put("id", device.id).put("port", device.port).put("asks", asks)
             if (device.name.isNotEmpty())
-                packet.put("name", device.name).put("kind", device.kind.savedName)
+                packet.put("name", device.name).put("kind", device.look.kind.savedName).put("bar", device.look.barSide.savedName)
             return packet.toString().toByteArray()
         }
 
@@ -154,7 +155,8 @@ class DeviceFinder(private val loop: SyncLoop, private val onFound: (FoundDevice
             if (fields.optInt("clippie") != PROTOCOL_VERSION || !DeviceIdentity.isId(id) || port !in 1..65535)
                 return null
             val name = cleanName(fields.optString("name"))
-            return Call(FoundDevice(id, name, port, kind = DeviceKind.fromName(fields.optString("kind"))), fields.optBoolean("asks"))
+            val look = DeviceLook(DeviceKind.fromName(fields.optString("kind")), BarSide.fromName(fields.optString("bar")))
+            return Call(FoundDevice(id, name, port, look = look), fields.optBoolean("asks"))
         }
 
         /** Names come from strangers: no line breaks, hidden characters or endless text. */

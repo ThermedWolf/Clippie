@@ -16,7 +16,7 @@ internal class Pairing(private val loop: SyncLoop, private val ownId: String, pr
         val connection: PeerConnection,
         val id: String,
         val name: String,
-        val kind: DeviceKind,
+        val look: DeviceLook,
         val isAsking: Boolean,
         /** Of the asking device's number. */
         val commitment: ByteArray = ByteArray(0),
@@ -33,7 +33,7 @@ internal class Pairing(private val loop: SyncLoop, private val ownId: String, pr
     private var lastRefusal: Long? = null
 
     val asked: AskedDevice?
-        get() = session?.takeIf { it.isAsking }?.let { AskedDevice(it.id, it.name, it.kind, it.code, isConfirming = it.agreedThere) }
+        get() = session?.takeIf { it.isAsking }?.let { AskedDevice(it.id, it.name, it.look, it.code, isConfirming = it.agreedThere) }
 
     val request: PairingRequest?
         get() = session?.takeIf { !it.isAsking && !it.agreedHere && it.code.isNotEmpty() }?.let { PairingRequest(it.name, it.code) }
@@ -47,7 +47,7 @@ internal class Pairing(private val loop: SyncLoop, private val ownId: String, pr
     fun ask(device: FoundDevice, connect: () -> PeerConnection) {
         if (session != null)
             end() // What the user asks for goes before a stranger's question.
-        session = Session(connect(), device.id, device.name, device.kind, isAsking = true)
+        session = Session(connect(), device.id, device.name, device.look, isAsking = true)
         restartLimit()
         owner.pairingChanged()
     }
@@ -90,7 +90,7 @@ internal class Pairing(private val loop: SyncLoop, private val ownId: String, pr
             connection.finish()
             return
         }
-        val asking = Session(connection, connection.peerId, name, connection.kind, isAsking = false, commitment)
+        val asking = Session(connection, connection.peerId, name, DeviceLook(connection.kind), isAsking = false, commitment)
         session = asking
         restartLimit()
         connection.send(messageOf(Type.NUMBER, asking.number))

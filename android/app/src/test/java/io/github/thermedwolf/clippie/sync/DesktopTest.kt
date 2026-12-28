@@ -34,7 +34,7 @@ class DesktopTest {
             .map { it[1].chunked(2).map { byte -> byte.toInt(16).toByte() }.toByteArray().decodeToString() }
         val state get() = reports.lastOrNull { it[0] == "state" }.orEmpty()
         val isConnected get() = state.getOrNull(3) == "1"
-        fun asFound() = FoundDevice(id, "Desktop", port, InetAddress.getLoopbackAddress(), DeviceKind.LAPTOP)
+        fun asFound() = FoundDevice(id, "Desktop", port, InetAddress.getLoopbackAddress(), DeviceLook(DeviceKind.LAPTOP))
 
         override fun close() {
             commands.close()
@@ -83,8 +83,8 @@ class DesktopTest {
         phone.sync.share(text)
         desktop.share("share", text.reversed())
         eventually("both copies arrive") { desktop.received("copy") == listOf(text) && phone.copies == listOf(text.reversed()) }
-        assertEquals(DeviceKind.LAPTOP, phone.state.yours.single().kind)
-        assertEquals(listOf(DeviceKind.LAPTOP), phone.senders)
+        assertEquals(DeviceKind.LAPTOP, phone.state.yours.single().look.kind)
+        assertEquals(listOf(DeviceLook(DeviceKind.LAPTOP)), phone.senders)
     }
 
     @Test
@@ -99,7 +99,21 @@ class DesktopTest {
         eventually("the desktop confirms") { desktop.state[1] == "confirming" }
         desktop.tell("confirm")
         eventually("both are connected") { phone.isConnected && desktop.isConnected }
-        assertEquals(DeviceKind.LAPTOP, phone.state.yours.single().kind)
+        assertEquals(DeviceKind.LAPTOP, phone.state.yours.single().look.kind)
+    }
+
+    @Test
+    fun bothTellWhereTheirBarIs() {
+        phone.sync.setBarSide(BarSide.LEFT)
+        desktop.tell("bar", "bottom")
+        addFromPhone()
+        eventually("both know") { desktop.state.getOrNull(5) == "left" && phone.state.yours.single().look.barSide == BarSide.BOTTOM }
+        phone.sync.setBarSide(BarSide.RIGHT)
+        desktop.tell("bar", "right")
+        eventually("both see it move") { desktop.state.getOrNull(5) == "right" && phone.state.yours.single().look.barSide == BarSide.RIGHT }
+        desktop.share("share", "hello")
+        eventually("the copy arrives") { phone.copies == listOf("hello") }
+        assertEquals(listOf(DeviceLook(DeviceKind.LAPTOP, BarSide.RIGHT)), phone.senders)
     }
 
     @Test
@@ -120,7 +134,7 @@ class DesktopTest {
         eventually("both arrive") {
             desktop.received("private") == listOf("from the phone") && phone.privateCopies == listOf("from the desktop")
         }
-        assertEquals(listOf(DeviceKind.LAPTOP), phone.senders)
+        assertEquals(listOf(DeviceLook(DeviceKind.LAPTOP)), phone.senders)
         assertTrue(desktop.received("copy").isEmpty() && phone.copies.isEmpty())
     }
 

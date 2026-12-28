@@ -9,7 +9,7 @@ import java.net.InetAddress
 data class SavedDevice(
     val id: String,
     val name: String,
-    val kind: DeviceKind,
+    val look: DeviceLook,
     val sync: Boolean,
     val sharesPrivate: Boolean,
     val address: InetAddress?,
@@ -34,7 +34,7 @@ class DeviceStorage(private val file: File) {
     private fun readDevice(id: String, fields: JSONObject) = SavedDevice(
         id = id,
         name = DeviceFinder.cleanName(fields.optString("name")),
-        kind = DeviceKind.fromName(fields.optString("kind")),
+        look = DeviceLook(DeviceKind.fromName(fields.optString("kind")), BarSide.fromName(fields.optString("bar"))),
         sync = fields.optBoolean("sync", true),
         sharesPrivate = fields.optBoolean("sharesPrivate", true),
         // Always written as numbers, so this never asks a name server.
@@ -48,7 +48,7 @@ class DeviceStorage(private val file: File) {
         for (device in devices) {
             all.put(
                 device.id,
-                JSONObject().put("name", device.name).put("kind", device.kind.savedName)
+                JSONObject().put("name", device.name).put("kind", device.look.kind.savedName).put("bar", device.look.barSide.savedName)
                     .put("sync", device.sync).put("sharesPrivate", device.sharesPrivate)
                     .put("address", device.address?.hostAddress.orEmpty()).put("port", device.port),
             )

@@ -1,14 +1,20 @@
 package io.github.thermedwolf.clippie.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,11 +27,28 @@ import androidx.compose.ui.unit.dp
 
 private val rowHeight = 56.dp
 
+/** A page of cards that scrolls. */
 @Composable
-fun SectionTitle(text: String) = Text(
-    text, Modifier.padding(start = Space.large, end = Space.large, top = Space.section, bottom = Space.small).semantics { heading() },
-    style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
-)
+fun CardPage(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) =
+    Column(modifier.verticalScroll(rememberScrollState()).padding(Space.large), Arrangement.spacedBy(Space.large), content = content)
+
+/** Settings that belong together. Put a [RowDivider] between its rows. */
+@Composable
+fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) = Surface(
+    Modifier.fillMaxWidth(), MaterialTheme.shapes.large, MaterialTheme.colorScheme.surfaceContainerLow,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+) {
+    Column(Modifier.padding(vertical = Space.small)) {
+        Text(
+            title, Modifier.padding(horizontal = Space.large, vertical = Space.small).semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+        )
+        content()
+    }
+}
+
+@Composable
+fun RowDivider() = HorizontalDivider(Modifier.padding(horizontal = Space.large))
 
 @Composable
 fun Explanation(text: String, modifier: Modifier = Modifier) = Text(

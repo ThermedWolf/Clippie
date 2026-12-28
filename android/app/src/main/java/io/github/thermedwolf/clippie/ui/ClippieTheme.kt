@@ -10,9 +10,12 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import io.github.thermedwolf.clippie.clippie
 
 /** The same steps as Tokens.qml, with Android's larger touch sizes. */
 object Space {
@@ -41,17 +44,22 @@ private val darkColors = darkColorScheme(
 )
 
 // Clippie's own rounded look; radiusCard and radiusPanel in Tokens.qml.
-private val shapes = Shapes(medium = RoundedCornerShape(12.dp), extraLarge = RoundedCornerShape(24.dp))
+private val shapes = Shapes(medium = RoundedCornerShape(12.dp), large = RoundedCornerShape(16.dp), extraLarge = RoundedCornerShape(24.dp))
 
-/** Follows the colors of the phone, as the desktop follows those of Omarchy or Windows. */
+/**
+ * Follows the colors of the phone, as the desktop follows those of Omarchy or Windows,
+ * except for what the user chose.
+ */
 @Composable
 fun ClippieTheme(content: @Composable () -> Unit) {
-    val isDark = isSystemInDarkTheme()
     val context = LocalContext.current
+    val choices by context.clippie.preferences.choices.collectAsState()
+    val background = colorOf(choices.backgroundColor)
+    val isDark = if (background != null) textOn(background) == Color.White else isSystemInDarkTheme()
     val colors = when {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         isDark -> darkColors
         else -> lightColors
     }
-    MaterialTheme(colors, shapes = shapes, content = content)
+    MaterialTheme(colors.withChoices(background, colorOf(choices.accentColor)), shapes = shapes, content = content)
 }

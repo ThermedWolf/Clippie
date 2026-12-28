@@ -6,11 +6,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -29,6 +26,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.thermedwolf.clippie.Choices
 import io.github.thermedwolf.clippie.Clippie
 import io.github.thermedwolf.clippie.R
 import io.github.thermedwolf.clippie.sync.AskedDevice
@@ -46,11 +44,19 @@ fun DevicesPage(clippie: Clippie, modifier: Modifier) {
     val choices by clippie.preferences.choices.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { clippie.sync.search() }
 
-    Column(modifier.verticalScroll(rememberScrollState())) {
+    CardPage(modifier) {
+        YourDevices(clippie, state, choices)
+        SettingsCard(stringResource(R.string.on_your_network)) { Network(clippie, state, choices) }
+    }
+}
+
+@Composable
+private fun YourDevices(clippie: Clippie, state: SyncState, choices: Choices) =
+    SettingsCard(stringResource(R.string.your_devices)) {
         Explanation(stringResource(if (state.yours.isEmpty()) R.string.no_devices else R.string.devices_explained))
         for (device in state.yours) {
             YourDeviceRows(device, choices.sharesPrivate, clippie.sync)
-            HorizontalDivider()
+            RowDivider()
         }
         if (state.yours.isNotEmpty() && choices.receivesInBackground)
             NotificationHint(clippie)
@@ -59,19 +65,22 @@ fun DevicesPage(clippie: Clippie, modifier: Modifier) {
                 clippie.preferences.change { it.copy(sharesPrivate = on) }
             }
 
-        SectionTitle(stringResource(R.string.on_your_network))
-        val canSearch = state.problem?.kind != SyncProblem.Kind.NO_KEY
-        if (canSearch)
-            NearbyDevices(state, clippie.sync)
-        state.problem?.let { Problem(it) }
-        if (canSearch)
-            OutlinedButton(
-                clippie.sync::search, Modifier.padding(horizontal = Space.large, vertical = Space.small),
-                enabled = !state.isSearching && state.asked == null,
-            ) { Text(stringResource(R.string.search_again)) }
-        SwitchRow(stringResource(R.string.discoverable), choices.isDiscoverable) { on ->
-            clippie.preferences.change { it.copy(isDiscoverable = on) }
-        }
+    }
+
+@Composable
+private fun Network(clippie: Clippie, state: SyncState, choices: Choices) {
+    val canSearch = state.problem?.kind != SyncProblem.Kind.NO_KEY
+    if (canSearch)
+        NearbyDevices(state, clippie.sync)
+    state.problem?.let { Problem(it) }
+    if (canSearch)
+        OutlinedButton(
+            clippie.sync::search, Modifier.padding(horizontal = Space.large, vertical = Space.small),
+            enabled = !state.isSearching && state.asked == null,
+        ) { Text(stringResource(R.string.search_again)) }
+    RowDivider()
+    SwitchRow(stringResource(R.string.discoverable), choices.isDiscoverable) { on ->
+        clippie.preferences.change { it.copy(isDiscoverable = on) }
     }
 }
 
@@ -85,7 +94,7 @@ private fun YourDeviceRows(device: YourDevice, sharesPrivate: Boolean, sync: Dev
         else -> R.string.not_connected
     }
     val isConnected = device.sync && device.status == DeviceStatus.CONNECTED
-    SwitchRow(device.name, device.sync, stringResource(status), picture = { DevicePicture(device.kind, isConnected) }) {
+    SwitchRow(device.name, device.sync, stringResource(status), picture = { DevicePicture(device.look, isConnected) }) {
         sync.setSync(device.id, it)
     }
     if (sharesPrivate)
@@ -115,7 +124,7 @@ private fun NearbyDevices(state: SyncState, sync: DeviceSync) {
     for (device in state.nearby.filter { it.id != asked?.id })
         ActionRow(
             device.name, action = stringResource(R.string.add), isEnabled = asked == null,
-            picture = { DevicePicture(device.kind) },
+            picture = { DevicePicture(device.look) },
         ) { sync.add(device.id) }
     if (state.nearby.isEmpty() && asked == null)
         Explanation(
@@ -130,7 +139,7 @@ private fun AskedDeviceRows(asked: AskedDevice, sync: DeviceSync) = Column(
 ) {
     val touches = remember(asked.id) { CoveredTouches() }
     Row(horizontalArrangement = Arrangement.spacedBy(Space.large), verticalAlignment = Alignment.CenterVertically) {
-        DevicePicture(asked.kind)
+        DevicePicture(asked.look)
         Text(asked.name, style = MaterialTheme.typography.bodyLarge)
     }
     val text = when {

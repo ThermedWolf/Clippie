@@ -16,7 +16,7 @@ import io.github.thermedwolf.clippie.Choices
 import io.github.thermedwolf.clippie.Clippie
 import io.github.thermedwolf.clippie.clippie
 import io.github.thermedwolf.clippie.quick.EdgeHandle
-import io.github.thermedwolf.clippie.sync.DeviceKind
+import io.github.thermedwolf.clippie.sync.DeviceLook
 
 /**
  * Keeps Clippie running while its screen is closed: to receive copies, to show the
@@ -151,7 +151,7 @@ class BackgroundService : Service() {
         }
 
         /** Shows at the edge handle that a copy came in, if the handle is there. */
-        fun showArrival(from: DeviceKind) {
+        fun showArrival(from: DeviceLook) {
             running?.handle?.showArrival(from)
         }
 

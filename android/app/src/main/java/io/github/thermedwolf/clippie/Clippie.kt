@@ -12,7 +12,7 @@ import io.github.thermedwolf.clippie.clipboard.PhoneClipboard
 import io.github.thermedwolf.clippie.history.Clip
 import io.github.thermedwolf.clippie.history.History
 import io.github.thermedwolf.clippie.history.HistoryStore
-import io.github.thermedwolf.clippie.sync.DeviceKind
+import io.github.thermedwolf.clippie.sync.DeviceLook
 import io.github.thermedwolf.clippie.sync.DeviceStatus
 import io.github.thermedwolf.clippie.sync.DeviceStorage
 import io.github.thermedwolf.clippie.sync.DeviceSync
@@ -60,6 +60,7 @@ class Clippie(private val context: Context) {
         Notifications.createChannels(context)
         scope.launch {
             preferences.choices.collect {
+                sync.setBarSide(it.barSide)
                 sync.setDiscoverable(it.isDiscoverable)
                 if (!it.sharesPrivate)
                     sync.forgetPrivateCopy()
@@ -178,7 +179,7 @@ class Clippie(private val context: Context) {
     }
 
     private inner class Receiver : DeviceSync.Receiver {
-        override fun copyReceived(text: String, late: Boolean, from: DeviceKind) {
+        override fun copyReceived(text: String, late: Boolean, from: DeviceLook) {
             history.add(text)
             // A late copy must not replace what the user copied since.
             if (!late)
@@ -188,7 +189,7 @@ class Clippie(private val context: Context) {
                 }
         }
 
-        override fun privateCopyReceived(text: String, from: DeviceKind) {
+        override fun privateCopyReceived(text: String, from: DeviceLook) {
             scope.launch {
                 if (clipboard.placePrivate(text)) {
                     BackgroundService.keepUntilPrivateIsGone(context)
