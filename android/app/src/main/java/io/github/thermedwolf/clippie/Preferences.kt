@@ -49,6 +49,11 @@ class Preferences(context: Context) {
         get() = file.getFloat(HANDLE_POSITION, 0.35f)
         set(value) = file.edit { putFloat(HANDLE_POSITION, value) }
 
+    /** Whether the edge handle is on the left side of the screen instead of the right. */
+    var isHandleOnLeft: Boolean
+        get() = file.getBoolean(HANDLE_ON_LEFT, false)
+        set(value) = file.edit { putBoolean(HANDLE_ON_LEFT, value) }
+
     /** When the clipboard changed that the keyboard saw last, so it takes each copy once. */
     var lastSeenCopy: Long
         get() = file.getLong(LAST_SEEN_COPY, 0)
@@ -65,6 +70,7 @@ class Preferences(context: Context) {
         const val DISCOVERABLE = "discoverable"
         const val SHARE_PRIVATE = "sharePrivate"
         const val HANDLE_POSITION = "handlePosition"
+        const val HANDLE_ON_LEFT = "handleOnLeft"
         const val LAST_SEEN_COPY = "lastSeenCopy"
         const val CLEARED_UNTIL = "clearedUntil"
     }
