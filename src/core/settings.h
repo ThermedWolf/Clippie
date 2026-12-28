@@ -18,6 +18,9 @@ class Settings : public QObject {
     Q_PROPERTY(bool animateBar READ animateBar WRITE setAnimateBar NOTIFY changed)
     Q_PROPERTY(bool animateCopy READ animateCopy WRITE setAnimateCopy NOTIFY changed)
     Q_PROPERTY(bool animateTyping READ animateTyping WRITE setAnimateTyping NOTIFY changed)
+    Q_PROPERTY(bool animatePaste READ animatePaste WRITE setAnimatePaste NOTIFY changed)
+    // Whether holding the shortcut keys shows the latest copies and what to press.
+    Q_PROPERTY(bool showHints READ showHints WRITE setShowHints NOTIFY changed)
     // "nl", "en", or empty for the system language.
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY changed)
     // The keys held for every shortcut, as Hyprland names them.
@@ -45,6 +48,10 @@ public:
     void setAnimateCopy(bool animate);
     bool animateTyping() const { return m_animateTyping; }
     void setAnimateTyping(bool animate);
+    bool animatePaste() const { return m_animatePaste; }
+    void setAnimatePaste(bool animate);
+    bool showHints() const { return m_showHints; }
+    void setShowHints(bool show);
     QString language() const { return m_language; }
     void setLanguage(const QString &language);
     QStringList modifiers() const { return m_modifiers; }
@@ -77,6 +84,8 @@ private:
     bool m_animateBar = true;
     bool m_animateCopy = true;
     bool m_animateTyping = true;
+    bool m_animatePaste = true;
+    bool m_showHints = true;
     QString m_language;
     QStringList m_modifiers{QStringLiteral("CTRL"), QStringLiteral("ALT")};
     QString m_historyKey = QStringLiteral("V");

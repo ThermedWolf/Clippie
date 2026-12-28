@@ -21,6 +21,12 @@ local drag_modifiers
 -- Pixels before a drag without the keys counts as one. A click selects nothing.
 local shortest_drag = 8
 
+-- The modifiers that are down now, and what goes on while exactly the shortcut
+-- keys are held. Each hold is a table of its own, so a late timer can tell that
+-- it belongs to an earlier one.
+local pressed = {}
+local hold
+
 -- These start a new selection on Shift. Others extend the previous one.
 local selects_with_shift = { "foot", "kitty", "alacritty" }
 
@@ -33,7 +39,66 @@ local function send_button(state)
   hl.dispatch(hl.dsp.send_key_state({ mods = drag_modifiers, key = "mouse:272", state = state }))
 end
 
+-- Where the text will go, as " x y width height". Zeros mean there is no window.
+local function active_area()
+  local window = hl.get_active_window()
+  if not window then return " 0 0 0 0" end
+  return string.format(" %d %d %d %d", window.at.x // 1, window.at.y // 1, window.size.x // 1, window.size.y // 1)
+end
+
+local function end_hold()
+  if not hold then return end
+  if hold.keys then hold.keys:remove() end
+  if hold.announced then send("release") end
+  hold = nil
+end
+
+-- The timers run only while the user holds the keys. Hyprland reports no pointer
+-- movement, so while the pop-up shows they look whether it has to make way.
+local function watch_hold(this, options)
+  local delay = this.announced and options.pointer_check_ms or options.hold_ms
+  hl.timer(function()
+    if hold ~= this then return end
+    local now = hl.get_cursor_pos()
+    local moved = not now or not this.from
+      or math.max(math.abs(now.x - this.from.x), math.abs(now.y - this.from.y)) > options.pointer_slack
+    if this.cancelled or moved then
+      end_hold()
+      return
+    end
+    if not this.announced then
+      this.announced = true
+      send("hold" .. active_area())
+    end
+    watch_hold(this, options)
+  end, { timeout = delay, type = "oneshot" })
+end
+
+local function start_hold(options)
+  local this = { from = hl.get_cursor_pos() }
+  hold = this
+  -- Any other key means the user knows what to press, or uses another shortcut.
+  this.keys = hl.on("input.keyboard.key", function(_, _, state)
+    if state == 1 and not this.announced then this.cancelled = true end
+  end)
+  watch_hold(this, options)
+end
+
+local function modifiers_changed(options)
+  local count = 0
+  for _ in pairs(pressed) do count = count + 1 end
+  for _, modifier in ipairs(options.modifiers) do
+    if not pressed[modifier] then count = -1 break end
+  end
+  if count ~= #options.modifiers then
+    end_hold()
+  elseif not hold then
+    start_hold(options)
+  end
+end
+
 function clippie.stop()
+  end_hold()
   -- The binding that would let the button go is about to disappear.
   if drag_modifiers then send_button("up") end
   drag_modifiers = nil
@@ -81,6 +146,9 @@ end
 -- options.pid: the process of Clippie
 -- options.every_drag: whether dragging copies without the keys, too
 -- options.terminals: parts of the names of terminals
+-- options.hold_ms: how long the keys are held before Clippie shows what they do
+-- options.pointer_slack: how many pixels the pointer may move meanwhile
+-- options.pointer_check_ms: how often to look at the pointer after that
 function clippie.start(options)
   local chord_prefix = table.concat(options.modifiers, " + ") .. " + "
 
@@ -93,11 +161,12 @@ function clippie.start(options)
     return bind
   end
 
-  -- Fires whatever else is held, and still lets apps see the key.
-  local function on_release(key, run)
-    local release_options = { release = true, transparent = true, ignore_mods = true, non_consuming = true }
-    table.insert(clippie.binds, hl.bind(key, run, release_options))
+  -- These fire whatever else is held, and still let apps see the key.
+  local function on_key(key, release, run)
+    local key_options = { release = release, transparent = true, ignore_mods = true, non_consuming = true }
+    table.insert(clippie.binds, hl.bind(key, run, key_options))
   end
+  local function on_release(key, run) on_key(key, true, run) end
 
   for _, key in ipairs({ "Left", "Right", "Down" }) do
     if not options.taken[key] then
@@ -120,7 +189,23 @@ function clippie.start(options)
     chord(tostring(number), "code:" .. (number + 9), "paste copy " .. number, function()
       table.insert(waiting, number)
       for _, modifier in ipairs(options.modifiers) do held[modifier] = true end
+      send("pick " .. number .. active_area())
+      -- The pop-up closes itself for this, so it needs no release.
+      if hold then hold.announced = false end
+      end_hold()
     end)
+  end
+  for modifier, keys in pairs(key_names) do
+    for _, key in ipairs(keys) do
+      on_key(key, false, function()
+        pressed[modifier] = true
+        modifiers_changed(options)
+      end)
+      on_release(key, function()
+        pressed[modifier] = nil
+        modifiers_changed(options)
+      end)
+    end
   end
   for _, modifier in ipairs(options.modifiers) do
     for _, key in ipairs(key_names[modifier]) do
@@ -135,6 +220,7 @@ function clippie.start(options)
 
   local needed_distance = 0
   local function start_drag(distance)
+    end_hold()
     drag_start = hl.get_cursor_pos()
     needed_distance = distance
     send("drag-start")

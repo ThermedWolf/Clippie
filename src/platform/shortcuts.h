@@ -6,7 +6,8 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 // Clippie's global shortcuts: one letter for the history, 1 to 9 to paste, and
-// dragging to copy, all with the same keys held. Each desktop has its own
+// dragging to copy, all with the same keys held. Holding only those keys asks what
+// they can do. Each desktop has its own
 // subclass. A shortcut something else already uses is left alone and reported.
 class Shortcuts : public QObject {
     Q_OBJECT
@@ -18,6 +19,11 @@ public:
     static constexpr int PasteShortcuts = 9;
     // Stands for the left mouse button in a list of taken keys.
     static constexpr auto DragKey = "mouse:272";
+    // How long the keys are held before keysHeld(). Moving the pointer further than
+    // the slack means the user is about to drag, so it ends the hold.
+    static constexpr int HoldMs = 500;
+    static constexpr int HoldPointerSlack = 4;
+    static constexpr int HoldPointerCheckMs = 100;
 
     using QObject::QObject;
 
@@ -31,11 +37,21 @@ public:
     void setCatchesArrows(bool catches);
     // What a modifier such as "CTRL" is called on the user's keyboard.
     Q_INVOKABLE QString keyLabel(const QString &modifier) const;
+    // Whether something else uses this key: the history letter, a digit or DragKey.
+    Q_INVOKABLE bool isTaken(const QString &key) const { return m_taken.contains(key); }
+    Q_INVOKABLE bool canDrag() const { return !isTaken(QString::fromLatin1(DragKey)); }
 
 signals:
     void problemChanged();
     void historyRequested();
     void pasteRequested(int index);
+    // The keys have been held for a while without anything else. `target` is the
+    // window the user works in, on the desktop, or empty when there is none.
+    void keysHeld(const QRect &target);
+    // After keysHeld(): they were let go, or the pointer moved.
+    void keysReleased();
+    // A digit went down. pasteRequested() follows once the keys are let go.
+    void copyPicked(int index, const QRect &target);
     void leftPressed();
     void rightPressed();
     void downPressed();

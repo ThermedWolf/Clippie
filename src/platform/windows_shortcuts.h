@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QPoint>
+#include <QTimer>
 #include <memory>
 
 #include "shortcuts.h"
@@ -24,10 +25,18 @@ private:
     class Hooks;
 
     void reportArrow(int key);
+    void watchHold(bool chordHeld);
+    void checkHold();
+    void endHold();
+    void pick(int index);
     void startDrag();
     void finishDrag(int distance, bool keysHeld = true);
     void finishPlainDrag(int distance, bool startedOverText);
 
     std::unique_ptr<Hooks> m_hooks;
     QPoint m_dragStart;
+    // Runs only while exactly the shortcut keys are held.
+    QTimer m_hold;
+    QPoint m_holdStart;
+    bool m_holdAnnounced = false;
 };

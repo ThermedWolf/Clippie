@@ -16,6 +16,7 @@ Commands and architecture are in `CLAUDE.md`.
 - The settings window ignores the chosen bar color, so an unreadable choice can always be undone there.
 - Start on boot is turned on once, at the first start of an installed copy. A build folder cannot turn it on, because it may be gone at the next login.
 - Dates and times follow the system region, not the chosen language.
+- The pop-up for held keys never takes the pointer or the keyboard, and closes when the pointer moves, so dragging to copy keeps working. A paste that starts from the bar shows its number and never the text.
 - Text only. No images or files.
 - `share/clippie.svg` is the logo. `share/windows/clippie.ico` is made from it (16 to 256 px), so change both together.
 - A new version number goes into both `CMakeLists.txt` and `share/arch/PKGBUILD`; `bin/package` stops when they differ.
@@ -43,9 +44,11 @@ Commands and architecture are in `CLAUDE.md`.
 - Windows: Alt or Win released on its own opens a menu. When a key in between is held back from the app, send `tapUnusedKey()`.
 - Shortcut digits are bound by key position (`code:10`…): with Shift held, the 1 key no longer produces "1". Alt likewise turns into `Meta_L` under Shift.
 - Inside a component with a `tokens` property, `tokens: tokens` binds to itself. The shared object has the id `designTokens`.
+- Hyprland sends `input.keyboard.key` before it runs the binding of that key, and finds key names such as `Control_L` through the keymap of the config. Keys typed by `wtype` use a keymap of their own, so they do not trigger those bindings.
 - `hyprland_session.lua` must not start with a comment: hyprctl reads `--` as a flag.
 - Remove bindings through their handles, as `clippie.stop()` does. `hl.unbind(key)` also removes the user's own binding on that key.
 - A layer surface shown before it has a size ends the app. `Main.qml` sets `visible` in `Component.onCompleted`. The offscreen tests cannot catch this, so also start the app on Hyprland after changing a window.
+- A hidden layer surface comes back on its old monitor after `setScreen` alone. Tell LayerShellQt the screen too, as `OverlayWindow::moveToScreenOf` does.
 - Pairing: the other side's number counts only after our own commitment went out, or it can pick one that forges the code. When changing the protocol, test it with the `Attacker` in `sync_tests`, not only with two honest devices.
 - Pairing: the rest after a failed request (`RefusalRestMs`) counts for everyone, also when no question was shown. It stops someone in between from trying until two codes are equal, so never make it depend on the address or the message.
 - Ids, names and kinds in discovery packets can be faked. Never send anything because of one alone; check `peerId()` after the handshake.

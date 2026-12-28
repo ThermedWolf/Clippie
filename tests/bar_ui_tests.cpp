@@ -24,6 +24,9 @@ Q_IMPORT_QML_PLUGIN(ClippiePlugin)
 // These suites test the window, so nothing may touch the real desktop's keys.
 class NoShortcuts : public Shortcuts {
     void applyKeys() override {}
+
+public:
+    void take(const QStringList &keys) { setTakenKeys(keys); }
 };
 class NoPaster : public TextPaster {
     using TextPaster::TextPaster;
@@ -273,6 +276,86 @@ private slots:
         QCOMPARE(bar.warnings, QStringList());
     }
 
+    void holdingTheKeysShowsWhatTheyDo() {
+        Bar bar(7);
+        bar.shortcuts.take({"2", "V"});
+        auto *hints = bar.window->findChild<OverlayWindow *>("keyHints");
+        QVERIFY(hints && !hints->isVisible() && hints->ignoresPointer() && !hints->grabsKeyboard());
+        const auto find = [&](const char *name) { return findVisual(hints->contentItem(), name); };
+        emit bar.shortcuts.keysHeld({});
+        QVERIFY(hints->isVisible());
+        QCOMPARE(find("hint-1")->property("preview").toString(), QStringLiteral("clip 7"));
+        QCOMPARE(find("hint-5")->property("preview").toString(), QStringLiteral("clip 3"));
+        QVERIFY(!find("hint-2") && !find("hint-6")); // One is used elsewhere, the other does not fit.
+        QCOMPARE(find("hintOlder")->property("key").toString(), QStringLiteral("6–7"));
+        QVERIFY(find("hintDrag")->isVisible() && !find("hintHistory")->isVisible());
+        QTRY_COMPARE(find("hintsPanel")->opacity(), 1.0);
+        QVERIFY(find("hintsPanel")->x() >= 0);
+        bar.history->add("just arrived");
+        QCOMPARE(find("hint-1")->property("preview").toString(), QStringLiteral("just arrived"));
+        emit bar.shortcuts.keysReleased();
+        QTRY_VERIFY(!hints->isVisible());
+        QVERIFY(!find("hint-1")); // No text is kept.
+
+        emit bar.shortcuts.keysHeld({});
+        bar.controller.toggleHistory(); // Shows the same copies.
+        QTRY_VERIFY(!hints->isVisible());
+        emit bar.shortcuts.keysHeld({});
+        QVERIFY(!hints->isVisible());
+        bar.controller.close();
+        bar.settings.setShowHints(false);
+        emit bar.shortcuts.keysHeld({});
+        QVERIFY(!hints->isVisible());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void withoutCopiesTheHeldKeysStillExplainThemselves() {
+        Bar bar(0);
+        emit bar.shortcuts.keysHeld({});
+        auto *hints = bar.window->findChild<OverlayWindow *>("keyHints");
+        QVERIFY(hints->isVisible() && findVisual(hints->contentItem(), "hintsEmpty")->isVisible());
+        QVERIFY(findVisual(hints->contentItem(), "hintHistory")->isVisible());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void aPasteFliesIntoTheWindow() {
+        Bar bar(3);
+        const QRect target(100, 200, 400, 300);
+        auto *hints = bar.window->findChild<OverlayWindow *>("keyHints");
+        const auto flight = [&] { return findVisual(hints->contentItem(), "pasteFlight"); };
+        const auto middle = [&] { return flight()->mapToScene({flight()->width() / 2, flight()->height() / 2}); };
+        // Before the pop-up: only the number, out of the bar.
+        emit bar.shortcuts.copyPicked(1, target);
+        QVERIFY(hints->isVisible() && flight());
+        QCOMPARE(flight()->property("number").toInt(), 2);
+        QCOMPARE(flight()->property("preview").toString(), QString());
+        QCOMPARE(findVisual(hints->contentItem(), "hintsPanel")->opacity(), 0.0);
+        QCOMPARE(bar.window->inputArea().width(), 168);
+        QVERIFY(middle().y() < 60);
+        QTRY_COMPARE(middle(), QPointF(300, 350));
+        QTRY_VERIFY(!hints->isVisible());
+
+        // From the pop-up: the card itself.
+        emit bar.shortcuts.keysHeld(target);
+        QTRY_COMPARE(findVisual(hints->contentItem(), "hintsPanel")->opacity(), 1.0);
+        QQuickItem *card = findVisual(hints->contentItem(), "hint-1");
+        const QPointF place = card->mapToScene({0, 0});
+        emit bar.shortcuts.copyPicked(0, target);
+        QCOMPARE(flight()->property("preview").toString(), QStringLiteral("clip 3"));
+        QCOMPARE(flight()->property("from").toRectF().topLeft(), place);
+        QCOMPARE(card->opacity(), 0.0);
+        emit bar.shortcuts.copyPicked(1, target); // A second one, without letting go.
+        QTRY_VERIFY(!hints->isVisible());
+        QVERIFY(!flight());
+
+        emit bar.shortcuts.copyPicked(5, target); // There is no sixth copy.
+        emit bar.shortcuts.copyPicked(0, {}); // No window to fly to.
+        bar.settings.setAnimatePaste(false);
+        emit bar.shortcuts.copyPicked(0, target);
+        QVERIFY(!hints->isVisible());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
     void withoutAnimationsTheBarJumpsAndNothingFlies() {
         Bar bar(1);
         bar.settings.setAnimateBar(false);
@@ -305,8 +388,10 @@ private slots:
         openTab(window, "tab-appearance");
         Bar::click(window, find("animateBarSwitch"));
         Bar::click(window, find("animateCopySwitch"));
+        Bar::click(window, find("animatePasteSwitch"));
         Bar::click(window, find("animateTypingSwitch"));
         QVERIFY(!bar.settings.animateBar() && !bar.settings.animateCopy() && !bar.settings.animateTyping());
+        QVERIFY(!bar.settings.animatePaste());
 
         openTab(window, "tab-shortcuts");
         QVERIFY(!find("modifier-CTRL")->isEnabled()); // Two keys is the minimum.
@@ -314,6 +399,8 @@ private slots:
         Bar::click(window, find("modifier-CTRL"));
         QCOMPARE(bar.settings.modifiers(), QStringList({"SUPER", "ALT"}));
         QVERIFY(find("shortcutSummary")->property("text").toString().contains("+Alt+V"));
+        Bar::click(window, find("showHintsSwitch"));
+        QVERIFY(!bar.settings.showHints());
         QVERIFY(!bar.settings.copyEveryDrag()); // Replaces the clipboard often, so the user has to choose it.
         Bar::click(window, find("copyEveryDragSwitch"));
         QVERIFY(bar.settings.copyEveryDrag());

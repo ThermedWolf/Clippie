@@ -74,6 +74,12 @@ QString quotedList(const QStringList &items) {
     return items.isEmpty() ? QString() : u'"' + items.join(QStringLiteral("\", \"")) + u'"';
 }
 
+// The last four words of a message: x, y, width and height.
+QRect areaIn(const QList<QByteArray> &words) {
+    const auto number = [&](int fromEnd) { return words.at(words.size() - fromEnd).toInt(); };
+    return QRect(number(4), number(3), number(2), number(1));
+}
+
 } // namespace
 
 HyprlandShortcuts::HyprlandShortcuts(const QString &hyprctl, const QString &eventSocket, QObject *parent)
@@ -163,8 +169,12 @@ void HyprlandShortcuts::readEvents() {
         const QByteArray event = m_events.readLine().trimmed();
         if (event.startsWith(MessagePrefix))
             handleMessage(event.mid(qstrlen(MessagePrefix)));
-        else if (event.startsWith("configreloaded>>"))
-            addShortcuts(); // A reload drops every binding added at run time.
+        else if (event.startsWith("configreloaded>>")) {
+            // A reload drops every binding added at run time, also the one that
+            // would have told that the keys were let go.
+            emit keysReleased();
+            addShortcuts();
+        }
     }
 }
 
@@ -177,6 +187,14 @@ void HyprlandShortcuts::handleMessage(const QByteArray &message) {
         const int number = words.at(1).toInt();
         if (number >= 1 && number <= PasteShortcuts)
             emit pasteRequested(number - 1);
+    } else if (name == "hold" && words.size() == 5) {
+        emit keysHeld(areaIn(words));
+    } else if (name == "release") {
+        emit keysReleased();
+    } else if (name == "pick" && words.size() == 6) {
+        const int number = words.at(1).toInt();
+        if (number >= 1 && number <= PasteShortcuts)
+            emit copyPicked(number - 1, areaIn(words));
     } else if (name == "arrow" && words.size() == 2) {
         if (words.at(1) == "Left")
             emit leftPressed();
@@ -216,9 +234,11 @@ QString HyprlandShortcuts::startScript(const QStringList &taken) const {
     for (const QString &key : taken)
         takenTable += QStringLiteral("[\"%1\"] = true, ").arg(key);
     return sessionScript()
-         + QStringLiteral("\nclippie.start({ modifiers = { %1 }, history = \"%2\", taken = { %3}, every_drag = %4, terminals = { %5 }, pid = %6 })")
+         + QStringLiteral("\nclippie.start({ modifiers = { %1 }, history = \"%2\", taken = { %3}, every_drag = %4, terminals = { %5 }, pid = %6, "
+                            "hold_ms = %7, pointer_slack = %8, pointer_check_ms = %9 })")
                .arg(quotedList(modifiers()), historyKey(), takenTable, copiesEveryDrag() ? "true" : "false",
-                    quotedList(Hyprctl::terminalNames()), QString::number(QCoreApplication::applicationPid()));
+                    quotedList(Hyprctl::terminalNames()), QString::number(QCoreApplication::applicationPid()),
+                    QString::number(HoldMs), QString::number(HoldPointerSlack), QString::number(HoldPointerCheckMs));
 }
 
 void HyprlandShortcuts::finishAdding(bool added, const QStringList &taken) {

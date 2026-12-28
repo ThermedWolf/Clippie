@@ -73,6 +73,13 @@ SettingsSection {
         }
     }
     SettingSwitch {
+        objectName: "showHintsSwitch"
+        tokens: page.tokens
+        text: qsTr("Show my latest copies while I hold the keys")
+        checked: page.settings.showHints
+        onToggled: page.settings.showHints = checked
+    }
+    SettingSwitch {
         objectName: "copyEveryDragSwitch"
         tokens: page.tokens
         text: qsTr("Always copy text I drag over")

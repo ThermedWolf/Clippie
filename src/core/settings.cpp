@@ -8,6 +8,8 @@ Settings::Settings(const QString &path, QObject *parent) : QObject(parent), m_fi
     setAnimateBar(m_file.value("animateBar", m_animateBar).toBool());
     setAnimateCopy(m_file.value("animateCopy", m_animateCopy).toBool());
     setAnimateTyping(m_file.value("animateTyping", m_animateTyping).toBool());
+    setAnimatePaste(m_file.value("animatePaste", m_animatePaste).toBool());
+    setShowHints(m_file.value("showHints", m_showHints).toBool());
     setLanguage(m_file.value("language").toString());
     setModifiers(m_file.value("modifiers", m_modifiers).toStringList());
     setHistoryKey(m_file.value("historyKey", m_historyKey).toString());
@@ -41,6 +43,14 @@ void Settings::setAnimateCopy(bool animate) {
 
 void Settings::setAnimateTyping(bool animate) {
     store(m_animateTyping, animate, "animateTyping");
+}
+
+void Settings::setAnimatePaste(bool animate) {
+    store(m_animatePaste, animate, "animatePaste");
+}
+
+void Settings::setShowHints(bool show) {
+    store(m_showHints, show, "showHints");
 }
 
 void Settings::setLanguage(const QString &language) {

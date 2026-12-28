@@ -1,0 +1,226 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+
+// What the held shortcut keys can do: a pop-up with the latest copies and the
+// number that pastes each. A paste also flies from here into the window. It
+// covers the screen but lets every click through.
+OverlayWindow {
+    id: hints
+
+    required property Tokens tokens
+    required property HistoryModel history
+    required property Shortcuts shortcuts
+    required property string historyKey
+
+    readonly property int cardsShown: 5
+    readonly property int digits: 9
+    property bool opened: false
+    // { number, preview } for each copy in the pop-up.
+    property var copies: []
+    // The digits after those, as the user reads them: "6–9".
+    property string olderDigits: ""
+    property bool canOpenHistory: false
+    property bool canDrag: false
+
+    // `target` is the window the user works in, on the desktop.
+    function open(target: rect): void {
+        moveToScreenOf(target);
+        refresh();
+        opened = true;
+    }
+
+    function close(): void {
+        opened = false;
+    }
+
+    // From its card in the pop-up when that is open, and otherwise from the bar.
+    function sendToWindow(index: int, target: rect): void {
+        if (target.width <= 0 || !moveToScreenOf(target))
+            return;
+        const number = index + 1;
+        const place = opened ? copies.findIndex(copy => copy.number === number) : -1;
+        const card = place >= 0 ? cards.itemAt(place) as HintCard : null;
+        const strip = Qt.rect((scene.width - tokens.stripActiveWidth) / 2, tokens.flightTargetY, tokens.stripActiveWidth, tokens.stripHeight);
+        const from = card ? scene.mapFromItem(card, 0, 0, card.width, card.height) : strip;
+        if (card)
+            card.opacity = 0; // It is the one that flies now.
+        flights.append({
+            number: number,
+            preview: card ? card.preview : "",
+            from: from,
+            target: Qt.point(target.x + target.width / 2 - scene.Screen.virtualX, target.y + target.height / 2 - scene.Screen.virtualY)
+        });
+    }
+
+    function refresh(): void {
+        const shown = [];
+        const older = [];
+        for (let number = 1; number <= Math.min(digits, history.count); ++number) {
+            if (shortcuts.isTaken(String(number)))
+                continue;
+            if (number > cardsShown)
+                older.push(number);
+            else
+                shown.push({
+                    number: number,
+                    preview: history.data(history.index(number - 1, 0), HistoryModel.PreviewRole)
+                });
+        }
+        copies = shown;
+        olderDigits = older.length > 1 ? older[0] + "–" + older[older.length - 1] : older.join("");
+        canOpenHistory = !shortcuts.isTaken(historyKey);
+        canDrag = shortcuts.canDrag();
+    }
+
+    title: "Clippie keys"
+    coversScreen: true
+    ignoresPointer: true
+    aboveFullscreen: true
+    width: scene.Screen.width
+    height: scene.Screen.height
+    visible: opened || panel.opacity > 0 || flights.count > 0
+    // No copied text stays in memory for a pop-up nobody sees.
+    onVisibleChanged: if (!visible)
+        copies = []
+
+    Connections {
+        target: hints.history
+        enabled: hints.opened
+        function onModelReset() {
+            hints.refresh();
+        }
+    }
+
+    Item {
+        id: scene
+        anchors.fill: parent
+
+        Rectangle {
+            id: panel
+            objectName: "hintsPanel"
+
+            readonly property int cardWidth: Math.floor((Math.min(hints.tokens.maxPanelWidth, scene.width - 2 * hints.tokens.spaceExtraLarge) - 2 * hints.tokens.spaceLarge + hints.tokens.spaceMedium) / hints.cardsShown) - hints.tokens.spaceMedium
+
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: hints.tokens.hintsTop - (hints.opened ? 0 : hints.tokens.spaceMedium)
+            width: content.width + 2 * hints.tokens.spaceLarge
+            height: content.height + 2 * hints.tokens.spaceLarge
+            opacity: hints.opened ? 1 : 0
+            radius: hints.tokens.radiusPanel
+            color: hints.tokens.surface
+            border.width: 1
+            border.color: hints.tokens.border
+            Accessible.role: Accessible.ToolTip
+            Accessible.name: "Clippie"
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: hints.opened ? hints.tokens.durationPanel : hints.tokens.durationFast
+                    easing.type: Easing.OutCubic
+                }
+            }
+            Behavior on y {
+                NumberAnimation {
+                    duration: hints.opened ? hints.tokens.durationPanel : hints.tokens.durationFast
+                    easing.type: Easing.OutCubic
+                }
+            }
+
+            Column {
+                id: content
+                x: hints.tokens.spaceLarge
+                y: hints.tokens.spaceLarge
+                spacing: hints.tokens.spaceLarge
+
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: hints.tokens.spaceMedium
+                    visible: hints.copies.length > 0
+
+                    Repeater {
+                        id: cards
+                        model: hints.copies
+
+                        delegate: HintCard {
+                            required property var modelData
+
+                            objectName: "hint-" + number
+                            tokens: hints.tokens
+                            number: modelData.number
+                            preview: modelData.preview
+                            width: panel.cardWidth
+                            height: hints.tokens.cardHeight
+                        }
+                    }
+                }
+                Text {
+                    objectName: "hintsEmpty"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: hints.history.count === 0
+                    text: qsTr("Nothing saved yet. Copy some text and it appears here.")
+                    textFormat: Text.PlainText
+                    color: hints.tokens.text
+                    font.pixelSize: hints.tokens.fontBody
+                }
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: hints.tokens.spaceExtraLarge
+
+                    KeyHint {
+                        objectName: "hintOlder"
+                        visible: hints.olderDigits !== ""
+                        key: hints.olderDigits
+                        action: qsTr("Older copies")
+                    }
+                    KeyHint {
+                        objectName: "hintHistory"
+                        visible: hints.canOpenHistory
+                        key: hints.historyKey
+                        action: qsTr("History")
+                    }
+                    KeyHint {
+                        objectName: "hintDrag"
+                        visible: hints.canDrag
+                        key: qsTr("Drag")
+                        action: qsTr("Copy text")
+                    }
+                }
+            }
+        }
+
+        ListModel {
+            id: flights
+            dynamicRoles: true
+        }
+        Repeater {
+            model: flights
+
+            delegate: PasteFlight {
+                objectName: "pasteFlight"
+                tokens: hints.tokens
+                // They all take equally long, so the first one always lands first.
+                onLanded: Qt.callLater(() => flights.remove(0))
+            }
+        }
+    }
+
+    component KeyHint: Row {
+        property alias key: cap.text
+        property alias action: label.text
+
+        spacing: hints.tokens.spaceMedium
+
+        KeyCap {
+            id: cap
+            tokens: hints.tokens
+        }
+        Text {
+            id: label
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            color: hints.tokens.textMuted
+            font.pixelSize: hints.tokens.fontBody
+        }
+    }
+}

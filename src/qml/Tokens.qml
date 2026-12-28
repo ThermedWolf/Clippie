@@ -66,6 +66,13 @@ QtObject {
     // Just below a desktop panel, where the bar docks.
     readonly property int flightTargetY: 26
 
+    // The pop-up that shows what the held keys do, below where the bar docks.
+    readonly property int hintsTop: flightTargetY + spaceSection
+    readonly property int keyCapSize: 24
+    readonly property int fontKey: 13
+    // A paste that comes from the bar shows only its number.
+    readonly property int numberCardSize: 48
+
     // The card that shows which device sent a copy, and how far below the bar's top it rests.
     readonly property int arrivalWidth: 72
     readonly property int arrivalHeight: 48
@@ -74,6 +81,7 @@ QtObject {
     readonly property int durationFast: animated ? 120 : 0
     readonly property int durationPanel: animated ? 220 : 0
     readonly property int durationFlight: 380
+    readonly property int durationLanding: 140
     readonly property int durationArrival: 260
     readonly property int durationArrivalShown: 900
     readonly property int durationFlash: 500

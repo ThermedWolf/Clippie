@@ -224,6 +224,32 @@ private slots:
         QTRY_COMPARE(editorText(), QStringLiteral("held"));
     }
 
+    void holdingTheKeysShowsThePopUp() {
+        copy("held");
+        const auto popUp = [this] { return windowOf(m_clippie, L"Clippie keys"); };
+        QTRY_VERIFY(!popUp());
+        key(VK_LCONTROL, true);
+        key(VK_LMENU, true);
+        QTest::qWait(200);
+        QVERIFY(!popUp());
+        QTRY_VERIFY(popUp());
+        QVERIFY(targetIsActive());
+        key(VK_LMENU, false);
+        key(VK_LCONTROL, false);
+        QTRY_VERIFY(!popUp());
+
+        // The user is about to drag.
+        key(VK_LCONTROL, true);
+        key(VK_LMENU, true);
+        moveMouse(340, EditorTop + 250);
+        QTest::qWait(800);
+        QVERIFY(!popUp());
+        key(VK_LMENU, false);
+        key(VK_LCONTROL, false);
+        QVERIFY(targetIsActive());
+        QCOMPARE(editorText(), QString());
+    }
+
     void pastesSeveralLinesAtOnce() {
         copy("line a\nline b");
         chord('1');

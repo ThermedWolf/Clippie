@@ -289,13 +289,45 @@ OverlayWindow {
     }
 
     // The open bar would be covered by the card, and already shows the new copy.
-    onModeChanged: if (mode !== BarController.Strip)
-        copyArrival.cancel()
+    onModeChanged: {
+        if (mode !== BarController.Strip)
+            copyArrival.cancel();
+        if (controller.browsing)
+            keyHints.close();
+    }
 
     CopyFlight {
         id: copyFlight
         objectName: "copyFlight"
         tokens: designTokens
+    }
+
+    KeyHints {
+        id: keyHints
+        objectName: "keyHints"
+        tokens: designTokens
+        history: window.history
+        shortcuts: window.shortcuts
+        historyKey: window.settings.historyKey
+    }
+    Connections {
+        target: window.shortcuts
+        function onKeysHeld(target) {
+            // The open history already shows the copies.
+            if (window.settings.showHints && !window.controller.browsing)
+                keyHints.open(target);
+        }
+        function onKeysReleased() {
+            keyHints.close();
+        }
+        function onCopyPicked(index, target) {
+            if (window.settings.animatePaste && index < window.history.count) {
+                if (!keyHints.opened)
+                    flash.show();
+                keyHints.sendToWindow(index, target);
+            }
+            keyHints.close();
+        }
     }
 
     // Clicking anywhere else closes the history. It sits one layer below the bar.
