@@ -1,4 +1,8 @@
-Clippie for Windows contains the work of others:
+Clippie is licensed under the GNU General Public License, version 3 only:
+clippie.txt. It also contains the work of others:
+
+Omacut (the theme watching is based on it)
+  Copyright (c) 2026 David Heinemeier Hansson. MIT License: omacut.txt.
 
 Qt 6 (the Qt6*.dll files and everything in the "plugins" and "qml" folders)
   Copyright (C) The Qt Company Ltd. and other contributors.

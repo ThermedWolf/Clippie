@@ -26,7 +26,7 @@ if (Test-Path $program) { throw 'Clippie is already installed here' }
 $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
 
 Install
-foreach ($name in 'README', 'LGPL-3.0', 'GPL-3.0', 'openssl', 'clippie') {
+foreach ($name in 'README', 'LGPL-3.0', 'GPL-3.0', 'openssl', 'clippie', 'omacut') {
     Assert (Test-Path "$env:LOCALAPPDATA\Programs\Clippie\licenses\$name.txt") "it brings the $name license text"
 }
 Assert (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Clippie.lnk") 'it is in the Start menu'
