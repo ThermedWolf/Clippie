@@ -236,6 +236,43 @@ private slots:
         QCOMPARE(bar.warnings, QStringList());
     }
 
+    void aCopyFromAnotherDeviceDropsOutOfTheBarAndMergesBack() {
+        Bar bar(1);
+        auto *arrival = bar.window->findChild<OverlayWindow *>("copyArrival");
+        QVERIFY(arrival && !arrival->isVisible() && arrival->ignoresPointer());
+        emit bar.devices.copyReceived("from the phone", false, DeviceKind::Phone);
+        QVERIFY(arrival->isVisible());
+        auto *picture = arrival->findChild<QQuickItem *>("arrivalPicture");
+        QCOMPARE(picture->property("kind").toInt(), int(DeviceKind::Phone));
+        auto *card = arrival->findChild<QQuickItem *>("arrivalCard");
+        QTRY_COMPARE(card->y(), 14.0);
+        QTRY_VERIFY(!arrival->isVisible());
+        QCOMPARE(bar.window->inputArea().width(), 168); // Lit again as the card merges.
+
+        emit bar.devices.privateCopyReceived("secret", DeviceKind::Laptop);
+        QVERIFY(arrival->isVisible());
+        QCOMPARE(picture->property("kind").toInt(), int(DeviceKind::Laptop));
+        bar.controller.toggleHistory();
+        QVERIFY(!arrival->isVisible()); // The open history shows the copy itself.
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void onlyACopyThatCanBePastedIsAnnounced() {
+        Bar bar(1);
+        auto *arrival = bar.window->findChild<OverlayWindow *>("copyArrival");
+        emit bar.devices.copyReceived("missed while away", true, DeviceKind::Phone);
+        bar.clipboard.setPaused(true);
+        emit bar.devices.copyReceived("while paused", false, DeviceKind::Phone);
+        bar.clipboard.setPaused(false);
+        bar.settings.setAnimateCopy(false);
+        emit bar.devices.copyReceived("without animations", false, DeviceKind::Phone);
+        QVERIFY(!arrival->isVisible());
+        bar.settings.setAnimateCopy(true);
+        emit bar.devices.copyReceived("from an unknown device", false, DeviceKind::Unknown);
+        QVERIFY(arrival->isVisible());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
     void withoutAnimationsTheBarJumpsAndNothingFlies() {
         Bar bar(1);
         bar.settings.setAnimateBar(false);

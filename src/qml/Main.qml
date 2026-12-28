@@ -229,6 +229,26 @@ OverlayWindow {
                 flash.show();
             }
         }
+        // A copy from another device is on the clipboard, which nothing else shows.
+        Connections {
+            target: window.devices
+            function onCopyReceived(text, late, kind) {
+                // A late copy only went into the history.
+                if (!late)
+                    showArrival(kind);
+            }
+            function onPrivateCopyReceived(text, kind) {
+                showArrival(kind);
+            }
+
+            function showArrival(kind: int): void {
+                if (window.clipboard.paused || window.mode !== BarController.Strip)
+                    return;
+                flash.show();
+                if (window.settings.animateCopy)
+                    copyArrival.arrive(kind);
+            }
+        }
         Connections {
             target: window.clipboard
             function onSelectionCopied(text, area) {
@@ -260,6 +280,17 @@ OverlayWindow {
             }
         }
     }
+
+    CopyArrival {
+        id: copyArrival
+        objectName: "copyArrival"
+        tokens: designTokens
+        onMerged: flash.show()
+    }
+
+    // The open bar would be covered by the card, and already shows the new copy.
+    onModeChanged: if (mode !== BarController.Strip)
+        copyArrival.cancel()
 
     CopyFlight {
         id: copyFlight

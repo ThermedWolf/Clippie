@@ -66,9 +66,16 @@ QtObject {
     // Just below a desktop panel, where the bar docks.
     readonly property int flightTargetY: 26
 
+    // The card that shows which device sent a copy, and how far below the bar's top it rests.
+    readonly property int arrivalWidth: 72
+    readonly property int arrivalHeight: 48
+    readonly property int arrivalTop: stripHeight + spaceMedium
+
     readonly property int durationFast: animated ? 120 : 0
     readonly property int durationPanel: animated ? 220 : 0
     readonly property int durationFlight: 380
+    readonly property int durationArrival: 260
+    readonly property int durationArrivalShown: 900
     readonly property int durationFlash: 500
     readonly property int durationQuestionDelay: 600
 }

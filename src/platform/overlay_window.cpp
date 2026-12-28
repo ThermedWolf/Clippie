@@ -200,14 +200,21 @@ void OverlayWindow::returnKeyboard() {
 }
 
 void OverlayWindow::watchFullscreenApps() {
-    if (m_watchesFullscreen || m_coversScreen || !isVisible() || !hasNativeWindows())
+    if (m_coversScreen || !isVisible() || !hasNativeWindows())
         return;
+    if (m_watchesFullscreen) {
+        // Shown again, it starts on top, also over a video that fills the screen.
+        QMetaObject::invokeMethod(this, &OverlayWindow::updateStacking, Qt::QueuedConnection);
+        return;
+    }
     // Registers for the notice only; without ABM_SETPOS no screen space is reserved.
     APPBARDATA bar{};
     bar.cbSize = sizeof bar;
     bar.hWnd = handleOf(this);
     bar.uCallbackMessage = FullscreenMessage;
     m_watchesFullscreen = SHAppBarMessage(ABM_NEW, &bar);
+    // An app may fill the screen already, and that is not reported again.
+    QMetaObject::invokeMethod(this, &OverlayWindow::updateStacking, Qt::QueuedConnection);
 }
 
 void OverlayWindow::updateStacking() {

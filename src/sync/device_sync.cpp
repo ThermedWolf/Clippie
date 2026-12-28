@@ -364,7 +364,7 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
         confirmation.insert(Sequence, message.value(Sequence));
         device.connection->send(confirmation);
         if (wanted)
-            emit copyReceived(text, late);
+            emit copyReceived(text, late, device.kind);
     } else if (type == Offer) {
         if (!device.sync)
             return;
@@ -386,7 +386,7 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
         const auto wanted = std::exchange(device.wantedSequence, std::nullopt);
         const bool inTime = wanted && message.value(Sequence).toInteger() == *wanted && isWithinOfferLimit(device.wantedAt);
         if (inTime && device.sync && isUsable(text))
-            emit privateCopyReceived(text);
+            emit privateCopyReceived(text, device.kind);
     } else if (type == Confirm) {
         device.unconfirmed.remove(message.value(Sequence).toInteger());
         if (device.unconfirmed.isEmpty())

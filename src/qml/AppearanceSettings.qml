@@ -88,7 +88,7 @@ ColumnLayout {
         SettingSwitch {
             objectName: "animateCopySwitch"
             tokens: page.tokens
-            text: qsTr("Fly dragged copies into the bar")
+            text: qsTr("Animate new copies at the top of the screen")
             checked: page.settings.animateCopy
             onToggled: page.settings.animateCopy = checked
         }

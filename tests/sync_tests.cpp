@@ -191,7 +191,7 @@ private slots:
     }
 
     void acceptingMakesBothDevicesYours() {
-        Computer orko("Orko"), wiz("Wiz");
+        Computer orko("Orko", DeviceKind::Laptop), wiz("Wiz", DeviceKind::Desktop);
         ask(orko, wiz);
         QCOMPARE(orko.sync->pairingCode(), wiz.sync->pairingCode());
         QCOMPARE(orko.sync->askedId(), wiz.sync->id());
@@ -216,6 +216,9 @@ private slots:
         QTRY_COMPARE(wiz.received(), QStringList({"from orko", large}));
         QTRY_COMPARE(orko.received(), QStringList("from wiz é😀"));
         QVERIFY(!wiz.copies->at(0).at(1).toBool());
+        // The sender's kind comes along, also from the side that accepted.
+        QCOMPARE(wiz.copies->at(0).at(2).value<DeviceKind::Kind>(), DeviceKind::Laptop);
+        QCOMPARE(orko.copies->at(0).at(2).value<DeviceKind::Kind>(), DeviceKind::Desktop);
     }
 
     void decliningSharesNothing() {
