@@ -29,6 +29,7 @@ Commands and architecture are in `CLAUDE.md`.
 
 ## Traps
 
+- No answer from the running Clippie does not mean that none runs: on Windows a command only arrives once its main thread reads it. Only the lock file (`SingleInstance::becomeFirst`) decides whether a launch may start.
 - Windows: `setMask` also cuts off what is drawn, so `OverlayWindow` shrinks it only after the panel has closed.
 - Windows: a hook that answers slowly delays every key in every app, and Windows then drops it. Do nothing in it but decide and post to the main thread.
 - Windows: `SendInput` inside a hook can call that same hook again, for example when the user moves the mouse at that moment. Never send while holding a lock, and finish changing the state first.
