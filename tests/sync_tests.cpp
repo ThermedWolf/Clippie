@@ -371,6 +371,20 @@ private slots:
         pair(orko, wiz); // And it can come back.
     }
 
+    // Closing with something still unread drops the connection at once, and the
+    // message about the removal with it.
+    void removingWorksWhileCopiesArrive() {
+        Computer orko("Orko"), wiz("Wiz");
+        for (int round = 0; round < 5; ++round) {
+            pair(orko, wiz);
+            for (int i = 0; i < 20; ++i)
+                wiz.sync->share(QString(100000, QChar('a' + i)));
+            QTest::qWait(round * 3);
+            orko.sync->remove(wiz.sync->id());
+            QTRY_COMPARE(wiz.sync->yours()->count(), 0);
+        }
+    }
+
     void removingAnAbsentDeviceIsNoticedLater() {
         Computer orko("Orko"), wiz("Wiz");
         pair(orko, wiz);
