@@ -26,6 +26,8 @@ LayerWindow *layerWindow(QWindow *window) {
 #ifdef Q_OS_WIN
 // A little longer than the panel takes to close.
 constexpr int MaskShrinkMs = 260;
+// Long enough for a closing fullscreen app to really be gone.
+constexpr int CheckStackingMs = 500;
 constexpr UINT FullscreenMessage = WM_APP + 1;
 
 // The offscreen tests have no real windows.
@@ -78,6 +80,9 @@ OverlayWindow::OverlayWindow(QWindow *parent) : QQuickWindow(parent) {
     m_maskShrink.setSingleShot(true);
     m_maskShrink.setInterval(MaskShrinkMs);
     connect(&m_maskShrink, &QTimer::timeout, this, [this] { setMask(m_inputArea); });
+    m_checkStacking.setSingleShot(true);
+    m_checkStacking.setInterval(CheckStackingMs);
+    connect(&m_checkStacking, &QTimer::timeout, this, &OverlayWindow::updateStacking);
     connect(this, &QWindow::visibleChanged, this, &OverlayWindow::watchFullscreenApps);
     connect(this, &QWindow::activeChanged, this, [this] {
         if (hasNativeWindows() && m_grabsKeyboard && !isActive())
@@ -206,6 +211,10 @@ bool OverlayWindow::nativeEvent(const QByteArray &type, void *message, qintptr *
     const auto *received = static_cast<const MSG *>(message);
     if (received->message == FullscreenMessage && received->wParam == ABN_FULLSCREENAPP) {
         updateStacking();
+        // Windows can report the end while the app still fills the screen, and it
+        // reports it only once. Without a second look the bar would stay behind.
+        if (!received->lParam)
+            m_checkStacking.start();
         return true;
     }
     return QQuickWindow::nativeEvent(type, message, result);
