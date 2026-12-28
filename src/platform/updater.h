@@ -78,6 +78,8 @@ private:
     void saveArrived();
     void finishDownload(QNetworkReply *reply);
     void install();
+    // Only on Linux: the part that needs the password.
+    void installChecked();
     bool upgradesOthers(const QByteArray &names) const;
     void setState(State state);
 
