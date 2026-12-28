@@ -380,6 +380,7 @@ private slots:
         key(VK_LCONTROL, false);
         QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("kept"));
         QCOMPARE(editorText(), QStringLiteral("sample words here"));
+        QCOMPARE(finished.count(), 2); // It did see the drag.
         finished.clear();
         drag(area.left + 1, area.top + 8, 400);
         QTRY_COMPARE(finished.count(), 1);

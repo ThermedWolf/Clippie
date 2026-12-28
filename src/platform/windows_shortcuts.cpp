@@ -357,10 +357,11 @@ void WindowsShortcuts::finishDrag(int distance, bool keysHeld) {
 
 // Nobody asked for a copy here, so the copy keys only go where text was selected.
 // Elsewhere they would copy the dragged files, or an older selection. Terminals
-// may show another pointer, but do nothing when nothing is selected.
+// that copy with Ctrl+Insert may show another pointer, but do nothing when nothing
+// is selected. WezTerm would then empty the clipboard, so it needs the pointer.
 void WindowsShortcuts::finishPlainDrag(int distance, bool startedOverText) {
     using Kind = WindowsInput::ActiveApp::Kind;
     const Kind app = WindowsInput::activeApp().kind;
-    if (startedOverText || (app != Kind::None && app != Kind::Ordinary))
+    if (startedOverText || app == Kind::InsertTerminal || app == Kind::OldTerminal)
         finishDrag(distance, false);
 }

@@ -32,8 +32,8 @@ private:
 };
 
 struct ActiveApp {
-    // WindowsTerminal is Microsoft's own, which has a trap of its own when copying.
-    enum class Kind { None, Ordinary, Terminal, WindowsTerminal, OldTerminal };
+    // An InsertTerminal copies with Ctrl+Insert, but pastes with Ctrl+Shift+V.
+    enum class Kind { None, Ordinary, Terminal, InsertTerminal, OldTerminal };
     HWND window = nullptr;
     Kind kind = Kind::None; // None is the desktop or the taskbar.
     // It runs as administrator and Clippie does not, so Windows drops our keys.
