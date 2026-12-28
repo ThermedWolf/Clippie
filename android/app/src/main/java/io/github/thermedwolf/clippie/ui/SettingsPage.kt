@@ -1,0 +1,102 @@
+package io.github.thermedwolf.clippie.ui
+
+import android.app.StatusBarManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.provider.Settings
+import androidx.annotation.DrawableRes
+import androidx.annotation.RequiresApi
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.thermedwolf.clippie.Clippie
+import io.github.thermedwolf.clippie.R
+import io.github.thermedwolf.clippie.quick.HistoryTile
+import io.github.thermedwolf.clippie.quick.SaveTile
+
+@Composable
+fun SettingsPage(clippie: Clippie, modifier: Modifier) {
+    val context = LocalContext.current
+    val choices by clippie.preferences.choices.collectAsStateWithLifecycle()
+
+    Column(modifier.verticalScroll(rememberScrollState())) {
+        SectionTitle(stringResource(R.string.receiving))
+        SwitchRow(stringResource(R.string.receive_background), choices.receivesInBackground, stringResource(R.string.receive_background_explained)) { on ->
+            clippie.preferences.change { it.copy(receivesInBackground = on) }
+        }
+        if (choices.receivesInBackground || choices.showsEdgeHandle)
+            NotificationHint(clippie)
+
+        SectionTitle(stringResource(R.string.saving))
+        Explanation(stringResource(R.string.saving_explained))
+        TileRow(R.string.save_clipboard, R.string.save_tile_explained, SaveTile::class.java, R.drawable.ic_copies)
+
+        SectionTitle(stringResource(R.string.pasting))
+        val isKeyboardOn = rememberCheckedOnReturn { isKeyboardOn(context) }
+        ActionRow(
+            stringResource(R.string.keyboard_name),
+            stringResource(if (isKeyboardOn) R.string.keyboard_on else R.string.keyboard_explained),
+            stringResource(if (isKeyboardOn) R.string.change else R.string.turn_on),
+        ) { context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
+        TileRow(R.string.history_tile, R.string.history_tile_explained, HistoryTile::class.java, R.drawable.ic_history)
+        HandleSwitch(clippie, choices.showsEdgeHandle)
+    }
+}
+
+/** Drawing over other apps needs a permission that Android only gives on a screen of its own. */
+@Composable
+private fun HandleSwitch(clippie: Clippie, isOn: Boolean) {
+    val context = LocalContext.current
+    val isAllowed = rememberCheckedOnReturn { Settings.canDrawOverlays(context) }
+    var isExplaining by rememberSaveable { mutableStateOf(false) }
+    val detail = if (isOn && !isAllowed) R.string.handle_not_allowed else R.string.handle_explained
+    SwitchRow(stringResource(R.string.edge_handle), isOn && isAllowed, stringResource(detail)) { turnOn ->
+        clippie.preferences.change { it.copy(showsEdgeHandle = turnOn) }
+        isExplaining = turnOn && !isAllowed
+    }
+    if (isExplaining)
+        AlertDialog(
+            onDismissRequest = { isExplaining = false },
+            title = { Text(stringResource(R.string.handle_permission_title)) },
+            text = { Text(stringResource(R.string.handle_permission_explained)) },
+            confirmButton = {
+                TextButton({
+                    isExplaining = false
+                    openOverlayPermission(context)
+                }) { Text(stringResource(R.string.open_settings)) }
+            },
+            dismissButton = { TextButton({ isExplaining = false }) { Text(stringResource(R.string.not_now)) } },
+        )
+}
+
+/** Since Android 13 an app can offer its own tile; before, the user drags it there. */
+@Composable
+private fun TileRow(@StringRes title: Int, @StringRes detail: Int, tile: Class<*>, @DrawableRes icon: Int) {
+    val context = LocalContext.current
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+        ActionRow(stringResource(title), stringResource(detail), stringResource(R.string.add_tile)) { offerTile(context, title, tile, icon) }
+    else
+        ActionRow(stringResource(title), stringResource(detail) + " " + stringResource(R.string.add_tile_yourself))
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun offerTile(context: Context, @StringRes title: Int, tile: Class<*>, @DrawableRes icon: Int) =
+    context.getSystemService(StatusBarManager::class.java).requestAddTileService(
+        ComponentName(context, tile), context.getString(title), Icon.createWithResource(context, icon), context.mainExecutor,
+    ) {} // Android itself tells the user what happened.

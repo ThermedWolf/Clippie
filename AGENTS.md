@@ -27,6 +27,9 @@ Commands and architecture are in `CLAUDE.md`.
 - Copying every drag is off by default, since it replaces the clipboard with each selection. It rests while Clippie is paused.
 - Windows: accept only the left Alt key for Ctrl+Alt. AltGr is also delivered as Ctrl+Alt, and AltGr+5 types € on US-International. That is why shortcuts use a hook and not `RegisterHotKey`, which only probes for taken keys.
 - Windows: never send plain Ctrl+C to a terminal. Without a selection it stops the running program. Windows Terminal passes on Ctrl+Shift+C as well then, so it gets Ctrl+Insert. A copy nobody asked for (`copyEveryDrag`) uses Ctrl+Insert in ordinary apps too, since they can contain a terminal.
+- Android: no accessibility service to see every copy. It needs a very broad permission and misses copies anyway. Copies come in through the selection menu, Share, a button, or the Clippie keyboard.
+- Android: the app follows the phone's language and colors, so it has no settings for them.
+- Android: `targetSdk` stays at 36 for now. From 37 on, Android asks a permission for the local network.
 
 ## Traps
 
@@ -47,4 +50,9 @@ Commands and architecture are in `CLAUDE.md`.
 - Ids and names in discovery packets can be faked. Never send anything because of one alone; check `peerId()` after the handshake.
 - Omarchy's firewall drops broadcasts, also those from this computer itself. `DeviceFinder` therefore also calls on `127.255.255.255`, which the tests rely on.
 - Windows: `windeployqt` leaves out Qt's OpenSSL plugin and DLLs, and a missing one shows no error until the first connection. `installer_test.ps1` checks it.
+- The sync protocol exists twice: `src/sync/` and `android/.../sync/`. Change both, and run `bin/test` and `bin/android test`.
+- Android: only the screen with focus and the active keyboard can read the clipboard, and reading it elsewhere gives nothing, without an error. Writing always works.
+- Android: what Clippie places on the clipboard has the label `Clippie`. That is how it recognises its own copies, so they are not sent around again.
+- Android: the system draws a bar of its own below a keyboard, higher than the usual navigation bar. Without room for all system bars, the bottom keys end up under its back button.
+- Android: the newest Compose may need a newer SDK than the installed one. `checkDebugAarMetadata` tells which.
 - When testing live with injected keys, first check that your own test window is active. Otherwise the keys reach whatever the user is doing.

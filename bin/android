@@ -1,0 +1,43 @@
+#!/bin/bash
+# The Android app: `bin/android build` (default), `test`, `install` or `lint`.
+# Builds outside the project folder, like bin/build.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cache="${XDG_CACHE_HOME:-$HOME/.cache}"
+export CLIPPIE_ANDROID_BUILD_DIR="${CLIPPIE_ANDROID_BUILD_DIR:-$cache/clippie-android-build}"
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+# Gradle does not support the newest Java right away, so prefer a long-term one.
+if [[ -z "${JAVA_HOME:-}" && -d /usr/lib/jvm/java-21-openjdk ]]; then
+    export JAVA_HOME=/usr/lib/jvm/java-21-openjdk
+fi
+
+run_gradle() {
+    (cd android && ./gradlew --project-cache-dir "$CLIPPIE_ANDROID_BUILD_DIR/.gradle" \
+        "-Pkotlin.project.persistent.dir=$CLIPPIE_ANDROID_BUILD_DIR/.kotlin" "$@")
+}
+
+command="${1:-build}"
+shift || true
+apk="$CLIPPIE_ANDROID_BUILD_DIR/app/outputs/apk/release/app-release.apk"
+case "$command" in
+    build)
+        run_gradle :app:assembleRelease "$@"
+        echo "Built $apk"
+        ;;
+    test)
+        # Against the desktop's own sync code, where that can be built.
+        build="${CLIPPIE_BUILD_DIR:-$cache/clippie-build}"
+        cmake -S . -B "$build" -G Ninja >/dev/null
+        cmake --build "$build" --target sync_peer
+        CLIPPIE_SYNC_PEER="$build/sync_peer" run_gradle :app:testDebugUnitTest "$@"
+        ;;
+    lint) run_gradle :app:lintRelease "$@" ;;
+    install)
+        run_gradle :app:assembleRelease "$@"
+        adb install -r "$apk"
+        ;;
+    *)
+        echo "Usage: bin/android [build|test|lint|install] [Gradle arguments]" >&2
+        exit 2
+        ;;
+esac

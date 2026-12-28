@@ -1,0 +1,71 @@
+package io.github.thermedwolf.clippie
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** The user's choices. */
+data class Choices(
+    /** Whether copies from other devices also arrive while Clippie is closed. */
+    val receivesInBackground: Boolean = true,
+    val showsEdgeHandle: Boolean = false,
+    /** Whether other devices on the network can see this one. */
+    val isDiscoverable: Boolean = true,
+    /** Whether passwords and other private copies go to the user's devices. */
+    val sharesPrivate: Boolean = false,
+)
+
+/** Saves each change at once. */
+class Preferences(context: Context) {
+    private val file: SharedPreferences = context.getSharedPreferences("clippie", Context.MODE_PRIVATE)
+    private val current = MutableStateFlow(read())
+    val choices: StateFlow<Choices> = current.asStateFlow()
+
+    fun change(change: (Choices) -> Choices) {
+        val next = change(current.value)
+        file.edit {
+            putBoolean(BACKGROUND, next.receivesInBackground)
+            putBoolean(EDGE_HANDLE, next.showsEdgeHandle)
+            putBoolean(DISCOVERABLE, next.isDiscoverable)
+            putBoolean(SHARE_PRIVATE, next.sharesPrivate)
+        }
+        current.value = next
+    }
+
+    private fun read() = Choices().let {
+        Choices(
+            receivesInBackground = file.getBoolean(BACKGROUND, it.receivesInBackground),
+            showsEdgeHandle = file.getBoolean(EDGE_HANDLE, it.showsEdgeHandle),
+            isDiscoverable = file.getBoolean(DISCOVERABLE, it.isDiscoverable),
+            sharesPrivate = file.getBoolean(SHARE_PRIVATE, it.sharesPrivate),
+        )
+    }
+
+    /** How far down the screen the edge handle is, from 0 to 1. */
+    var handlePosition: Float
+        get() = file.getFloat(HANDLE_POSITION, 0.35f)
+        set(value) = file.edit { putFloat(HANDLE_POSITION, value) }
+
+    /** When the clipboard changed that the keyboard saw last, so it takes each copy once. */
+    var lastSeenCopy: Long
+        get() = file.getLong(LAST_SEEN_COPY, 0)
+        set(value) = file.edit { putLong(LAST_SEEN_COPY, value) }
+
+    /** Until when the history is being cleared; 0 when it is not. Survives the app being stopped. */
+    var clearedUntil: Long
+        get() = file.getLong(CLEARED_UNTIL, 0)
+        set(value) = file.edit(commit = true) { putLong(CLEARED_UNTIL, value) }
+
+    private companion object {
+        const val BACKGROUND = "background"
+        const val EDGE_HANDLE = "edgeHandle"
+        const val DISCOVERABLE = "discoverable"
+        const val SHARE_PRIVATE = "sharePrivate"
+        const val HANDLE_POSITION = "handlePosition"
+        const val LAST_SEEN_COPY = "lastSeenCopy"
+        const val CLEARED_UNTIL = "clearedUntil"
+    }
+}

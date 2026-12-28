@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Clippie is a clipboard manager: a thin bar at the top of the screen, driven by global shortcuts (`Ctrl+Alt` by default). Qt Quick front end, C++20 core. It works on Hyprland and Windows. `README.md` has the features, shortcuts and roadmap.
+Clippie is a clipboard manager: a thin bar at the top of the screen, driven by global shortcuts (`Ctrl+Alt` by default). Qt Quick front end, C++20 core. It works on Hyprland and Windows, and `android/` holds a separate Kotlin app that speaks the same sync protocol. `README.md` has the features, shortcuts and roadmap.
 
 ## Commands
 
@@ -19,6 +19,8 @@ QT_QPA_PLATFORM=offscreen ~/.cache/clippie-build/platform_tests choosesHowToPast
 ~/.cache/clippie-build/clippie --quit
 bin/install                                      # install into ~/.local (or: bin/install <prefix>)
 bin/package                                      # Arch package of the last commit, in ~/.cache/clippie-package
+
+bin/android                                      # build the Android app; also: test, lint, install
 
 # Run without the real history, settings and devices:
 XDG_DATA_HOME=$(mktemp -d) XDG_CONFIG_HOME=$(mktemp -d) ~/.cache/clippie-build/clippie
@@ -52,6 +54,12 @@ Build output goes to `~/.cache/clippie-build` (override with `CLIPPIE_BUILD_DIR`
 Terminals ignore a drag with Ctrl+Alt held, so on Hyprland the script takes that press while a terminal is active, and passes it on with Shift (or without any key where Shift extends the last selection). With `copyEveryDrag` on, plain drags are reported too. Windows then keeps its mouse hook all the time, and sends the copy keys only when the drag started over text or in a terminal.
 
 **Device sync:** each device has its own key and self-signed certificate (`device.pem`); its id is the certificate's fingerprint. Discovery packets prove nothing, so `DeviceSync` trusts only the id that the TLS handshake proves. Both sides start with `hello`; the pairing messages are `commit`, `number`, `reveal`, then `accept` from both sides, or `decline`. Only `ClipboardMonitor::textCopied` is shared (and `privateTextCopied` when the user allows it), and received copies are placed with `setTextWithoutSaving` (private ones with `setPrivateText`), so nothing goes around in circles. `sync_tests` runs several `DeviceSync` objects over real connections in one process.
+
+**The Android app** (`android/`, Kotlin and Compose) shares no code with the desktop. `Clippie.kt` creates and connects every part, as `main.cpp` does here.
+
+- `sync/` is a port of `src/sync/` and has no Android code in it, so its tests run on the computer. `bin/android test` also builds `tests/sync_peer.cpp`, which runs the desktop's own `DeviceSync`, and `DesktopTest` pairs and shares with that.
+- `background/BackgroundService` runs only while there is work: receiving copies, showing the edge handle, or 20 seconds to send one copy. `Clippie.Reason` tracks why the connections are open.
+- `quick/` has the small screens over another app, the Quick Settings tiles and the edge handle. `keyboard/` is the keyboard with copies.
 
 **The bar's window keeps one size** and only the panel inside it animates. `OverlayWindow.inputArea` limits which part takes the pointer.
 
