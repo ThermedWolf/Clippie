@@ -26,6 +26,9 @@ public:
     void setKeys(const QStringList &modifiers, const QString &historyKey);
     // Whether dragging over text copies it without the keys held, too.
     void setCopiesEveryDrag(bool every);
+    // Reports the left, right and down keys instead of leaving them to the app
+    // that has the keyboard. Only for as long as the hovered bar can use them.
+    void setCatchesArrows(bool catches);
     // What a modifier such as "CTRL" is called on the user's keyboard.
     Q_INVOKABLE QString keyLabel(const QString &modifier) const;
 
@@ -33,6 +36,9 @@ signals:
     void problemChanged();
     void historyRequested();
     void pasteRequested(int index);
+    void leftPressed();
+    void rightPressed();
+    void downPressed();
     void dragStarted();
     // `area` is where on the desktop the user dragged. `keysHeld` is whether that
     // was with the shortcut keys, so surely meant as a copy.
@@ -40,9 +46,11 @@ signals:
 
 protected:
     virtual void applyKeys() = 0;
+    virtual void applyArrows() {}
     const QStringList &modifiers() const { return m_modifiers; }
     const QString &historyKey() const { return m_historyKey; }
     bool copiesEveryDrag() const { return m_copiesEveryDrag; }
+    bool catchesArrows() const { return m_catchesArrows; }
     // `problem` is English text marked with QT_TR_NOOP, or null for none. Taken
     // keys take the place of its %1.
     void setProblem(const char *problem, const QStringList &takenKeys = {});
@@ -52,6 +60,7 @@ private:
     QStringList m_modifiers;
     QString m_historyKey;
     bool m_copiesEveryDrag = false;
+    bool m_catchesArrows = false;
     // Kept in English and translated when shown, so it follows a language switch.
     const char *m_problem = nullptr;
     QStringList m_taken;

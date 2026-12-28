@@ -95,6 +95,11 @@ public:
         m_tracker.setKeys(chord, historyKey, taken);
     }
 
+    void setCatchesArrows(bool catches) {
+        const QMutexLocker locker(&m_mutex);
+        m_tracker.setCatchesArrows(catches);
+    }
+
     // The mouse hook has to be added on the hooks' own thread.
     void setEveryDrag(bool every) { PostThreadMessageW(m_threadId, EveryDragMessage, every, 0); }
 
@@ -148,6 +153,10 @@ private:
             return m_tracker.release(key);
         const auto outcome = m_tracker.press(key, held(), now());
         locker.unlock(); // See hideModifiers.
+        if (outcome.action == ChordTracker::Action::MoveInBar) {
+            tellOwner([key](WindowsShortcuts &owner) { owner.reportArrow(key); });
+            return true;
+        }
         if (outcome.action != ChordTracker::Action::None)
             WindowsInput::Sequence().tapUnusedKey().send();
         if (outcome.action == ChordTracker::Action::OpenHistory)
@@ -318,6 +327,19 @@ void WindowsShortcuts::applyKeys() {
         setTakenKeys(takenNames);
     else
         setProblem(QT_TR_NOOP("Clippie's shortcuts could not be set up."));
+}
+
+void WindowsShortcuts::applyArrows() {
+    m_hooks->setCatchesArrows(catchesArrows());
+}
+
+void WindowsShortcuts::reportArrow(int key) {
+    if (key == ChordTracker::LeftKey)
+        emit leftPressed();
+    else if (key == ChordTracker::RightKey)
+        emit rightPressed();
+    else
+        emit downPressed();
 }
 
 void WindowsShortcuts::startDrag() {

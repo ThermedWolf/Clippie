@@ -10,6 +10,10 @@ void ChordTracker::setKeys(Modifiers chord, int historyKey, const QSet<int> &tak
 }
 
 ChordTracker::Outcome ChordTracker::press(int key, Modifiers held, qint64 now) {
+    if (m_catchesArrows && !held && (key == LeftKey || key == RightKey || key == DownKey)) {
+        m_swallowed << key;
+        return {Action::MoveInBar, true};
+    }
     // Also holds back the repeats of a key that stays down after the modifiers are up.
     if (m_swallowed.contains(key))
         return {Action::None, true};

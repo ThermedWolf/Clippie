@@ -39,7 +39,8 @@ OverlayWindow {
     width: Math.min(designTokens.maxPanelWidth, keys.Screen.width > 0 ? keys.Screen.width - 32 : designTokens.maxPanelWidth)
     height: 400
     title: "Clippie"
-    grabsKeyboard: controller.browsing
+    // Hovering alone leaves the keyboard with the app the user is typing in.
+    grabsKeyboard: controller.browsing || controller.activeButton >= 0
     inputArea: Qt.rect(Math.floor((width - targetWidth) / 2), 0, targetWidth, targetHeight)
     // Shown only once it has its size: Wayland ends the app over a surface without one.
     Component.onCompleted: visible = true
@@ -63,8 +64,15 @@ OverlayWindow {
         Keys.onUpPressed: window.controller.moveUp()
         Keys.onDownPressed: window.controller.moveDown()
         Keys.onEscapePressed: window.controller.close()
-        Keys.onReturnPressed: window.controller.chooseSelected()
-        Keys.onEnterPressed: window.controller.chooseSelected()
+        Keys.onReturnPressed: choose()
+        Keys.onEnterPressed: choose()
+
+        function choose(): void {
+            if (window.mode === BarController.Buttons)
+                buttons.pressActive();
+            else
+                window.controller.chooseSelected();
+        }
 
         Rectangle {
             id: panel

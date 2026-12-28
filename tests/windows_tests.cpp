@@ -449,6 +449,34 @@ private slots:
         QTRY_VERIFY(barHeight() < 30);
     }
 
+    void arrowKeysReachTheHoveredBarOnly() {
+        copy("from the bar");
+        setEditorText(L"");
+        RECT area{};
+        GetWindowRect(m_bar, &area);
+        moveMouse((area.left + area.right) / 2, area.top + 2);
+        QTRY_VERIFY(barHeight() > 30);
+        tap('X'); // Typing goes on in the app.
+        QTRY_COMPARE(editorText().toLower(), QStringLiteral("x"));
+        QVERIFY(targetIsActive());
+        tap(VK_RIGHT);
+        QTRY_VERIFY(clippieIsActive());
+        tap(VK_LEFT);
+        tap(VK_DOWN);
+        QTest::qWait(300);
+        moveMouse(300, EditorTop + 250);
+        QTest::qWait(500);
+        QVERIFY(clippieIsActive()); // The history, which stays open.
+        tap(VK_RETURN);
+        QTRY_VERIFY(editorText().contains("from the bar"));
+        QTRY_VERIFY(barHeight() < 30);
+        SendMessageW(m_editor, EM_SETSEL, 0, 0);
+        tap(VK_RIGHT); // The app has its arrow keys back.
+        tap('Y');
+        QTRY_COMPARE(editorText().at(1).toLower(), QChar('y'));
+        QVERIFY(targetIsActive());
+    }
+
     void staysBehindFullscreenApps() {
         const auto onTop = [this] { return bool(GetWindowLongW(m_bar, GWL_EXSTYLE) & WS_EX_TOPMOST); };
         QVERIFY(onTop());

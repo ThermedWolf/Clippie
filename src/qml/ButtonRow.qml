@@ -13,6 +13,13 @@ Item {
     implicitWidth: content.implicitWidth + 2 * tokens.spaceMedium
     implicitHeight: content.implicitHeight + 2 * tokens.spaceMedium
 
+    // Enter, with the arrow keys on one of the buttons.
+    function pressActive(): void {
+        const button = [historyButton, pauseButton, clearButton, settingsButton][controller.activeButton];
+        if (button?.enabled)
+            button.click();
+    }
+
     Column {
         id: content
         anchors.centerIn: parent
@@ -23,27 +30,35 @@ Item {
             spacing: row.tokens.spaceMedium
 
             BarButton {
+                id: historyButton
                 objectName: "historyButton"
+                active: row.controller.activeButton === BarController.HistoryButton
                 tokens: row.tokens
                 primary: true
                 text: qsTr("History")
                 onClicked: row.controller.toggleHistory()
             }
             BarButton {
+                id: pauseButton
                 objectName: "pauseButton"
+                active: row.controller.activeButton === BarController.PauseButton
                 tokens: row.tokens
                 text: row.clipboard.paused ? qsTr("Resume saving") : qsTr("Pause saving")
                 onClicked: row.clipboard.paused = !row.clipboard.paused
             }
             BarButton {
+                id: clearButton
                 objectName: "clearButton"
+                active: row.controller.activeButton === BarController.ClearButton
                 tokens: row.tokens
                 enabled: row.history.canUndoClear || row.history.count > 0
                 text: row.history.canUndoClear ? qsTr("Undo clear") : qsTr("Clear history")
                 onClicked: row.history.canUndoClear ? row.history.undoClear() : row.history.clear()
             }
             BarButton {
+                id: settingsButton
                 objectName: "settingsButton"
+                active: row.controller.activeButton === BarController.SettingsButton
                 tokens: row.tokens
                 text: qsTr("Settings")
                 onClicked: row.controller.openSettings()

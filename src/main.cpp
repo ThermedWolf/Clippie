@@ -189,6 +189,11 @@ int main(int argc, char *argv[]) {
         bar.close();
         QTimer::singleShot(delay, &paster, [&paster, text] { paster.paste(text); });
     });
+    QObject::connect(&bar, &BarController::modeChanged, &shortcuts,
+                     [&] { shortcuts.setCatchesArrows(bar.mode() == BarController::Buttons); });
+    QObject::connect(&shortcuts, &Shortcuts::leftPressed, &bar, &BarController::moveLeft);
+    QObject::connect(&shortcuts, &Shortcuts::rightPressed, &bar, &BarController::moveRight);
+    QObject::connect(&shortcuts, &Shortcuts::downPressed, &bar, &BarController::moveDown);
     QObject::connect(&shortcuts, &Shortcuts::dragStarted, &clipboard, &ClipboardMonitor::beginSelection);
     QObject::connect(&shortcuts, &Shortcuts::dragFinished, &clipboard, &ClipboardMonitor::finishSelection);
     QObject::connect(&instance, &SingleInstance::commandReceived, &app, [&](const QByteArray &received) {

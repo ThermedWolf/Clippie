@@ -135,6 +135,33 @@ private slots:
         QTRY_COMPARE(shortcuts.problem(), QString());
     }
 
+    void catchesArrowsOnlyWhileAsked() {
+        QTemporaryDir directory;
+        QLocalServer hyprland;
+        QVERIFY(hyprland.listen(directory.filePath("events")));
+        HyprlandShortcuts shortcuts(fakeHyprctl(directory, R"([{"modmask":0,"key":"left","description":"Mine"}])"),
+                                    hyprland.fullServerName());
+        QSignalSpy left(&shortcuts, &Shortcuts::leftPressed), down(&shortcuts, &Shortcuts::downPressed);
+        shortcuts.setKeys({"CTRL", "ALT"}, "V");
+        shortcuts.setCatchesArrows(true); // Before Hyprland has the script.
+        const auto calls = [&](const char *state) { return logOf(directory).count(QByteArray("catch_arrows(") + state + ")"); };
+        QTRY_COMPARE(calls("true"), 1);
+        QVERIFY(logOf(directory).contains(R"(["left"] = true)"));
+        QCOMPARE(shortcuts.problem(), QString());
+        // The last wish wins, however fast the user moves.
+        shortcuts.setCatchesArrows(false);
+        shortcuts.setCatchesArrows(true);
+        shortcuts.setCatchesArrows(false);
+        QTRY_VERIFY(logOf(directory).trimmed().endsWith("catch_arrows(false) end"));
+
+        QVERIFY(hyprland.hasPendingConnections() || hyprland.waitForNewConnection(1000));
+        QLocalSocket *events = hyprland.nextPendingConnection();
+        events->write("custom>>clippie:arrow Left\ncustom>>clippie:arrow Down\ncustom>>clippie:arrow Up\n");
+        events->flush();
+        QTRY_COMPARE(down.count(), 1);
+        QCOMPARE(left.count(), 1);
+    }
+
     void reportsShortcutsAndDrags() {
         QTemporaryDir directory;
         QLocalServer hyprland;
