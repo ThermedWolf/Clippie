@@ -1,17 +1,13 @@
 name: Release
 
 # A tag such as v0.5.0 builds every installer, and only then puts them in a GitHub release.
-# Started by hand, or for a pull request that changes how they are made, it publishes nothing.
+# Started by hand, or for a pull request, it publishes nothing.
+# main requires the arch and android checks, so every pull request has to get them: no path filters here.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
   pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - bin/android
-      - bin/package
-      - share/arch/**
 
 permissions:
   contents: read
