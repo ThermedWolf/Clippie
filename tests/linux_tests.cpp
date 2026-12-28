@@ -237,6 +237,51 @@ private slots:
         QTRY_COMPARE(copied.count(), 1);
     }
 
+    static void copyAsPasswordManager(const QString &text) {
+        auto *data = new QMimeData;
+        data->setText(text);
+        data->setData("x-kde-passwordManagerHint", "secret");
+        QGuiApplication::clipboard()->setMimeData(data);
+    }
+
+    void privateCopiesAreReportedOnlyWhenAllowed() {
+        ClipboardMonitor clipboard;
+        QSignalSpy copied(&clipboard, &ClipboardMonitor::textCopied);
+        QSignalSpy secret(&clipboard, &ClipboardMonitor::privateTextCopied);
+        copyAsPasswordManager("hunter2");
+        QTest::qWait(50);
+        QCOMPARE(secret.count(), 0);
+        clipboard.setReportsPrivate(true);
+        copyAsPasswordManager("hunter3");
+        QTRY_COMPARE(secret.count(), 1);
+        QCOMPARE(secret.at(0).at(0).toString(), QStringLiteral("hunter3"));
+        clipboard.setPaused(true);
+        copyAsPasswordManager("hunter4");
+        QTest::qWait(50);
+        QCOMPARE(secret.count(), 1);
+        QCOMPARE(copied.count(), 0); // That signal is what the history saves.
+    }
+
+    void aReceivedPasswordStaysPrivateAndDisappears() {
+        ClipboardMonitor clipboard(nullptr, 300);
+        clipboard.setReportsPrivate(true);
+        QSignalSpy copied(&clipboard, &ClipboardMonitor::textCopied);
+        QSignalSpy secret(&clipboard, &ClipboardMonitor::privateTextCopied);
+        const auto text = [] { return QGuiApplication::clipboard()->text(); };
+        clipboard.setPrivateText("hunter2");
+        QCOMPARE(text(), QStringLiteral("hunter2"));
+        QVERIFY(!ClipboardMonitor::textToKeep(QGuiApplication::clipboard()->mimeData()));
+        QTRY_COMPARE(text(), QString());
+        QCOMPARE(copied.count() + secret.count(), 0); // Not saved, and not sent back.
+
+        clipboard.setPrivateText("hunter2");
+        QTest::qWait(50);
+        QGuiApplication::clipboard()->setText("copied by the user");
+        QTest::qWait(500);
+        QCOMPARE(text(), QStringLiteral("copied by the user"));
+        QCOMPARE(copied.count(), 1);
+    }
+
     void aDragWithoutNewSelectionCopiesNothing() {
         ClipboardMonitor clipboard;
         QSignalSpy copied(&clipboard, &ClipboardMonitor::selectionCopied);

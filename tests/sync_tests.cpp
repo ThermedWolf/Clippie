@@ -220,6 +220,51 @@ private slots:
         QCOMPARE(orko.sync->yours()->count(), 0);
     }
 
+    void privateCopiesGoOnlyWhereTheyMay() {
+        Computer orko("Orko"), wiz("Wiz");
+        pair(orko, wiz);
+        QSignalSpy secrets(wiz.sync.get(), &DeviceSync::privateCopyReceived);
+        orko.sync->sharePrivate("hunter2");
+        QTRY_COMPARE(secrets.count(), 1);
+        QCOMPARE(secrets.at(0).at(0).toString(), QStringLiteral("hunter2"));
+
+        orko.sync->setSharesPrivate(wiz.sync->id(), false);
+        orko.sync->sharePrivate("hunter3");
+        orko.sync->share("public");
+        QTRY_COMPARE(wiz.received(), QStringList("public")); // Sent later, so hunter3 would be here.
+        QCOMPARE(secrets.count(), 1);
+        orko.stop();
+        orko.start();
+        QCOMPARE(orko.yours(DeviceList::SharesPrivateRole), QVariant(false));
+
+        // Turning sync off covers private copies as well, on either side.
+        orko.sync->setSharesPrivate(wiz.sync->id(), true);
+        orko.sync->deviceFound(wiz.asFound());
+        QTRY_VERIFY(orko.connected() && wiz.connected());
+        wiz.sync->setSync(orko.sync->id(), false);
+        QTRY_VERIFY(!orko.connected());
+        orko.sync->sharePrivate("hunter4");
+        wiz.sync->setSync(orko.sync->id(), true);
+        QTRY_VERIFY(orko.connected());
+        orko.sync->share("public again");
+        QTRY_COMPARE(wiz.received().last(), QStringLiteral("public again"));
+        QCOMPARE(secrets.count(), 1);
+    }
+
+    void aDeviceThatIsAwayNeverGetsAPrivateCopy() {
+        Computer orko("Orko"), wiz("Wiz");
+        pair(orko, wiz);
+        wiz.stop();
+        QTRY_VERIFY(!orko.connected());
+        orko.sync->sharePrivate("hunter2");
+        orko.sync->share("public");
+        wiz.start();
+        QSignalSpy secrets(wiz.sync.get(), &DeviceSync::privateCopyReceived);
+        orko.sync->deviceFound(wiz.asFound());
+        QTRY_COMPARE(wiz.received(), QStringList("public"));
+        QCOMPARE(secrets.count(), 0);
+    }
+
     // With a number from before our commitment, someone in between could make
     // both screens show the same code.
     void aNumberSentTooEarlyIsRefused_data() {

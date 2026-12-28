@@ -63,6 +63,8 @@ public:
     void setDiscoverable(bool discoverable);
     // Sends a copy to every device that syncs, now or once it is back.
     void share(const QString &text);
+    // Sends a password only to the devices that may have it and are there now.
+    void sharePrivate(const QString &text);
     // After clearing the history: those copies must not turn up elsewhere.
     void forgetWaitingCopies();
 
@@ -73,6 +75,7 @@ public:
     Q_INVOKABLE void acceptRequest();
     Q_INVOKABLE void declineRequest();
     Q_INVOKABLE void setSync(const QString &id, bool sync);
+    Q_INVOKABLE void setSharesPrivate(const QString &id, bool shares);
     Q_INVOKABLE void remove(const QString &id);
 
     QString id() const { return m_identity.id(); }
@@ -85,12 +88,15 @@ signals:
     void problemChanged();
     // `late` copies were made while this device was away.
     void copyReceived(const QString &text, bool late);
+    // Never to be saved.
+    void privateCopyReceived(const QString &text);
 
 private:
     struct Device {
         QString name;
         bool sync = true;
         bool syncThere = true;
+        bool sharesPrivate = true; // Only counts when the user shares private copies at all.
         QHostAddress address;
         quint16 port = 0;
         PeerConnection *connection = nullptr;

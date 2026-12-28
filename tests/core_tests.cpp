@@ -150,6 +150,8 @@ private slots:
             settings.setLanguage("nl");
             settings.setModifiers({"ALT", "SUPER"});
             settings.setHistoryKey("b");
+            QVERIFY(!settings.sharePrivate()); // Passwords stay here until the user decides otherwise.
+            settings.setSharePrivate(true);
         }
         Settings reopened(path);
         QVERIFY(!reopened.takeFirstStart());
@@ -158,6 +160,7 @@ private slots:
         QCOMPARE(reopened.language(), QStringLiteral("nl"));
         QCOMPARE(reopened.modifiers(), QStringList({"SUPER", "ALT"}));
         QCOMPARE(reopened.historyKey(), QStringLiteral("B"));
+        QVERIFY(reopened.sharePrivate());
     }
 
     void aRequestWaitsForTheHistoryToClose() {

@@ -17,14 +17,22 @@ class ClipboardMonitor : public QObject {
 
 public:
     static constexpr qsizetype MaxTextLength = 1024 * 1024;
+    static constexpr int PrivateTextMs = 30000;
 
-    explicit ClipboardMonitor(QObject *parent = nullptr);
+    // Tests let private texts disappear sooner.
+    explicit ClipboardMonitor(QObject *parent = nullptr, int privateTextMs = PrivateTextMs);
+    ~ClipboardMonitor() override;
 
     bool paused() const { return m_paused; }
     void setPaused(bool paused);
     void setText(const QString &text);
     // For pasting: the text is already in the history and keeps its place there.
     void setTextWithoutSaving(const QString &text);
+    // A password from another device. It stays marked as private, and leaves the
+    // clipboard by itself, since the password manager cannot clear it here.
+    void setPrivateText(const QString &text);
+    // Copies marked as private are not even read unless this is on.
+    void setReportsPrivate(bool reports) { m_reportsPrivate = reports; }
 
     // Copies what the user selects between these two calls. On Linux, apps
     // publish their selection by themselves, so no keys are sent. Windows has no
@@ -41,15 +49,23 @@ public:
 signals:
     void pausedChanged();
     void textCopied(const QString &text);
+    // Never to be saved.
+    void privateTextCopied(const QString &text);
     // `area` is where on the desktop the user dragged.
     void selectionCopied(const QString &text, const QRect &area);
 
 private:
     void readClipboard();
     void copySelection();
+    void privateTextFound(const QMimeData &data);
+    void stopForgetting();
 
     bool m_paused = false;
     std::optional<QString> m_textNotToSave;
+    bool m_reportsPrivate = false;
+    // The private text placed here, for as long as it may stay.
+    QString m_privateText;
+    QTimer m_forgetPrivate;
     bool m_selectionChanged = false;
     QRect m_selectionArea;
     QTimer m_selectionSettle;

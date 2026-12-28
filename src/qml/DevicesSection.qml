@@ -65,6 +65,7 @@ SettingsSection {
             required property string name
             required property int status
             required property bool sync
+            required property bool sharesPrivate
 
             objectName: "device-" + name
             Layout.fillWidth: true
@@ -96,6 +97,16 @@ SettingsSection {
                     color: section.tokens.textMuted
                     font.pixelSize: section.tokens.fontMeta
                 }
+                SettingSwitch {
+                    objectName: "deviceSharesPrivate"
+                    tokens: section.tokens
+                    visible: section.settings.sharePrivate
+                    enabled: device.sync
+                    text: qsTr("Private copies too")
+                    checked: device.sharesPrivate
+                    Accessible.name: qsTr("Send private copies to %1").arg(device.name)
+                    onToggled: section.devices.setSharesPrivate(device.deviceId, checked)
+                }
             }
             // Asks once more in place, since adding it again needs both devices.
             ChoiceButton {
@@ -118,6 +129,24 @@ SettingsSection {
                 }
             }
         }
+    }
+
+    SettingSwitch {
+        objectName: "sharePrivateSwitch"
+        tokens: section.tokens
+        visible: section.devices.yours.count > 0
+        text: qsTr("Send private copies to your devices")
+        checked: section.settings.sharePrivate
+        onToggled: section.settings.sharePrivate = checked
+    }
+    SettingsText {
+        objectName: "sharePrivateText"
+        tokens: section.tokens
+        Layout.fillWidth: true
+        visible: section.devices.yours.count > 0
+        text: qsTr("Passwords and other copies that an app marks as private. They are never saved, and leave the other device's clipboard after %1 seconds.").arg(30)
+        color: section.tokens.textMuted
+        font.pixelSize: section.tokens.fontMeta
     }
 
     SettingsText {

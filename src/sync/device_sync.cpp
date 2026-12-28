@@ -33,7 +33,7 @@ constexpr int SameMomentMs = 5000;
 
 // Field names and message types on the network.
 constexpr QLatin1StringView Type("type"), Hello("hello"), Commit("commit"), Number("number"), Reveal("reveal"),
-    Accept("accept"), Decline("decline"), Remove("remove"), Sync("sync"), Copy("copy"), Confirm("confirm"),
+    Accept("accept"), Decline("decline"), Remove("remove"), Sync("sync"), Copy("copy"), PrivateCopy("private"), Confirm("confirm"),
     Value("value"), Name("name"), Version("version"), Known("known"), Late("late"), Sequence("sequence");
 
 QCborMap messageOf(QLatin1StringView type, const QCborValue &value = {}) {
@@ -41,6 +41,10 @@ QCborMap messageOf(QLatin1StringView type, const QCborValue &value = {}) {
     if (!value.isUndefined())
         message.insert(Value, value);
     return message;
+}
+
+bool isUsable(const QString &text) {
+    return text.size() <= ClipboardMonitor::MaxTextLength && !text.trimmed().isEmpty();
 }
 
 bool isOnLocalNetwork(const QHostAddress &address) {
@@ -340,12 +344,16 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
     } else if (type == Copy) {
         const QString text = message.value(Value).toString();
         const bool late = message.value(Late).toBool();
-        const bool wanted = device.sync && text.size() <= ClipboardMonitor::MaxTextLength && !text.trimmed().isEmpty();
+        const bool wanted = device.sync && isUsable(text);
         QCborMap confirmation = messageOf(Confirm);
         confirmation.insert(Sequence, message.value(Sequence));
         device.connection->send(confirmation);
         if (wanted)
             emit copyReceived(text, late);
+    } else if (type == PrivateCopy) {
+        const QString text = message.value(Value).toString();
+        if (device.sync && isUsable(text))
+            emit privateCopyReceived(text);
     } else if (type == Confirm) {
         device.unconfirmed.remove(message.value(Sequence).toInteger());
         if (device.unconfirmed.isEmpty())
@@ -373,6 +381,14 @@ void DeviceSync::share(const QString &text) {
             device.waiting.removeFirst();
         connectDevice(id);
     }
+}
+
+// A message of its own, so it can never end up among the copies that wait or are
+// sent again, and a Clippie that does not know it ignores it.
+void DeviceSync::sharePrivate(const QString &text) {
+    for (const Device &device : std::as_const(m_devices))
+        if (device.sync && device.syncThere && device.sharesPrivate && device.connection)
+            device.connection->send(messageOf(PrivateCopy, text));
 }
 
 void DeviceSync::sendWaiting(Device &device) {
@@ -412,6 +428,15 @@ void DeviceSync::setSync(const QString &id, bool sync) {
     device->waiting.clear();
     if (device->connection)
         device->connection->send(messageOf(Sync, sync));
+    saveDevices();
+    updateLists();
+}
+
+void DeviceSync::setSharesPrivate(const QString &id, bool shares) {
+    const auto device = m_devices.find(id);
+    if (device == m_devices.end() || device->sharesPrivate == shares)
+        return;
+    device->sharesPrivate = shares;
     saveDevices();
     updateLists();
 }
@@ -598,6 +623,7 @@ void DeviceSync::loadDevices() {
         file.beginGroup(id);
         Device &device = createDevice(id, DeviceFinder::cleanName(file.value("name").toString()));
         device.sync = file.value("sync", true).toBool();
+        device.sharesPrivate = file.value("sharesPrivate", true).toBool();
         device.address = QHostAddress(file.value("address").toString());
         device.port = quint16(file.value("port").toUInt());
         file.endGroup();
@@ -614,6 +640,7 @@ void DeviceSync::saveDevices() const {
         file.beginGroup(it.key());
         file.setValue("name", it->name);
         file.setValue("sync", it->sync);
+        file.setValue("sharesPrivate", it->sharesPrivate);
         file.setValue("address", it->address.toString());
         file.setValue("port", it->port);
         file.endGroup();
@@ -626,11 +653,11 @@ void DeviceSync::updateLists() {
         const auto status = !it->connection ? DeviceList::NotConnected
                           : it->syncThere   ? DeviceList::Connected
                                             : DeviceList::TurnedOffThere;
-        yours << DeviceEntry{it.key(), it->name, status, it->sync};
+        yours << DeviceEntry{it.key(), it->name, status, it->sync, it->sharesPrivate};
     }
     QList<DeviceEntry> nearby;
     for (const FoundDevice &found : std::as_const(m_nearby))
-        nearby << DeviceEntry{found.id, found.name, DeviceList::NotConnected, false};
+        nearby << DeviceEntry{found.id, found.name, DeviceList::NotConnected, false, false};
     for (QList<DeviceEntry> *list : {&yours, &nearby})
         std::stable_sort(list->begin(), list->end(), [](const DeviceEntry &a, const DeviceEntry &b) {
             return a.name.localeAwareCompare(b.name) < 0;
