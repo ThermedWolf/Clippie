@@ -55,6 +55,7 @@ private:
 
     QRect m_inputArea;
     QTimer m_maskShrink;
+    QTimer m_checkStacking;
     quintptr m_previousWindow = 0;
     bool m_watchesFullscreen = false;
     bool m_grabsKeyboard = false;
