@@ -238,6 +238,9 @@ private slots:
         Bar::click(window, find("modifier-CTRL"));
         QCOMPARE(bar.settings.modifiers(), QStringList({"SUPER", "ALT"}));
         QVERIFY(find("shortcutSummary")->property("text").toString().contains("+Alt+V"));
+        QVERIFY(!bar.settings.copyEveryDrag()); // Replaces the clipboard often, so the user has to choose it.
+        Bar::click(window, find("copyEveryDragSwitch"));
+        QVERIFY(bar.settings.copyEveryDrag());
 
         window->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(window));
@@ -269,6 +272,27 @@ private slots:
         QTRY_VERIFY(!bar.settingsWindow());
         bar.controller.openSettings();
         QVERIFY(bar.settingsWindow());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void theSettingsScrollTheFullDistance() {
+        Bar bar(1);
+        bar.controller.openSettings();
+        QQuickWindow *window = bar.settingsWindow();
+        window->resize(600, 320);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QQuickItem *page = findVisual(window->contentItem(), "settingsPage");
+        const auto place = [page] { return page->property("contentY").toReal(); };
+        const QPointF pointer(300, 160);
+        for (int step = 0; step < 3; ++step) // Faster than the page can follow.
+            QTest::wheelEvent(window, pointer, {0, -120});
+        QTRY_COMPARE(place(), 360.0);
+        QTest::wheelEvent(window, pointer, {0, 60});
+        QTRY_COMPARE(place(), 300.0);
+        QTest::wheelEvent(window, pointer, {0, 12000});
+        QTRY_COMPARE(place(), 0.0);
+        QTest::wheelEvent(window, pointer, {0, -120000});
+        QTRY_COMPARE(place(), page->property("contentHeight").toReal() - page->height());
         QCOMPARE(bar.warnings, QStringList());
     }
 

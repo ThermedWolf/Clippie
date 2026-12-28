@@ -24,12 +24,14 @@ Commands and architecture are in `CLAUDE.md`.
 - The firewall is only opened after the user agrees, in the bar at the first start or later in the settings. `Firewall` reads the rules of `ufw`, so it does not ask when the port is open already.
 - Private copies (marked by a password manager) are shared only when the user turns that on, and each device can be left out. They are never saved, never wait for a device that is away, and leave the receiving clipboard after 30 seconds. A connection can look alive while the other device sleeps, so Clippie sends an `offer` first and the text (`private`) only after a quick `want`. The receiver refuses a text that comes long after its `want`, in case it slept in between.
 - Copies a device missed go into its history only, never on its clipboard.
+- Copying every drag is off by default, since it replaces the clipboard with each selection. It rests while Clippie is paused.
 - Windows: accept only the left Alt key for Ctrl+Alt. AltGr is also delivered as Ctrl+Alt, and AltGr+5 types € on US-International. That is why shortcuts use a hook and not `RegisterHotKey`, which only probes for taken keys.
-- Windows: never send plain Ctrl+C to a terminal. Without a selection it stops the running program.
+- Windows: never send plain Ctrl+C to a terminal. Without a selection it stops the running program. Windows Terminal passes on Ctrl+Shift+C as well then, so it gets Ctrl+Insert. A copy nobody asked for (`copyEveryDrag`) uses Ctrl+Insert in ordinary apps too, since they can contain a terminal.
 
 ## Traps
 
 - No answer from the running Clippie does not mean that none runs: on Windows a command only arrives once its main thread reads it. Only the lock file (`SingleInstance::becomeFirst`) decides whether a launch may start.
+- Hyprland keeps the release of a mouse button from the app after a binding took the press. Whoever takes it must also send the release, or the drag never ends.
 - Windows: `setMask` also cuts off what is drawn, so `OverlayWindow` shrinks it only after the panel has closed.
 - Windows: a hook that answers slowly delays every key in every app, and Windows then drops it. Do nothing in it but decide and post to the main thread.
 - Windows: `SendInput` inside a hook can call that same hook again, for example when the user moves the mouse at that moment. Never send while holding a lock, and finish changing the state first.

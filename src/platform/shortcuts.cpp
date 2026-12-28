@@ -20,6 +20,14 @@ void Shortcuts::setKeys(const QStringList &modifiers, const QString &historyKey)
     applyKeys();
 }
 
+void Shortcuts::setCopiesEveryDrag(bool every) {
+    if (m_copiesEveryDrag == every)
+        return;
+    m_copiesEveryDrag = every;
+    if (!m_historyKey.isEmpty()) // Otherwise setKeys() still follows.
+        applyKeys();
+}
+
 QString Shortcuts::keyLabel(const QString &modifier) const {
 #ifdef Q_OS_WIN
     if (modifier == QLatin1String("SUPER"))

@@ -45,7 +45,9 @@ Build output goes to `~/.cache/clippie-build` (override with `CLIPPIE_BUILD_DIR`
 
 **Pasting:** the script announces a paste only after all held modifiers are released, since held modifiers would turn typed letters into shortcuts. The paster then picks a method for the active window: type through `wtype` (Unicode input on Windows), or place the text on the clipboard and send Ctrl+V (Ctrl+Shift+V in terminals).
 
-**Drag to copy** on Linux sends no keys: the app under the pointer publishes its primary selection, and `ClipboardMonitor` copies that if it changed during the drag. Windows has no such thing, so there Clippie hides the held modifiers from the app, lets it select, and then sends Ctrl+C (Ctrl+Shift+C or Ctrl+Insert in terminals).
+**Drag to copy** on Linux sends no keys: the app under the pointer publishes its primary selection, and `ClipboardMonitor` copies that if it changed during the drag. Windows has no such thing, so there Clippie hides the held modifiers from the app, lets it select, and then sends Ctrl+C (Ctrl+Insert or Ctrl+Shift+C in terminals).
+
+Terminals ignore a drag with Ctrl+Alt held, so on Hyprland the script takes that press while a terminal is active, and passes it on with Shift (or without any key where Shift extends the last selection). With `copyEveryDrag` on, plain drags are reported too. Windows then keeps its mouse hook all the time, and sends the copy keys only when the drag started over text or in a terminal.
 
 **Device sync:** each device has its own key and self-signed certificate (`device.pem`); its id is the certificate's fingerprint. Discovery packets prove nothing, so `DeviceSync` trusts only the id that the TLS handshake proves. Both sides start with `hello`; the pairing messages are `commit`, `number`, `reveal`, then `accept` from both sides, or `decline`. Only `ClipboardMonitor::textCopied` is shared (and `privateTextCopied` when the user allows it), and received copies are placed with `setTextWithoutSaving` (private ones with `setPrivateText`), so nothing goes around in circles. `sync_tests` runs several `DeviceSync` objects over real connections in one process.
 

@@ -136,7 +136,7 @@ void HyprlandShortcuts::handleMessage(const QByteArray &message) {
     } else if (name == "drag-end" && words.size() == 5) {
         const QPoint from(words.at(1).toInt(), words.at(2).toInt());
         const QPoint to(words.at(3).toInt(), words.at(4).toInt());
-        emit dragFinished(QRect(from, to).normalized());
+        emit dragFinished(QRect(from, to).normalized(), true); // No keys are sent here, so it makes no difference.
     }
 }
 
@@ -162,8 +162,10 @@ QString HyprlandShortcuts::startScript(const QStringList &taken) const {
     QString takenTable;
     for (const QString &key : taken)
         takenTable += QStringLiteral("[\"%1\"] = true, ").arg(key);
-    return sessionScript() + QStringLiteral("\nclippie.start({ modifiers = { %1 }, history = \"%2\", taken = { %3} })")
-                                 .arg(quotedList(modifiers()), historyKey(), takenTable);
+    return sessionScript()
+         + QStringLiteral("\nclippie.start({ modifiers = { %1 }, history = \"%2\", taken = { %3}, every_drag = %4, terminals = { %5 } })")
+               .arg(quotedList(modifiers()), historyKey(), takenTable, copiesEveryDrag() ? "true" : "false",
+                    quotedList(Hyprctl::terminalNames()));
 }
 
 void HyprlandShortcuts::finishAdding(bool added, const QStringList &taken) {

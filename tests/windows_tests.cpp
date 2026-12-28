@@ -339,6 +339,63 @@ private slots:
         QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("kept"));
     }
 
+    // With the setting on, only a drag that starts over text sends the copy keys.
+    void everyDragOverTextCopiesWhenChosen() {
+        copy("before");
+        setEditorText(L"sample words here");
+        ClipboardMonitor monitor;
+        WindowsShortcuts shortcuts; // Beside the running Clippie, where the setting is off.
+        connect(&shortcuts, &Shortcuts::dragStarted, &monitor, &ClipboardMonitor::beginSelection);
+        connect(&shortcuts, &Shortcuts::dragFinished, &monitor, &ClipboardMonitor::finishSelection);
+        QSignalSpy finished(&shortcuts, &Shortcuts::dragFinished);
+        shortcuts.setKeys({"CTRL", "ALT", "SHIFT"}, "B");
+        RECT area{};
+        GetWindowRect(m_editor, &area);
+        const auto drag = [](int x, int y, int distance) {
+            moveMouse(x, y);
+            mouseButton(true);
+            for (int step = 1; step <= 5; ++step)
+                moveMouse(x + distance * step / 5, y);
+            mouseButton(false);
+            QTest::qWait(300);
+        };
+        drag(area.left + 1, area.top + 8, 400);
+        QCOMPARE(finished.count(), 0);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("before"));
+
+        shortcuts.setCopiesEveryDrag(true);
+        QTest::qWait(100);
+        drag(area.left + 1, area.top + 8, 400);
+        QTRY_COMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("sample words here"));
+        QCOMPARE(finished.count(), 1);
+
+        copy("kept");
+        SendMessageW(m_editor, EM_SETSEL, WPARAM(-1), 0);
+        moveMouse(area.left + 1, area.top + 8);
+        mouseButton(true);
+        moveMouse(area.left + 401, area.top + 8);
+        mouseButton(false);
+        key(VK_LCONTROL, true); // On the way to Ctrl+X: Clippie must keep out of it.
+        QTest::qWait(400);
+        key(VK_LCONTROL, false);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("kept"));
+        QCOMPARE(editorText(), QStringLiteral("sample words here"));
+        finished.clear();
+        drag(area.left + 1, area.top + 8, 400);
+        QTRY_COMPARE(finished.count(), 1);
+
+        drag(area.left + 100, area.top + 8, 0); // A click.
+        drag(area.left + 200, area.top - 15, 60); // The title bar: this moves the window.
+        QCOMPARE(finished.count(), 1);
+        shortcuts.setCopiesEveryDrag(false);
+        QTest::qWait(100);
+        GetWindowRect(m_editor, &area);
+        drag(area.left + 1, area.top + 8, 400);
+        QCOMPARE(finished.count(), 1);
+        SetWindowPos(m_window, nullptr, 100, EditorTop, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+        QVERIFY(targetIsActive());
+    }
+
     // Windows calls the hooks again when the mouse moves while they send keys.
     void theShortcutsSurviveAMovingMouse() {
         copy("still works");

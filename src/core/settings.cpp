@@ -13,6 +13,7 @@ Settings::Settings(const QString &path, QObject *parent) : QObject(parent), m_fi
     setHistoryKey(m_file.value("historyKey", m_historyKey).toString());
     setDiscoverable(m_file.value("discoverable", m_discoverable).toBool());
     setSharePrivate(m_file.value("sharePrivate", m_sharePrivate).toBool());
+    setCopyEveryDrag(m_file.value("copyEveryDrag", m_copyEveryDrag).toBool());
 }
 
 bool Settings::isColor(const QString &text) {
@@ -65,6 +66,10 @@ void Settings::setHistoryKey(const QString &key) {
 
 void Settings::setSharePrivate(bool share) {
     store(m_sharePrivate, share, "sharePrivate");
+}
+
+void Settings::setCopyEveryDrag(bool copy) {
+    store(m_copyEveryDrag, copy, "copyEveryDrag");
 }
 
 void Settings::setDiscoverable(bool discoverable) {

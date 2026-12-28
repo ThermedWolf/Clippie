@@ -38,7 +38,9 @@ public:
     // publish their selection by themselves, so no keys are sent. Windows has no
     // such thing, so there the app is told to copy.
     void beginSelection();
-    void finishSelection(const QRect &area);
+    // When `keysHeld` is false, nobody asked for this copy, so it is made only
+    // where the copy keys can do no harm.
+    void finishSelection(const QRect &area, bool keysHeld = true);
 
     // The text worth keeping, or nothing for blank, oversized, non-text and
     // password-manager copies.
@@ -68,6 +70,7 @@ private:
     QTimer m_forgetPrivate;
     bool m_selectionChanged = false;
     QRect m_selectionArea;
+    bool m_selectionAsked = true;
     QTimer m_selectionSettle;
     // Runs while an app that was told to copy may still do so.
     QTimer m_copyRequested;

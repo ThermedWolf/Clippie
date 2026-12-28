@@ -26,6 +26,8 @@ class Settings : public QObject {
     Q_PROPERTY(bool discoverable READ discoverable WRITE setDiscoverable NOTIFY changed)
     // Whether passwords and other private copies go to the user's devices.
     Q_PROPERTY(bool sharePrivate READ sharePrivate WRITE setSharePrivate NOTIFY changed)
+    // Whether dragging over text copies it without the keys held.
+    Q_PROPERTY(bool copyEveryDrag READ copyEveryDrag WRITE setCopyEveryDrag NOTIFY changed)
     Q_PROPERTY(QString historyKey READ historyKey WRITE setHistoryKey NOTIFY changed)
 
 public:
@@ -53,6 +55,8 @@ public:
     void setDiscoverable(bool discoverable);
     bool sharePrivate() const { return m_sharePrivate; }
     void setSharePrivate(bool share);
+    bool copyEveryDrag() const { return m_copyEveryDrag; }
+    void setCopyEveryDrag(bool copy);
 
     static bool isColor(const QString &text);
     // Whether the user already answered the question about the firewall.
@@ -78,4 +82,5 @@ private:
     QString m_historyKey = QStringLiteral("V");
     bool m_discoverable = true;
     bool m_sharePrivate = false;
+    bool m_copyEveryDrag = false;
 };

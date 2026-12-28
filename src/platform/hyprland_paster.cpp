@@ -28,7 +28,7 @@ bool isTerminal(const QJsonObject &window) {
     const QJsonArray tags = window.value("tags").toArray();
     if (tags.contains(QStringLiteral("terminal")) || tags.contains(QStringLiteral("terminal*")))
         return true;
-    static const QStringList names{"foot", "kitty", "alacritty", "ghostty", "wezterm", "konsole", "terminal", "xterm", "ptyxis"};
+    const QStringList &names = Hyprctl::terminalNames();
     const QString windowClass = window.value("class").toString();
     return std::any_of(names.begin(), names.end(), [&](const QString &name) {
         return windowClass.contains(name, Qt::CaseInsensitive);
