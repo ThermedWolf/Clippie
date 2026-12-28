@@ -118,7 +118,7 @@ private fun OfferUndo(canUndo: Boolean, messages: SnackbarHostState, onUndo: () 
 /** The code guards against someone in between who poses as that device. */
 @Composable
 private fun RequestDialog(request: PairingRequest, onAccept: (String) -> Unit, onDecline: (String) -> Unit) {
-    var isCovered by remember(request) { mutableStateOf(false) }
+    val touches = remember(request) { CoveredTouches() }
     AlertDialog(
         // Only the buttons answer, so a stray tap beside it does not refuse the device.
         onDismissRequest = {},
@@ -126,12 +126,12 @@ private fun RequestDialog(request: PairingRequest, onAccept: (String) -> Unit, o
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 Text(stringResource(R.string.request_code, request.name, request.code))
-                if (isCovered)
+                if (touches.hasRefused)
                     Warning(stringResource(R.string.screen_covered))
             }
         },
         confirmButton = {
-            TextButton({ onAccept(request.code) }, Modifier.ignoreCoveredTouches { isCovered = true }) {
+            TextButton({ touches.unlessCovered { onAccept(request.code) } }, touches.watch) {
                 Text(stringResource(R.string.accept))
             }
         },

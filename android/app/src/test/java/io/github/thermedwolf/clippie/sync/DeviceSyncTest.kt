@@ -90,8 +90,8 @@ class DeviceSyncTest {
         eventually("the copy arrives") { a.copies.contains("still arrives") }
 
         a.allowSaving()
-        a.sync.setSharesPrivate(b.sync.id, false)
-        eventually("the problem is gone") { a.state.problem == null }
+        a.sync.lookAround()
+        eventually("it saves by itself") { a.state.problem == null }
         a.restart()
         assertEquals(b.sync.id, a.state.yours.single().id)
     }

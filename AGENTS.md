@@ -54,7 +54,7 @@ Commands and architecture are in `CLAUDE.md`.
 - Android: only the screen with focus and the active keyboard can read the clipboard, and reading it elsewhere gives nothing, without an error. Writing always works.
 - Android: what Clippie places on the clipboard has the label `Clippie`. That is how it recognises its own copies, so they are not sent around again.
 - Android: the system draws a bar of its own below a keyboard, higher than the usual navigation bar. Without room for all system bars, the bottom keys end up under its back button.
-- Android: before Android 12, windows of other apps cannot be hidden. A button that adds a device therefore needs `ignoreCoveredTouches`. On Android 10 the edge handle counts as covering too, so it stays away while Clippie is on screen.
+- Android: before Android 12, windows of other apps cannot be hidden. A button that adds a device therefore needs `CoveredTouches`. On Android 10 the edge handle counts as covering too, so it stays away while Clippie is on screen.
 - Android: many phones drop broadcasts unless the app holds a `MulticastLock`, and then a search finds nothing. The emulator may not show this. `Clippie.kt` holds it only while the app is on screen or sending.
 - Android: the newest Compose may need a newer SDK than the installed one. `checkDebugAarMetadata` tells which.
 - When testing live with injected keys, first check that your own test window is active. Otherwise the keys reach whatever the user is doing.

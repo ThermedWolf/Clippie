@@ -120,7 +120,7 @@ private fun NearbyDevices(state: SyncState, sync: DeviceSync) {
 private fun AskedDeviceRows(asked: AskedDevice, sync: DeviceSync) = Column(
     Modifier.fillMaxWidth().padding(horizontal = Space.large, vertical = Space.small), Arrangement.spacedBy(Space.small),
 ) {
-    var isCovered by remember(asked.id) { mutableStateOf(false) }
+    val touches = remember(asked.id) { CoveredTouches() }
     Text(asked.name, style = MaterialTheme.typography.bodyLarge)
     val text = when {
         asked.code.isEmpty() -> stringResource(R.string.connecting)
@@ -130,10 +130,10 @@ private fun AskedDeviceRows(asked: AskedDevice, sync: DeviceSync) = Column(
     Text(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
         if (asked.isConfirming)
-            Button(sync::confirmAdding, Modifier.ignoreCoveredTouches { isCovered = true }) { Text(stringResource(R.string.confirm_adding)) }
+            Button({ touches.unlessCovered(sync::confirmAdding) }, touches.watch) { Text(stringResource(R.string.confirm_adding)) }
         OutlinedButton(sync::cancelAdding) { Text(stringResource(R.string.cancel)) }
     }
-    if (isCovered && asked.isConfirming)
+    if (touches.hasRefused && asked.isConfirming)
         Warning(stringResource(R.string.screen_covered))
 }
 

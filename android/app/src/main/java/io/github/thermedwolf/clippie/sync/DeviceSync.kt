@@ -55,6 +55,7 @@ class DeviceSync(
     private var isDiscoverable = false
     private var searching: SyncLoop.Timer? = null
     private var problem: SyncProblem? = null
+    private var isUnsaved = false
     private var lastSequence = 0L
 
     private val shown = MutableStateFlow(SyncState())
@@ -81,6 +82,7 @@ class DeviceSync(
 
     /** Whether the network may be used at all. Copies made in the meantime wait. */
     fun setActive(active: Boolean) = loop.run {
+        saveAgain()
         if (isActive == active || identity == null)
             return@run
         isActive = active
@@ -105,6 +107,7 @@ class DeviceSync(
 
     /** After a change of network, or when the phone wakes up. */
     fun lookAround() = loop.run {
+        saveAgain()
         if (isActive && devices.values.any { it.connection == null }) {
             finder.callOut()
             connectAll()
@@ -551,11 +554,24 @@ class DeviceSync(
     private fun save() {
         try {
             storage.save(devices.values.map { it.toSaved() })
-            if (problem?.kind == SyncProblem.Kind.NOT_SAVED)
-                problem = null
+            isUnsaved = false
         } catch (_: IOException) {
-            problem = SyncProblem(SyncProblem.Kind.NOT_SAVED) // Most likely, the phone is full.
+            isUnsaved = true // Most likely, the phone is full.
         }
+    }
+
+    /** Until this works, a device the user removed comes back when Clippie restarts. */
+    private fun saveAgain() {
+        if (!isUnsaved)
+            return
+        save()
+        updateState()
+    }
+
+    private fun shownProblem() = when {
+        identity == null -> SyncProblem(SyncProblem.Kind.NO_KEY)
+        isUnsaved -> SyncProblem(SyncProblem.Kind.NOT_SAVED)
+        else -> problem
     }
 
     private fun updateState() {
@@ -565,7 +581,7 @@ class DeviceSync(
             isSearching = searching != null,
             asked = pairing.asked,
             request = pairing.request,
-            problem = if (identity == null) SyncProblem(SyncProblem.Kind.NO_KEY) else problem,
+            problem = shownProblem(),
         )
     }
 
