@@ -5,7 +5,9 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <atomic>
 #include <qt_windows.h>
+#include <thread>
 
 #include "autostart.h"
 #include "theme.h"
@@ -288,6 +290,34 @@ private slots:
         key(VK_LCONTROL, false);
         QTest::qWait(500);
         QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("kept"));
+    }
+
+    // Windows calls the hooks again when the mouse moves while they send keys.
+    void theShortcutsSurviveAMovingMouse() {
+        copy("still works");
+        std::atomic_bool done = false;
+        std::thread hand([&done] {
+            for (int step = 1; !done; step = -step) {
+                INPUT move{};
+                move.type = INPUT_MOUSE;
+                move.mi.dx = step;
+                move.mi.dwFlags = MOUSEEVENTF_MOVE;
+                SendInput(1, &move, sizeof move);
+            }
+        });
+        for (int i = 0; i < 10 && targetIsActive(); ++i) {
+            key(VK_LCONTROL, true);
+            key(VK_LMENU, true);
+            mouseButton(true);
+            mouseButton(false);
+            key(VK_LMENU, false);
+            key(VK_LCONTROL, false);
+        }
+        done = true;
+        hand.join();
+        setEditorText(L"");
+        chord('1');
+        QTRY_COMPARE(editorText(), QStringLiteral("still works"));
     }
 
     void privateCopiesAreNotSaved() {
