@@ -1,0 +1,20 @@
+#!/bin/bash
+# Makes an Arch package of the last commit, outside this synced folder.
+# It installs nothing; at the end it prints the command that does.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=$(sed -n 's/^project(clippie VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+if ! grep -qx "pkgver=$version" share/arch/PKGBUILD; then
+    echo "share/arch/PKGBUILD must have pkgver=$version, as in CMakeLists.txt" >&2
+    exit 1
+fi
+[ -z "$(git status --porcelain)" ] || echo "Note: changes that are not committed are left out." >&2
+
+folder="${XDG_CACHE_HOME:-$HOME/.cache}/clippie-package"
+mkdir -p "$folder"
+cp share/arch/PKGBUILD "$folder/"
+git archive --prefix="Clippie-$version/" --output="$folder/clippie-$version.tar.gz" HEAD
+cd "$folder"
+export PKGDEST="$folder" SRCDEST="$folder" BUILDDIR="$folder"
+makepkg --force --cleanbuild
+echo "To install it: sudo pacman -U $(makepkg --packagelist)"
