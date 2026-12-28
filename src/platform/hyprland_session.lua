@@ -26,6 +26,8 @@ local drag_modifiers
 
 -- Pixels before a drag without the keys counts as one. A click selects nothing.
 local shortest_drag = 8
+-- How often to look whether a press became a drag, and how many times.
+local drag_check_ms, drag_checks = 50, 200
 
 -- The modifier each key that is down now stands for, and what goes on while exactly the shortcut
 -- keys are held. Each hold is a table of its own, so a late timer can tell that
@@ -38,6 +40,24 @@ local selects_with_shift = { "foot", "kitty", "alacritty" }
 
 local function send(message)
   hl.dispatch(hl.dsp.event("clippie:" .. message))
+end
+
+local function has_moved(from, to, distance)
+  return math.max(math.abs(to.x - from.x), math.abs(to.y - from.y)) >= distance
+end
+
+-- Hyprland reports no pointer movement, so this looks for it while the button is
+-- down, until the press counts as a drag.
+local function watch_drag(from, checks)
+  hl.timer(function()
+    if not rawequal(drag_start, from) then return end
+    local now = hl.get_cursor_pos()
+    if now and has_moved(from, now, shortest_drag) then
+      send("drag-move")
+    elseif checks > 1 then
+      watch_drag(from, checks - 1)
+    end
+  end, { timeout = drag_check_ms, type = "oneshot" })
 end
 
 -- Without a window it goes to whatever is under the pointer.
@@ -115,6 +135,7 @@ function clippie.stop()
   -- The binding that would let the button go is about to disappear.
   if drag_modifiers then send_button("up") end
   drag_modifiers = nil
+  drag_start = nil
   for _, bind in ipairs(clippie.binds) do bind:unbind() end
   for _, subscription in ipairs(clippie.subscriptions) do subscription:remove() end
   clippie.binds, clippie.subscriptions, clippie.arrows = {}, {}, {}
@@ -240,6 +261,7 @@ function clippie.start(options)
     drag_start = hl.get_cursor_pos()
     needed_distance = distance
     send("drag-start")
+    if drag_start then watch_drag(drag_start, drag_checks) end
   end
 
   local in_apps = chord("mouse:272", "mouse:272", "copy by dragging", function() start_drag(0) end, { non_consuming = true })
@@ -273,9 +295,11 @@ function clippie.start(options)
     drag_modifiers = nil
     local from, to = drag_start, hl.get_cursor_pos()
     drag_start = nil
-    if not from or not to then return end
-    if math.max(math.abs(to.x - from.x), math.abs(to.y - from.y)) >= needed_distance then
+    if not from then return end
+    if to and has_moved(from, to, needed_distance) then
       send(string.format("drag-end %d %d %d %d", from.x // 1, from.y // 1, to.x // 1, to.y // 1))
+    else
+      send("drag-cancel")
     end
   end)
 end

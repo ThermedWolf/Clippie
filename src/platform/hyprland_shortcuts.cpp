@@ -204,7 +204,12 @@ void HyprlandShortcuts::handleMessage(const QByteArray &message) {
             emit downPressed();
     } else if (name == "drag-start") {
         emit dragStarted();
+    } else if (name == "drag-move") {
+        emit dragMoved();
+    } else if (name == "drag-cancel") {
+        emit dragEnded();
     } else if (name == "drag-end" && words.size() == 5) {
+        emit dragEnded();
         const QPoint from(words.at(1).toInt(), words.at(2).toInt());
         const QPoint to(words.at(3).toInt(), words.at(4).toInt());
         emit dragFinished(QRect(from, to).normalized(), true); // No keys are sent here, so it makes no difference.
@@ -220,6 +225,7 @@ void HyprlandShortcuts::addShortcuts() {
         return;
     }
     m_adding = true;
+    emit dragEnded(); // The new script knows nothing of a drag that is going on.
     Hyprctl::run(this, m_hyprctl, {"-j", "binds"}, [this](bool listed, const QByteArray &output) {
         const QStringList taken = takenKeys(output, modifiers(), historyKey());
         Hyprctl::run(this, m_hyprctl, {"eval", startScript(taken)}, [this, listed, taken](bool added, const QByteArray &) {

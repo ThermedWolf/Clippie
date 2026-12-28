@@ -52,6 +52,7 @@ qt_add_qml_module(clippie_core
         src/qml/ButtonRow.qml
         src/qml/ClipCard.qml
         src/qml/CopyFlight.qml
+        src/qml/CopyPulse.qml
         src/qml/CopyArrival.qml
         src/qml/ChoiceButton.qml
         src/qml/ColorChoice.qml

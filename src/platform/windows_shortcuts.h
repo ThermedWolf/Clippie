@@ -34,6 +34,7 @@ private:
     void announcePicks();
     void startDrag();
     void finishDrag(int distance, bool keysHeld = true);
+    static bool plainDragCopies(bool startedOverText);
     void finishPlainDrag(int distance, bool startedOverText);
 
     std::unique_ptr<Hooks> m_hooks;

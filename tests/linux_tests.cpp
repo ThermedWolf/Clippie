@@ -283,17 +283,21 @@ private slots:
         QSignalSpy paste(&shortcuts, &HyprlandShortcuts::pasteRequested);
         QSignalSpy started(&shortcuts, &HyprlandShortcuts::dragStarted);
         QSignalSpy finished(&shortcuts, &HyprlandShortcuts::dragFinished);
+        QSignalSpy moved(&shortcuts, &Shortcuts::dragMoved), ended(&shortcuts, &Shortcuts::dragEnded);
         QVERIFY(hyprland.hasPendingConnections() || hyprland.waitForNewConnection(1000));
         QLocalSocket *events = hyprland.nextPendingConnection();
         events->write("workspace>>2\ncustom>>clippie:history\ncustom>>other:history\ncustom>>clippie:paste 2\n"
                       "custom>>clippie:paste 0\ncustom>>clippie:paste 10\ncustom>>clippie:paste\n"
-                      "custom>>clippie:drag-start\ncustom>>clippie:drag-end 300 200 100 180\n");
+                      "custom>>clippie:drag-start\ncustom>>clippie:drag-cancel\n"
+                      "custom>>clippie:drag-start\ncustom>>clippie:drag-move\ncustom>>clippie:drag-end 300 200 100 180\n");
         events->flush();
         QTRY_COMPARE(finished.count(), 1);
         QCOMPARE(history.count(), 1);
         QCOMPARE(paste.count(), 1);
         QCOMPARE(paste.at(0).at(0).toInt(), 1);
-        QCOMPARE(started.count(), 1);
+        QCOMPARE(started.count(), 2);
+        QCOMPARE(moved.count(), 1);
+        QCOMPARE(ended.count(), 2); // Also after a click.
         const QRect area = finished.at(0).at(0).toRect();
         QVERIFY(area.contains(200, 190));
         QVERIFY(area.width() >= 199 && area.height() >= 19);

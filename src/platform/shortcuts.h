@@ -59,7 +59,12 @@ signals:
     void leftPressed();
     void rightPressed();
     void downPressed();
+    // The button went down. It may still turn out to be a click.
     void dragStarted();
+    // The pointer has moved far enough for a drag, so letting go copies the selection.
+    void dragMoved();
+    // The button was let go, whether or not dragFinished() follows.
+    void dragEnded();
     // `area` is where on the desktop the user dragged. `keysHeld` is whether that
     // was with the shortcut keys, so surely meant as a copy.
     void dragFinished(const QRect &area, bool keysHeld);

@@ -231,6 +231,31 @@ private slots:
         QTRY_COMPARE(bar.window->inputArea().width(), 120);
     }
 
+    void aGreenPulseMovesOverTheBarDuringADrag() {
+        Bar bar(1);
+        QQuickItem *pulse = bar.item("copyPulse");
+        emit bar.shortcuts.dragStarted(); // Still only a press, as with every click.
+        QVERIFY(!pulse->isVisible());
+        QCOMPARE(bar.window->inputArea().width(), 120);
+
+        emit bar.shortcuts.dragMoved();
+        QVERIFY(pulse->isVisible());
+        QCOMPARE(bar.window->inputArea().width(), 168);
+        QTRY_VERIFY(pulse->x() > 100); // To the right,
+        QTRY_VERIFY(pulse->x() < 0);   // and back.
+        emit bar.shortcuts.dragEnded();
+        QVERIFY(!pulse->isVisible());
+        QCOMPARE(bar.window->inputArea().width(), 120);
+
+        // Without animations the bar itself turns green.
+        bar.settings.setAnimateCopy(false);
+        emit bar.shortcuts.dragMoved();
+        QVERIFY(!pulse->isVisible());
+        QTRY_COMPARE(bar.item("panel")->property("color").value<QColor>(), QColor("#4ADE80"));
+        emit bar.shortcuts.dragEnded();
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
     void draggedCopyFliesToTheBarAndDisappears() {
         Bar bar(1);
         auto *flight = bar.window->findChild<OverlayWindow *>("copyFlight");

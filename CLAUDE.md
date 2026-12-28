@@ -53,7 +53,7 @@ Build output goes to `~/.cache/clippie-build` (override with `CLIPPIE_BUILD_DIR`
 
 **A copy from another device** is shown by `CopyArrival.qml`. It draws the sender with `DevicePicture`. It has its own window, docked like the bar, because on Windows the bar's input mask would cut off anything drawn below the panel.
 
-**Drag to copy** on Linux sends no keys: the app under the pointer publishes its primary selection, and `ClipboardMonitor` copies that if it changed during the drag. Windows has no such thing, so there Clippie hides the held modifiers from the app, lets it select, and then sends Ctrl+C (Ctrl+Insert or Ctrl+Shift+C in terminals).
+**Drag to copy:** `dragStarted` comes with every press, also a click. `dragMoved` follows once it is really a drag, and starts the green `CopyPulse` on the bar; `dragEnded` always ends it. On Linux it sends no keys: the app under the pointer publishes its primary selection, and `ClipboardMonitor` copies that if it changed during the drag. Windows has no such thing, so there Clippie hides the held modifiers from the app, lets it select, and then sends Ctrl+C (Ctrl+Insert or Ctrl+Shift+C in terminals).
 
 Terminals ignore a drag with Ctrl+Alt held, so on Hyprland the script takes that press while a terminal is active, and passes it on with Shift (or without any key where Shift extends the last selection). With `copyEveryDrag` on, plain drags are reported too. Windows then keeps its mouse hook all the time, and sends the copy keys only when the drag started over text or in a terminal.
 

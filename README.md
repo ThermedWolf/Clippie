@@ -11,7 +11,7 @@ A clipboard manager for Linux, Windows and Android: a thin bar at the top of you
 - Every text you copy is saved, up to 500 copies. Copying the same text again moves it to the front.
 - Hover the bar for its buttons: History, Pause saving, Clear history (with undo) and Settings.
 - Browse your copies in one row or a larger grid, and paste one into the app you were using.
-- Hold `Ctrl+Alt` and drag over text to copy it; it flies into the bar. The settings can make every drag over text copy, without holding the keys; that is off by default.
+- Hold `Ctrl+Alt` and drag over text to copy it. A green light moves over the bar until you let go, and then the copy flies into it. The settings can make every drag over text copy, without holding the keys; that is off by default.
 - Hold `Ctrl+Alt` for half a second and a pop-up shows your five latest copies with their numbers, and what else you can press. It stays away when you move the pointer, so it is never in the way of a drag. You can turn it off in the settings.
 - A paste flies into the window: its card from the pop-up, or only its number from the bar when you were faster. On Windows it goes to the text cursor or the input field if the app tells where that is, and otherwise to the middle of the window, as on Hyprland.
 - Short single lines are typed out letter by letter. Multi-line or long text, and anything going into a terminal, is pasted at once.

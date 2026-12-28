@@ -139,6 +139,8 @@ public:
 
 private:
     static constexpr UINT EveryDragMessage = WM_APP;
+    // In real pixels. Below it, a press still looks like a click.
+    static constexpr int ShortestDrag = 8;
 
     void run(std::promise<DWORD> &started) {
         // Creates this thread's message queue, so a quit message always arrives.
@@ -234,6 +236,10 @@ private:
 
     void watchButton(WPARAM message, POINT place) {
         QMutexLocker locker(&m_mutex);
+        if (message == WM_MOUSEMOVE) {
+            watchDrag(place);
+            return;
+        }
         if (message == WM_LBUTTONUP && m_dragging) {
             m_dragging = false;
             m_hiddenSince = now();
@@ -244,6 +250,7 @@ private:
         }
         if (message == WM_LBUTTONUP && m_plainDrag) {
             m_plainDrag = false;
+            tellOwner([](WindowsShortcuts &owner) { emit owner.dragEnded(); });
             // With a modifier held, the copy keys would mean something else.
             if (!held())
                 tellOwner([distance = distanceTo(place), overText = m_startedOverText](WindowsShortcuts &owner) {
@@ -260,6 +267,7 @@ private:
         const ChordTracker::Modifiers modifiers = held();
         const auto outcome = m_tracker.press(ChordTracker::DragKey, modifiers, now());
         m_plainDrag = m_everyDrag && !modifiers;
+        m_dragMoved = false;
         if (m_plainDrag) {
             m_dragStart = place;
             m_startedOverText = isPointerOverText();
@@ -273,6 +281,17 @@ private:
         tellOwner([](WindowsShortcuts &owner) { owner.startDrag(); });
         locker.unlock();
         release.send();
+    }
+
+    // Tells once that a press became a drag that is going to copy.
+    void watchDrag(POINT place) {
+        if (m_dragMoved || !(m_dragging || m_plainDrag) || distanceTo(place) < ShortestDrag)
+            return;
+        m_dragMoved = true;
+        tellOwner([asked = m_dragging, overText = m_startedOverText](WindowsShortcuts &owner) {
+            if (asked || owner.plainDragCopies(overText))
+                emit owner.dragMoved();
+        });
     }
 
     // Apps give Ctrl or Alt with a drag a meaning of their own, such as selecting
@@ -337,6 +356,7 @@ private:
     QMutex m_mutex;
     ChordTracker m_tracker;
     bool m_dragging = false;
+    bool m_dragMoved = false;
     POINT m_dragStart{};
     // Whether drags without the shortcut keys count, and the one going on now.
     bool m_everyDrag = false;
@@ -475,6 +495,7 @@ void WindowsShortcuts::startDrag() {
 }
 
 void WindowsShortcuts::finishDrag(int distance, bool keysHeld) {
+    emit dragEnded();
     // A plain click selects nothing, and some editors copy the whole line then.
     // The hook counts real pixels, and Qt scaled ones.
     if (distance >= QGuiApplication::styleHints()->startDragDistance() * qGuiApp->devicePixelRatio())
@@ -485,9 +506,13 @@ void WindowsShortcuts::finishDrag(int distance, bool keysHeld) {
 // Elsewhere they would copy the dragged files, or an older selection. Terminals
 // that copy with Ctrl+Insert may show another pointer, but do nothing when nothing
 // is selected. WezTerm would then empty the clipboard, so it needs the pointer.
-void WindowsShortcuts::finishPlainDrag(int distance, bool startedOverText) {
+bool WindowsShortcuts::plainDragCopies(bool startedOverText) {
     using Kind = WindowsInput::ActiveApp::Kind;
     const Kind app = WindowsInput::activeApp().kind;
-    if (startedOverText || app == Kind::InsertTerminal || app == Kind::OldTerminal)
+    return startedOverText || app == Kind::InsertTerminal || app == Kind::OldTerminal;
+}
+
+void WindowsShortcuts::finishPlainDrag(int distance, bool startedOverText) {
+    if (plainDragCopies(startedOverText))
         finishDrag(distance, false);
 }

@@ -439,6 +439,7 @@ private slots:
         connect(&shortcuts, &Shortcuts::dragStarted, &monitor, &ClipboardMonitor::beginSelection);
         connect(&shortcuts, &Shortcuts::dragFinished, &monitor, &ClipboardMonitor::finishSelection);
         QSignalSpy finished(&shortcuts, &Shortcuts::dragFinished);
+        QSignalSpy moved(&shortcuts, &Shortcuts::dragMoved), ended(&shortcuts, &Shortcuts::dragEnded);
         shortcuts.setKeys({"CTRL", "ALT", "SHIFT"}, "B");
         RECT area{};
         GetWindowRect(m_editor, &area);
@@ -459,6 +460,8 @@ private slots:
         drag(area.left + 1, area.top + 8, 400);
         QTRY_COMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("sample words here"));
         QCOMPARE(finished.count(), 1);
+        QCOMPARE(moved.count(), 1);
+        QVERIFY(ended.count() >= 1);
 
         copy("kept");
         SendMessageW(m_editor, EM_SETSEL, WPARAM(-1), 0);
@@ -476,9 +479,11 @@ private slots:
         drag(area.left + 1, area.top + 8, 400);
         QTRY_COMPARE(finished.count(), 1);
 
+        moved.clear();
         drag(area.left + 100, area.top + 8, 0); // A click.
         drag(area.left + 200, area.top - 15, 60); // The title bar: this moves the window.
         QCOMPARE(finished.count(), 1);
+        QCOMPARE(moved.count(), 0);
         shortcuts.setCopiesEveryDrag(false);
         QTest::qWait(100);
         GetWindowRect(m_editor, &area);

@@ -128,6 +128,12 @@ OverlayWindow {
                 onHoveredChanged: window.controller.setHovered(hovered)
             }
 
+            CopyPulse {
+                objectName: "copyPulse"
+                tokens: designTokens
+                visible: strip.copying && window.settings.animateCopy && window.mode === BarController.Strip
+            }
+
             ButtonRow {
                 id: buttons
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -219,12 +225,16 @@ OverlayWindow {
         }
 
         // The resting bar stretches and lights up when a copy lands or is pasted; it dims while paused.
+        // During a drag that copies, it dims for the green pulse, or is green itself without animations.
         QtObject {
             id: strip
             property bool flashing: false
+            property bool copying: false
             readonly property bool active: flashing || window.paster.busy
-            readonly property int width: active ? designTokens.stripActiveWidth : designTokens.stripWidth
+            readonly property int width: active || copying ? designTokens.stripActiveWidth : designTokens.stripWidth
             readonly property color color: {
+                if (copying)
+                    return window.settings.animateCopy ? designTokens.border : designTokens.copying;
                 if (active)
                     return designTokens.accent;
                 return window.clipboard.paused ? designTokens.stripPaused : designTokens.strip;
@@ -239,6 +249,20 @@ OverlayWindow {
                 strip.flashing = true;
                 restart();
             }
+        }
+        Connections {
+            target: window.shortcuts
+            function onDragMoved() {
+                strip.copying = true;
+            }
+            function onDragEnded() {
+                strip.copying = false;
+            }
+        }
+        Timer {
+            running: strip.copying
+            interval: designTokens.durationLongestDrag
+            onTriggered: strip.copying = false
         }
         Connections {
             target: window.history

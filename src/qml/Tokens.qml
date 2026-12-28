@@ -29,6 +29,8 @@ QtObject {
     readonly property color strip: customSurface ? surface : textMuted
     readonly property color stripPaused: customSurface ? Qt.alpha(surface, 0.4) : border
     readonly property color accentText: readableOn(accent)
+    // Green on any theme: letting go copies. It moves over a bar in the color of `border`.
+    readonly property color copying: Qt.colorEqual(readableOn(border), "white") ? "#4ADE80" : "#15803D"
 
     // Clippie keeps its own rounded shape, whatever corners the desktop uses.
     // Nested corners share a centre: outer radius = inner radius + the gap between them.
@@ -50,6 +52,7 @@ QtObject {
     readonly property int stripWidth: 120
     readonly property int stripActiveWidth: 168
     readonly property int stripHeight: 6
+    readonly property int pulseWidth: 72
     readonly property int buttonHeight: 32
     readonly property int settingHeight: 44
     readonly property int swatchSize: 32
@@ -85,5 +88,8 @@ QtObject {
     readonly property int durationArrival: 260
     readonly property int durationArrivalShown: 900
     readonly property int durationFlash: 500
+    readonly property int durationPulse: 650
+    // The end of a drag can be missed, for example on the lock screen.
+    readonly property int durationLongestDrag: 60000
     readonly property int durationQuestionDelay: 600
 }
