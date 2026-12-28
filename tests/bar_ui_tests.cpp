@@ -11,6 +11,8 @@
 #include "history_store.h"
 #include "hyprland_shortcuts.h"
 #include "overlay_window.h"
+#include "autostart.h"
+#include "settings.h"
 #include "text_paster.h"
 #include "theme.h"
 
@@ -26,6 +28,8 @@ struct Bar {
     HyprlandShortcuts shortcuts;
     TextPaster paster{clipboard};
     Theme theme{directory.path()};
+    Settings settings{directory.filePath("settings.ini")};
+    Autostart autostart{directory.filePath("autostart"), "/usr/bin/clippie"};
     QStringList warnings;
     QQmlApplicationEngine engine;
     OverlayWindow *window = nullptr;
@@ -49,6 +53,8 @@ struct Bar {
             {"shortcuts", QVariant::fromValue(&shortcuts)},
             {"paster", QVariant::fromValue(&paster)},
             {"theme", QVariant::fromValue(&theme)},
+            {"settings", QVariant::fromValue(&settings)},
+            {"autostart", QVariant::fromValue(&autostart)},
         });
         engine.loadFromModule("Clippie", "Main");
         if (!engine.rootObjects().isEmpty())
@@ -56,12 +62,28 @@ struct Bar {
     }
 
     QQuickItem *item(const char *name) const { return window->findChild<QQuickItem *>(name); }
-    void click(const char *name) const {
-        QQuickItem *target = item(name);
+    QQuickWindow *settingsWindow() const {
+        auto *loader = item("settingsLoader");
+        return loader ? qobject_cast<QQuickWindow *>(loader->property("item").value<QObject *>()) : nullptr;
+    }
+    void click(const char *name) const { click(window, item(name)); }
+    static void click(QQuickWindow *window, QQuickItem *target) {
         const QPointF centre = target->mapToScene({target->width() / 2, target->height() / 2});
         QTest::mouseClick(window, Qt::LeftButton, {}, centre.toPoint());
     }
 };
+
+// Items made by a Repeater are only reachable through their visual parent.
+static QQuickItem *findVisual(QQuickItem *parent, const char *name) {
+    const auto children = parent->childItems();
+    for (QQuickItem *child : children) {
+        if (child->objectName() == QLatin1String(name))
+            return child;
+        if (QQuickItem *found = findVisual(child, name))
+            return found;
+    }
+    return nullptr;
+}
 
 class BarUiTests : public QObject {
     Q_OBJECT
@@ -142,6 +164,81 @@ private slots:
         QTRY_COMPARE(card->y(), 26.0);
         QTRY_VERIFY(!flight->isVisible());
         QCOMPARE(flight->property("text").toString(), QString());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void withoutAnimationsTheBarJumpsAndNothingFlies() {
+        Bar bar(1);
+        bar.settings.setAnimateBar(false);
+        bar.settings.setAnimateCopy(false);
+        bar.controller.setHovered(true);
+        QTRY_COMPARE_WITH_TIMEOUT(bar.item("panel")->height(), double(bar.window->inputArea().height()), 60);
+        emit bar.clipboard.selectionCopied("dragged", QRect(100, 300, 200, 40));
+        QVERIFY(!bar.window->findChild<OverlayWindow *>("copyFlight")->isVisible());
+    }
+
+    void settingsWindowChangesEverySetting() {
+        Bar bar(1);
+        QVERIFY(QTest::qWaitForWindowExposed(bar.window));
+        bar.controller.setHovered(true);
+        QTRY_COMPARE(bar.item("panel")->width(), double(bar.window->inputArea().width()));
+        bar.click("settingsButton");
+        QCOMPARE(bar.controller.mode(), BarController::Strip);
+        QQuickWindow *window = bar.settingsWindow();
+        QVERIFY(window && window->isVisible() && !window->transientParent());
+        window->resize(600, 1400); // Everything in view, so every control can be clicked.
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        const auto find = [window](const char *name) {
+            auto *item = window->findChild<QQuickItem *>(name);
+            return item ? item : findVisual(window->contentItem(), name);
+        };
+        QTRY_VERIFY(find("shortcutSummary")->mapToScene({0, 0}).y() < 1400);
+
+        Bar::click(window, find("language-nl"));
+        QCOMPARE(bar.settings.language(), QStringLiteral("nl"));
+        Bar::click(window, find("autostartSwitch"));
+        QVERIFY(bar.autostart.enabled());
+        Bar::click(window, find("animateBarSwitch"));
+        Bar::click(window, find("animateCopySwitch"));
+        Bar::click(window, find("animateTypingSwitch"));
+        QVERIFY(!bar.settings.animateBar() && !bar.settings.animateCopy() && !bar.settings.animateTyping());
+
+        QVERIFY(!find("modifier-CTRL")->isEnabled()); // Two keys is the minimum.
+        Bar::click(window, find("modifier-SUPER"));
+        Bar::click(window, find("modifier-CTRL"));
+        QCOMPARE(bar.settings.modifiers(), QStringList({"SUPER", "ALT"}));
+        QVERIFY(find("shortcutSummary")->property("text").toString().contains("Super+Alt+V"));
+
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        Bar::click(window, find("historyKey"));
+        QTest::keyClick(window, Qt::Key_1);
+        QCOMPARE(bar.settings.historyKey(), QStringLiteral("V"));
+        QTest::keyClick(window, Qt::Key_B);
+        QCOMPARE(bar.settings.historyKey(), QStringLiteral("B"));
+
+        QQuickItem *color = findVisual(find("barColor"), "customColor");
+        Bar::click(window, color);
+        for (const char key : QByteArray("#12ab"))
+            QTest::keyClick(window, key);
+        QCOMPARE(bar.settings.barColor(), QString());
+        QVERIFY(!findVisual(find("barColor"), "colorError")->isVisible()); // Not while still typing.
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(findVisual(find("barColor"), "colorError")->isVisible());
+        Bar::click(window, color);
+        QTest::keyClick(window, Qt::Key_End);
+        for (const char key : QByteArray("34"))
+            QTest::keyClick(window, key);
+        QCOMPARE(bar.settings.barColor(), QStringLiteral("#12AB34"));
+        QCOMPARE(bar.item("panel")->property("color").value<QColor>(), QColor("#12AB34"));
+        Bar::click(window, findVisual(find("barColor"), "themeColor"));
+        QCOMPARE(bar.settings.barColor(), QString());
+        QCOMPARE(color->property("text").toString(), QString());
+
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!bar.settingsWindow());
+        bar.controller.openSettings();
+        QVERIFY(bar.settingsWindow());
         QCOMPARE(bar.warnings, QStringList());
     }
 

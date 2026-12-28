@@ -4,8 +4,16 @@ if clippie then clippie.stop() end
 -- reload. It must not start with a comment: hyprctl reads "--" as a flag.
 clippie = { binds = {} }
 
+local key_names = {
+  CTRL = { "Control_L", "Control_R" },
+  -- Alt turns into Meta while Shift is down.
+  ALT = { "Alt_L", "Alt_R", "Meta_L", "Meta_R" },
+  SHIFT = { "Shift_L", "Shift_R" },
+  SUPER = { "Super_L", "Super_R" },
+}
+
 local waiting = {}
-local held = { control = false, alt = false }
+local held = {}
 local drag_start
 
 local function send(message)
@@ -17,45 +25,48 @@ function clippie.stop()
   clippie.binds = {}
 end
 
--- `taken` holds the shortcuts another program or the user already uses.
-function clippie.start(taken)
-  local function chord(keys, description, run, options)
-    if taken[keys] then return end
-    options = options or {}
-    options.description = "Clippie: " .. description
-    table.insert(clippie.binds, hl.bind(keys, run, options))
+-- options.modifiers: the keys held for every shortcut
+-- options.history: the letter that opens the history
+-- options.taken: which of the keys (letter, digits, "mouse:272") are in use elsewhere
+function clippie.start(options)
+  local chord_prefix = table.concat(options.modifiers, " + ") .. " + "
+
+  local function chord(name, key, description, run, bind_options)
+    if options.taken[name] then return end
+    bind_options = bind_options or {}
+    bind_options.description = "Clippie: " .. description
+    table.insert(clippie.binds, hl.bind(chord_prefix .. key, run, bind_options))
   end
 
   -- Fires whatever else is held, and still lets apps see the key.
   local function on_release(key, run)
-    local options = { release = true, transparent = true, ignore_mods = true, non_consuming = true }
-    table.insert(clippie.binds, hl.bind(key, run, options))
+    local release_options = { release = true, transparent = true, ignore_mods = true, non_consuming = true }
+    table.insert(clippie.binds, hl.bind(key, run, release_options))
   end
 
-  chord("CTRL + ALT + V", "clipboard history", function() send("history") end)
+  chord(options.history, options.history, "clipboard history", function() send("history") end)
 
-  -- Letters typed while Ctrl+Alt is down would act as shortcuts, so a paste is
-  -- only announced once both keys are up.
+  -- Letters typed while the modifiers are down would act as shortcuts, so a
+  -- paste is only announced once all of them are up. Digits go by key position:
+  -- with Shift held, the "1" key no longer types a 1.
   for number = 1, 9 do
-    chord("CTRL + ALT + " .. number, "paste copy " .. number, function()
+    chord(tostring(number), "code:" .. (number + 9), "paste copy " .. number, function()
       table.insert(waiting, number)
-      held.control, held.alt = true, true
+      for _, modifier in ipairs(options.modifiers) do held[modifier] = true end
     end)
   end
-  local function released(modifier)
-    return function()
-      held[modifier] = false
-      if held.control or held.alt then return end
-      for _, number in ipairs(waiting) do send("paste " .. number) end
-      waiting = {}
+  for _, modifier in ipairs(options.modifiers) do
+    for _, key in ipairs(key_names[modifier]) do
+      on_release(key, function()
+        held[modifier] = nil
+        if next(held) then return end
+        for _, number in ipairs(waiting) do send("paste " .. number) end
+        waiting = {}
+      end)
     end
   end
-  on_release("Control_L", released("control"))
-  on_release("Control_R", released("control"))
-  on_release("Alt_L", released("alt"))
-  on_release("Alt_R", released("alt"))
 
-  chord("CTRL + ALT + mouse:272", "copy by dragging", function()
+  chord("mouse:272", "mouse:272", "copy by dragging", function()
     drag_start = hl.get_cursor_pos()
     send("drag-start")
   end, { non_consuming = true })

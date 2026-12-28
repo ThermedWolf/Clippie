@@ -29,8 +29,9 @@ public:
 
     int count() const { return int(m_clips.size()); }
     bool canUndoClear() const { return m_clearedUntil.isValid(); }
-    QString problem() const { return m_problem; }
-    void setProblem(const QString &problem);
+    QString problem() const { return m_problem ? tr(m_problem) : QString(); }
+    // `problem` is English text marked with QT_TRANSLATE_NOOP, or null for none.
+    void setProblem(const char *problem);
 
     void add(const QString &text);
     QString textAt(int row) const;
@@ -51,5 +52,5 @@ private:
     QList<ClipSummary> m_clips;
     QDateTime m_clearedUntil;
     QTimer m_undoWindow;
-    QString m_problem;
+    const char *m_problem = nullptr;
 };

@@ -40,6 +40,11 @@ void BarController::close() {
     setMode(Strip);
 }
 
+void BarController::openSettings() {
+    close();
+    emit settingsRequested();
+}
+
 void BarController::moveLeft() {
     select(m_selected - 1);
 }

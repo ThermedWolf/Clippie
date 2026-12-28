@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 
 // The bar. The window keeps one size, large enough for the open grid, and only
@@ -11,6 +13,8 @@ OverlayWindow {
     required property HyprlandShortcuts shortcuts
     required property TextPaster paster
     required property Theme theme
+    required property Settings settings
+    required property Autostart autostart
 
     readonly property int mode: controller.mode
     readonly property int targetWidth: {
@@ -35,6 +39,9 @@ OverlayWindow {
     Tokens {
         id: designTokens
         theme: window.theme
+        customSurface: window.settings.barColor
+        customAccent: window.settings.accentColor
+        animated: window.settings.animateBar
     }
 
     Item {
@@ -141,7 +148,7 @@ OverlayWindow {
             readonly property color color: {
                 if (active)
                     return designTokens.accent;
-                return window.clipboard.paused ? designTokens.border : designTokens.textMuted;
+                return window.clipboard.paused ? designTokens.stripPaused : designTokens.strip;
             }
         }
         Timer {
@@ -170,7 +177,29 @@ OverlayWindow {
         Connections {
             target: window.clipboard
             function onSelectionCopied(text, area) {
-                copyFlight.fly(text, area);
+                if (window.settings.animateCopy)
+                    copyFlight.fly(text, area);
+            }
+        }
+        Connections {
+            target: window.controller
+            function onSettingsRequested() {
+                settingsLoader.active = true;
+                (settingsLoader.item as SettingsWindow).requestActivate();
+            }
+        }
+
+        // Only exists while it is open, so it costs no memory in the background.
+        Loader {
+            id: settingsLoader
+            objectName: "settingsLoader"
+            active: false
+            sourceComponent: SettingsWindow {
+                theme: window.theme
+                settings: window.settings
+                autostart: window.autostart
+                shortcuts: window.shortcuts
+                onClosing: Qt.callLater(() => settingsLoader.active = false)
             }
         }
     }

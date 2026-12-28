@@ -8,6 +8,7 @@
 #include <QtTest>
 #include <memory>
 
+#include "autostart.h"
 #include "clipboard_monitor.h"
 #include "hyprland_shortcuts.h"
 #include "single_instance.h"
@@ -62,31 +63,44 @@ private slots:
         QVERIFY(!ClipboardMonitor::textToKeep(nullptr));
     }
 
-    void findsShortcutsUsedByOthers() {
-        const auto taken = &HyprlandShortcuts::takenShortcuts;
+    void findsKeysUsedByOthers() {
+        const auto taken = [](const QByteArray &binds, const QStringList &modifiers = {"CTRL", "ALT"}) {
+            return HyprlandShortcuts::takenKeys(binds, modifiers, "V");
+        };
         QCOMPARE(taken("not json"), QStringList());
         QCOMPARE(taken(R"([{"modmask":68,"key":"V","description":"Other"}])"), QStringList());
+        QCOMPARE(taken(R"([{"modmask":68,"key":"V","description":"Other"}])", {"SUPER", "CTRL"}), QStringList("V"));
         QCOMPARE(taken(R"([{"modmask":12,"key":"DELETE","description":"Other"}])"), QStringList());
         QCOMPARE(taken(R"([{"modmask":12,"key":"V","submap":"resize","description":"Other"}])"), QStringList());
         QCOMPARE(taken(R"([{"modmask":12,"key":"V","description":"Clippie: clipboard history"}])"), QStringList());
         QCOMPARE(taken(R"([{"modmask":12,"key":"v"},{"modmask":12,"key":"","keycode":12},{"modmask":12,"key":"mouse:272"}])"),
-                 QStringList({"CTRL + ALT + V", "CTRL + ALT + 3", "CTRL + ALT + mouse:272"}));
+                 QStringList({"V", "3", "mouse:272"}));
     }
 
-    void addsShortcutsOnConnectAndAfterEveryReload() {
+    void addsShortcutsOnConnectReloadAndChange() {
         QTemporaryDir directory;
         QLocalServer hyprland;
         QVERIFY(hyprland.listen(directory.filePath("events")));
         HyprlandShortcuts shortcuts(fakeHyprctl(directory, R"([{"modmask":12,"key":"3","description":"Mine"}])"),
                                     hyprland.fullServerName());
-        QTRY_COMPARE(logOf(directory).count("clippie.start({ [\"CTRL + ALT + 3\"] = true, })"), 1);
-        QTRY_VERIFY(shortcuts.problem().contains("CTRL + ALT + 3"));
+        shortcuts.setKeys({"CTRL", "ALT"}, "V");
+        QTRY_VERIFY(logOf(directory).contains(
+            R"(clippie.start({ modifiers = { "CTRL", "ALT" }, history = "V", taken = { ["3"] = true, } }))"));
+        QTRY_VERIFY(shortcuts.problem().contains("Ctrl+Alt+3"));
 
         QVERIFY(hyprland.hasPendingConnections() || hyprland.waitForNewConnection(1000));
         QLocalSocket *events = hyprland.nextPendingConnection();
+        const auto before = logOf(directory).count("clippie.start({");
         events->write("configreloaded>>\n");
         events->flush();
-        QTRY_COMPARE(logOf(directory).count("clippie.start({ ["), 2);
+        QTRY_COMPARE(logOf(directory).count("clippie.start({"), before + 1);
+
+        // Changes made faster than Hyprland answers still end on the last one.
+        shortcuts.setKeys({"SUPER", "ALT"}, "V");
+        shortcuts.setKeys({"SUPER", "ALT"}, "B");
+        QTRY_VERIFY(logOf(directory).trimmed().endsWith(
+            R"(clippie.start({ modifiers = { "SUPER", "ALT" }, history = "B", taken = { } }))"));
+        QTRY_COMPARE(shortcuts.problem(), QString());
     }
 
     void reportsShortcutsAndDrags() {
@@ -157,6 +171,42 @@ private slots:
         QVERIFY(arguments.open(QIODevice::ReadOnly));
         QVERIFY(!arguments.readAll().contains("one")); // Visible to other users.
         QCOMPARE(paster.problem(), QString());
+    }
+
+    void pastesShortTextAtOnceWithoutTheAnimation() {
+        QTemporaryDir directory;
+        ClipboardMonitor clipboard;
+        TextPaster paster(clipboard, fakeHyprctl(directory, R"({"address":"0x1","class":"firefox"})"), "/bin/false");
+        paster.setTypingAnimated(false);
+        paster.paste("short");
+        QTRY_VERIFY(!paster.busy());
+        QCOMPARE(paster.problem(), QString()); // /bin/false would have failed.
+        QVERIFY(logOf(directory).contains("send_key_state"));
+    }
+
+    void autostartWritesAndRemovesItsEntry() {
+        QTemporaryDir directory;
+        const QString folder = directory.filePath("new/autostart");
+        Autostart autostart(folder, "/opt/my apps/50% \"off\"/clippie");
+        QVERIFY(autostart.available() && !autostart.enabled());
+        autostart.setEnabled(true);
+        QVERIFY(autostart.enabled() && !autostart.failed());
+        QFile entry(folder + "/clippie.desktop");
+        QVERIFY(entry.open(QIODevice::ReadOnly));
+        QVERIFY(entry.readAll().contains(R"(Exec="/opt/my apps/50%% \\"off\\"/clippie")"));
+        autostart.setEnabled(false);
+        QVERIFY(!autostart.enabled() && !autostart.failed());
+
+        Autostart blocked("/proc/clippie", "/usr/bin/clippie");
+        blocked.setEnabled(true);
+        QVERIFY(blocked.failed() && !blocked.enabled());
+    }
+
+    void autostartIsUnavailableFromABuildFolder() {
+        QTemporaryDir directory;
+        QFile cache(directory.filePath("CMakeCache.txt"));
+        QVERIFY(cache.open(QIODevice::WriteOnly));
+        QVERIFY(!Autostart(directory.path(), directory.filePath("clippie")).available());
     }
 
     void pastesLongTextWithoutSavingItAgain() {

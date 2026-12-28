@@ -22,9 +22,11 @@ public:
     explicit HyprlandShortcuts(const QString &hyprctl = {}, const QString &eventSocket = {}, QObject *parent = nullptr);
     ~HyprlandShortcuts() override;
 
-    QString problem() const { return m_problem; }
-    // Clippie's shortcuts that something else already uses, as Hyprland spells them.
-    static QStringList takenShortcuts(const QByteArray &bindsJson);
+    QString problem() const;
+    // Adds the shortcuts, or replaces them when the keys changed.
+    void setKeys(const QStringList &modifiers, const QString &historyKey);
+    // Which of Clippie's keys something else already uses together with `modifiers`.
+    static QStringList takenKeys(const QByteArray &bindsJson, const QStringList &modifiers, const QString &historyKey);
 
 signals:
     void problemChanged();
@@ -37,12 +39,19 @@ private:
     void readEvents();
     void handleMessage(const QByteArray &message);
     void addShortcuts();
-    void setProblem(const QString &problem);
+    void finishAdding(const char *problem, const QStringList &taken = {});
+    QString startScript(const QStringList &taken) const;
 
     QString m_hyprctl;
     QString m_eventSocket;
     QLocalSocket m_events;
     QTimer m_reconnect;
-    QString m_problem;
+    QStringList m_modifiers;
+    QString m_historyKey;
+    // Kept in English and translated when shown, so it follows a language switch.
+    const char *m_problem = nullptr;
+    QStringList m_taken;
+    bool m_adding = false;
+    bool m_addAgain = false;
     bool m_added = false;
 };

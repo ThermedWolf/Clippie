@@ -1,5 +1,9 @@
 #include <QAbstractItemModelTester>
+#include <QDirIterator>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -7,6 +11,8 @@
 #include "bar_controller.h"
 #include "history_model.h"
 #include "history_store.h"
+#include "settings.h"
+#include "translator.h"
 
 class CoreTests : public QObject {
     Q_OBJECT
@@ -128,6 +134,76 @@ private slots:
             model.clear();
         }
         QVERIFY(store.recent().isEmpty());
+    }
+
+    void settingsSurviveARestart() {
+        const QString path = m_directory.filePath("settings.ini");
+        {
+            Settings settings(path);
+            QVERIFY(settings.takeFirstStart());
+            QCOMPARE(settings.modifiers(), QStringList({"CTRL", "ALT"}));
+            settings.setBarColor("#aabbcc");
+            settings.setAnimateCopy(false);
+            settings.setLanguage("nl");
+            settings.setModifiers({"ALT", "SUPER"});
+            settings.setHistoryKey("b");
+        }
+        Settings reopened(path);
+        QVERIFY(!reopened.takeFirstStart());
+        QCOMPARE(reopened.barColor(), QStringLiteral("#AABBCC"));
+        QVERIFY(!reopened.animateCopy() && reopened.animateBar());
+        QCOMPARE(reopened.language(), QStringLiteral("nl"));
+        QCOMPARE(reopened.modifiers(), QStringList({"SUPER", "ALT"}));
+        QCOMPARE(reopened.historyKey(), QStringLiteral("B"));
+    }
+
+    void unusableSettingsAreIgnored() {
+        Settings settings(m_directory.filePath("other.ini"));
+        QSignalSpy changed(&settings, &Settings::changed);
+        settings.setBarColor("red");
+        settings.setAccentColor("#12345");
+        settings.setLanguage("fr");
+        settings.setModifiers({"CTRL"});
+        settings.setModifiers({"CTRL", "\"}) os.exit("});
+        settings.setHistoryKey("1");
+        settings.setHistoryKey("");
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(settings.modifiers(), QStringList({"CTRL", "ALT"}));
+    }
+
+    void translatesToDutchAndBack() {
+        Translator translator;
+        translator.setLanguage("nl");
+        QCOMPARE(translator.translate("", "Settings", nullptr, -1), QStringLiteral("Instellingen"));
+        translator.setLanguage("en");
+        QVERIFY(translator.translate("", "Settings", nullptr, -1).isNull());
+    }
+
+    // Catches a new or changed text that nobody translated, and leftovers.
+    void dutchCatalogMatchesTheSources() {
+        static const QRegularExpression marked(
+            "(?:qsTr|\\btr|QT_TR_NOOP)\\(\"([^\"]+)\"|QT_TRANSLATE_NOOP\\(\"\\w+\", \"([^\"]+)\"");
+        QSet<QString> used;
+        QDirIterator files(CLIPPIE_SOURCE_DIR "/src", {"*.qml", "*.cpp", "*.h"}, QDir::Files, QDirIterator::Subdirectories);
+        while (files.hasNext()) {
+            QFile file(files.next());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            auto matches = marked.globalMatch(QString::fromUtf8(file.readAll()));
+            while (matches.hasNext()) {
+                const auto match = matches.next();
+                used << (match.captured(1).isEmpty() ? match.captured(2) : match.captured(1));
+            }
+        }
+        QFile catalog(CLIPPIE_SOURCE_DIR "/src/i18n/nl.json");
+        QVERIFY(catalog.open(QIODevice::ReadOnly));
+        const QJsonObject texts = QJsonDocument::fromJson(catalog.readAll()).object();
+        const QStringList keys = texts.keys();
+        const QSet<QString> translated(keys.begin(), keys.end());
+        QCOMPARE(QStringList((used - translated).values()), QStringList());
+        QCOMPARE(QStringList((translated - used).values()), QStringList());
+        for (const QString &key : keys)
+            for (const char *placeholder : {"%1", "%2", "%3"})
+                QCOMPARE(texts.value(key).toString().count(placeholder), key.count(placeholder));
     }
 
     void hoverOpensAndLeavingCloses() {

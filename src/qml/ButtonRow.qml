@@ -42,6 +42,12 @@ Item {
                 text: row.history.canUndoClear ? qsTr("Undo clear") : qsTr("Clear history")
                 onClicked: row.history.canUndoClear ? row.history.undoClear() : row.history.clear()
             }
+            BarButton {
+                objectName: "settingsButton"
+                tokens: row.tokens
+                text: qsTr("Settings")
+                onClicked: row.controller.openSettings()
+            }
         }
 
         Text {

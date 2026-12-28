@@ -35,6 +35,7 @@ public:
     Q_INVOKABLE void setHovered(bool hovered);
     Q_INVOKABLE void toggleHistory();
     Q_INVOKABLE void close();
+    Q_INVOKABLE void openSettings();
     Q_INVOKABLE void moveLeft();
     Q_INVOKABLE void moveRight();
     Q_INVOKABLE void moveDown();
@@ -46,6 +47,7 @@ signals:
     void modeChanged();
     void selectedChanged();
     void chosen(int index);
+    void settingsRequested();
 
 private:
     void setMode(Mode mode);

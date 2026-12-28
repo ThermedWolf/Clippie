@@ -30,7 +30,9 @@ public:
     ~TextPaster() override;
 
     bool busy() const { return m_busy; }
-    QString problem() const { return m_problem; }
+    QString problem() const { return m_problem ? tr(m_problem) : QString(); }
+    // Without the animation, short text is pasted at once as well.
+    void setTypingAnimated(bool animated) { m_typingAnimated = animated; }
     void paste(const QString &text);
 
     static Method methodFor(const QString &text, const QByteArray &activeWindowJson);
@@ -46,7 +48,7 @@ private:
     void deliver(const QString &text, Method method);
     void type(const QString &text);
     void pasteThroughClipboard(const QString &text, bool terminal);
-    void finish(const QString &problem = {});
+    void finish(const char *problem = nullptr);
 
     ClipboardMonitor &m_clipboard;
     QString m_hyprctl;
@@ -54,6 +56,8 @@ private:
     QQueue<QString> m_queue;
     QProcess m_typing;
     QTimer m_typingLimit;
-    QString m_problem;
+    // Kept in English and translated when shown, so it follows a language switch.
+    const char *m_problem = nullptr;
+    bool m_typingAnimated = true;
     bool m_busy = false;
 };

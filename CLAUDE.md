@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Clippie is a clipboard manager: a thin bar at the top of the screen, driven by global `Ctrl+Alt` shortcuts. Qt Quick front end, C++20 core. It works on Hyprland; Windows is planned. `README.md` has the features, shortcuts and roadmap.
+Clippie is a clipboard manager: a thin bar at the top of the screen, driven by global shortcuts (`Ctrl+Alt` by default). Qt Quick front end, C++20 core. It works on Hyprland; Windows is planned. `README.md` has the features, shortcuts and roadmap.
 
 ## Commands
 
@@ -17,7 +17,10 @@ QT_QPA_PLATFORM=offscreen ~/.cache/clippie-build/platform_tests choosesHowToPast
 
 ~/.cache/clippie-build/clippie                   # run; a second launch toggles the history
 ~/.cache/clippie-build/clippie --quit
-XDG_DATA_HOME=$(mktemp -d) ~/.cache/clippie-build/clippie            # run without the real history
+bin/install                                      # install into ~/.local (or: bin/install <prefix>)
+
+# Run without the real history and settings:
+XDG_DATA_HOME=$(mktemp -d) XDG_CONFIG_HOME=$(mktemp -d) ~/.cache/clippie-build/clippie
 ```
 
 Build output goes to `~/.cache/clippie-build` (override with `CLIPPIE_BUILD_DIR`), never into this folder: Syncthing shares it between machines.
@@ -32,7 +35,11 @@ Build output goes to `~/.cache/clippie-build` (override with `CLIPPIE_BUILD_DIR`
 
 **Shortcuts** run inside the compositor. `HyprlandShortcuts` sends `hyprland_session.lua` to Hyprland through `hyprctl eval`. The script adds the bindings and reports back with `hl.dsp.event(...)`, which arrives on Hyprland's `.socket2.sock` as `custom>>clippie:<message>`. A config reload wipes the script, so it is sent again on `configreloaded`.
 
-**Pasting:** the script announces `Ctrl+Alt+1`–`9` only after both modifiers are released, since held modifiers would turn typed letters into shortcuts. `TextPaster` then picks a method for the active window: type through `wtype`, or place the text on the clipboard and send Ctrl+V (Ctrl+Shift+V in terminals).
+**Settings** are one object, `Settings`, that saves each change at once and emits a single `changed`. QML binds to it directly; `applySettings` in `main.cpp` passes the rest on to the shortcuts, paster and translator. The held keys and the history letter are parameters of `clippie.start(...)` in the Lua script.
+
+**Translations:** English text is the key into `src/i18n/nl.json`. `core_tests` fails when a marked text has no Dutch, or the catalog has a leftover. C++ classes keep a problem as marked English and translate it in the getter, so it follows a language switch.
+
+**Pasting:** the script announces a paste only after all held modifiers are released, since held modifiers would turn typed letters into shortcuts. `TextPaster` then picks a method for the active window: type through `wtype`, or place the text on the clipboard and send Ctrl+V (Ctrl+Shift+V in terminals).
 
 **Drag to copy** never sends Ctrl+C. The app under the pointer publishes its primary selection, and `ClipboardMonitor` copies that if it changed during the drag.
 

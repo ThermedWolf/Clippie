@@ -55,13 +55,13 @@ TextPaster::TextPaster(ClipboardMonitor &clipboard, const QString &hyprctl, cons
     connect(&m_typing, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         m_typingLimit.stop();
         const bool typed = code == 0 && status == QProcess::NormalExit;
-        finish(typed ? QString() : tr("The text could not be typed completely."));
+        finish(typed ? nullptr : QT_TR_NOOP("The text could not be typed completely."));
     });
     connect(&m_typing, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart)
             return;
         m_typingLimit.stop();
-        finish(tr("The text could not be typed."));
+        finish(QT_TR_NOOP("The text could not be typed."));
     });
 }
 
@@ -111,7 +111,7 @@ void TextPaster::deliver(const QString &text, Method method) {
         finish();
         return;
     case Method::Type:
-        if (!m_wtype.isEmpty()) {
+        if (m_typingAnimated && !m_wtype.isEmpty()) {
             type(text);
             return;
         }
@@ -138,12 +138,12 @@ void TextPaster::pasteThroughClipboard(const QString &text, bool terminal) {
     QTimer::singleShot(ClipboardSettleMs, this, [this, terminal] {
         const QString script = QString::fromLatin1(PasteScript).arg(terminal ? QStringLiteral("CTRL SHIFT") : QStringLiteral("CTRL"));
         Hyprctl::run(this, m_hyprctl, {"eval", script}, [this](bool pasted, const QByteArray &) {
-            finish(pasted ? QString() : tr("The text could not be pasted. It is on your clipboard."));
+            finish(pasted ? nullptr : QT_TR_NOOP("The text could not be pasted. It is on your clipboard."));
         });
     });
 }
 
-void TextPaster::finish(const QString &problem) {
+void TextPaster::finish(const char *problem) {
     if (m_problem != problem) {
         m_problem = problem;
         emit problemChanged();

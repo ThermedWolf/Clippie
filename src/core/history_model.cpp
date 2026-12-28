@@ -37,7 +37,7 @@ QHash<int, QByteArray> HistoryModel::roleNames() const {
     return {{PreviewRole, "preview"}, {CopiedAtRole, "copiedAt"}};
 }
 
-void HistoryModel::setProblem(const QString &problem) {
+void HistoryModel::setProblem(const char *problem) {
     if (m_problem == problem)
         return;
     m_problem = problem;
@@ -46,7 +46,7 @@ void HistoryModel::setProblem(const QString &problem) {
 
 void HistoryModel::add(const QString &text) {
     const bool saved = m_store.add(text);
-    setProblem(saved ? QString() : tr("Your last copy could not be saved."));
+    setProblem(saved ? nullptr : QT_TR_NOOP("Your last copy could not be saved."));
     if (!saved)
         return;
     reload();
@@ -78,7 +78,7 @@ void HistoryModel::undoClear() {
 void HistoryModel::finishClear() {
     // Kept hidden when the delete fails, so cleared copies never reappear on their own.
     if (!m_store.removeUntil(m_clearedUntil)) {
-        setProblem(tr("The history could not be cleared."));
+        setProblem(QT_TR_NOOP("The history could not be cleared."));
         return;
     }
     m_clearedUntil = {};

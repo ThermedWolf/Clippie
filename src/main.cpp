@@ -7,7 +7,10 @@
 #include "core/bar_controller.h"
 #include "core/history_model.h"
 #include "core/history_store.h"
+#include "core/settings.h"
 #include "core/theme.h"
+#include "core/translator.h"
+#include "platform/autostart.h"
 #include "platform/clipboard_monitor.h"
 #include "platform/hyprland_shortcuts.h"
 #include "platform/quit_signals.h"
@@ -19,6 +22,7 @@ Q_IMPORT_QML_PLUGIN(ClippiePlugin)
 namespace {
 
 constexpr auto HistoryCommand = "history";
+constexpr auto SettingsCommand = "settings";
 constexpr auto QuitCommand = "quit";
 // The app below needs a moment to get the keyboard back after the bar closes.
 constexpr int FocusReturnMs = 150;
@@ -35,6 +39,10 @@ QString historyPath() {
     return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/history.db");
 }
 
+QString settingsPath() {
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/clippie/settings.ini");
+}
+
 QByteArray commandFromArguments(const QCoreApplication &app) {
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Clipboard history in a bar at the top of your screen."));
@@ -42,9 +50,12 @@ QByteArray commandFromArguments(const QCoreApplication &app) {
     parser.addVersionOption();
     const QCommandLineOption history(QStringLiteral("history"), QStringLiteral("Show or hide the history (default)."));
     const QCommandLineOption quit(QStringLiteral("quit"), QStringLiteral("Quit the running Clippie."));
-    parser.addOptions({history, quit});
+    const QCommandLineOption settings(QStringLiteral("settings"), QStringLiteral("Open the settings."));
+    parser.addOptions({history, settings, quit});
     parser.process(app);
-    return parser.isSet(quit) ? QuitCommand : HistoryCommand;
+    if (parser.isSet(quit))
+        return QuitCommand;
+    return parser.isSet(settings) ? SettingsCommand : HistoryCommand;
 }
 
 } // namespace
@@ -66,18 +77,34 @@ int main(int argc, char *argv[]) {
     if (!instance.listen())
         qWarning("could not open the command socket; a second Clippie may start");
 
+    Settings settings(settingsPath());
+    Translator translator;
+    translator.setLanguage(settings.language());
+    app.installTranslator(&translator);
+    Autostart autostart;
+    if (autostart.available() && settings.takeFirstStart())
+        autostart.setEnabled(true);
+
     HistoryStore store;
     const bool storeOpened = store.open(historyPath());
     HistoryModel history(store);
     if (!storeOpened) {
         qWarning("history: %s", qPrintable(store.lastError()));
-        history.setProblem(QCoreApplication::translate("main", "Your saved history could not be opened."));
+        history.setProblem(QT_TRANSLATE_NOOP("HistoryModel", "Your saved history could not be opened."));
     }
     BarController bar;
     ClipboardMonitor clipboard;
     HyprlandShortcuts shortcuts;
     TextPaster paster(clipboard);
     Theme theme;
+
+    const auto applySettings = [&] {
+        translator.setLanguage(settings.language());
+        shortcuts.setKeys(settings.modifiers(), settings.historyKey());
+        paster.setTypingAnimated(settings.animateTyping());
+    };
+    applySettings();
+    QObject::connect(&settings, &Settings::changed, &app, applySettings);
 
     bar.setClipCount(history.count());
     QObject::connect(&history, &HistoryModel::countChanged, &bar, [&] { bar.setClipCount(history.count()); });
@@ -103,6 +130,8 @@ int main(int argc, char *argv[]) {
             app.quit();
         else if (received == HistoryCommand)
             bar.toggleHistory();
+        else if (received == SettingsCommand)
+            bar.openSettings();
     });
 
     QQmlApplicationEngine engine;
@@ -113,7 +142,19 @@ int main(int argc, char *argv[]) {
         {"shortcuts", QVariant::fromValue(&shortcuts)},
         {"paster", QVariant::fromValue(&paster)},
         {"theme", QVariant::fromValue(&theme)},
+        {"settings", QVariant::fromValue(&settings)},
+        {"autostart", QVariant::fromValue(&autostart)},
+    });
+    QObject::connect(&translator, &Translator::changed, &engine, [&] {
+        engine.retranslate();
+        emit history.problemChanged();
+        emit shortcuts.problemChanged();
+        emit paster.problemChanged();
     });
     engine.loadFromModule("Clippie", "Main");
-    return engine.rootObjects().isEmpty() ? 1 : app.exec();
+    if (engine.rootObjects().isEmpty())
+        return 1;
+    if (command == SettingsCommand)
+        bar.openSettings();
+    return app.exec();
 }
