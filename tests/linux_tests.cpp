@@ -179,6 +179,16 @@ private slots:
         QTest::qWait(100);
         QVERIFY(QFile::rename(hyprctl + ".away", hyprctl));
         QTRY_VERIFY(logOf(directory).contains("catch_arrows(false)"));
+
+        // Hyprland may have done what a failed call asked.
+        const auto calls = logOf(directory).count("catch_arrows(false)");
+        QVERIFY(QFile::rename(hyprctl, hyprctl + ".away"));
+        shortcuts.setCatchesArrows(true);
+        QTest::qWait(100);
+        shortcuts.setCatchesArrows(false);
+        QTest::qWait(100);
+        QVERIFY(QFile::rename(hyprctl + ".away", hyprctl));
+        QTRY_VERIFY(logOf(directory).count("catch_arrows(false)") > calls);
     }
 
     void reportsShortcutsAndDrags() {

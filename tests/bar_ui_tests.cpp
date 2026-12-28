@@ -164,6 +164,18 @@ private slots:
         QVERIFY(bar.clipboard.paused());
         QTest::keyClick(bar.window, Qt::Key_Escape);
         QCOMPARE(bar.controller.mode(), BarController::Strip);
+
+        QSignalSpy chosen(&bar.controller, &BarController::chosen);
+        bar.controller.setHovered(true);
+        bar.controller.moveLeft();
+        QTest::keyClick(bar.window, Qt::Key_Return);
+        QCOMPARE(bar.controller.mode(), BarController::Row);
+        bar.window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(bar.window));
+        QCoreApplication::sendEvent(bar.window, &repeat);
+        QCOMPARE(bar.controller.mode(), BarController::Row);
+        QCOMPARE(chosen.count(), 0); // Pastes nothing yet.
+        QTest::keyClick(bar.window, Qt::Key_Escape);
         QVERIFY(!bar.window->grabsKeyboard() && !bar.item("pauseButton")->property("active").toBool());
         QCOMPARE(bar.warnings, QStringList());
     }

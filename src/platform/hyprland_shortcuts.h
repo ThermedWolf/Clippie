@@ -4,6 +4,7 @@
 #include <QLocalSocket>
 #include <QStringList>
 #include <QTimer>
+#include <optional>
 
 #include "shortcuts.h"
 
@@ -41,6 +42,6 @@ private:
     bool m_adding = false; // Or switching the arrow keys: one call at a time.
     bool m_addAgain = false;
     bool m_added = false;
-    // What the script in Hyprland was last told.
-    bool m_arrowsCaught = false;
+    // What the script in Hyprland was last told, or nothing when that is unsure.
+    std::optional<bool> m_arrowsCaught = false;
 };

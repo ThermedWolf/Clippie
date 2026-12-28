@@ -123,14 +123,14 @@ void HyprlandShortcuts::applyArrows() {
         return;
     m_adding = true;
     m_arrowsCaught = catchesArrows();
-    const QString script = QStringLiteral("if clippie then clippie.catch_arrows(%1) end").arg(m_arrowsCaught ? "true" : "false");
+    const QString script = QStringLiteral("if clippie then clippie.catch_arrows(%1) end").arg(catchesArrows() ? "true" : "false");
     Hyprctl::run(this, m_hyprctl, {"eval", script}, [this](bool told, const QByteArray &) {
         if (told) {
             finishRun();
             return;
         }
         // The keys must not stay with the bar because of one failed call.
-        m_arrowsCaught = !m_arrowsCaught;
+        m_arrowsCaught.reset();
         m_adding = false;
         if (std::exchange(m_addAgain, false))
             addShortcuts();
@@ -222,7 +222,8 @@ QString HyprlandShortcuts::startScript(const QStringList &taken) const {
 }
 
 void HyprlandShortcuts::finishAdding(bool added, const QStringList &taken) {
-    m_arrowsCaught = false; // How the script starts.
+    if (added)
+        m_arrowsCaught = false; // How the script starts.
     const bool again = m_addAgain;
     finishRun();
     if (again)

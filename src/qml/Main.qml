@@ -68,8 +68,11 @@ OverlayWindow {
         Keys.onEnterPressed: event => choose(event.isAutoRepeat)
 
         function choose(repeated: bool): void {
-            // Holding Enter would pause and resume over and over.
-            if (window.mode === BarController.Buttons && !repeated)
+            // Held a moment too long, Enter would also paste from the history it just
+            // opened, or pause and resume over and over.
+            if (repeated)
+                return;
+            if (window.mode === BarController.Buttons)
                 buttons.pressActive();
             else
                 window.controller.chooseSelected();
