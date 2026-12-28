@@ -1,56 +1,48 @@
 # Clippie
 
-> A lightweight clipboard manager for Windows & Linux — a floating bar that keeps every copy one keystroke away.
+A clipboard manager for Linux and Windows: a thin bar at the top of your screen that keeps every text you copy within reach.
 
-**Status: early development.** The features below describe the agreed product design. There is nothing to install yet; build instructions will land with the first working build.
+**Status: in development.** Phase 1 (bar and history) works on Hyprland. There is no installer yet.
 
-## What is Clippie?
+## What works now
 
-Clippie runs quietly in the background as a small floating bar at the edge of your screen. It records what you copy, and lets you recall, preview and paste any previous clip with a single chord — with smooth animations for every interaction. It is built to be efficient: event-driven, no polling, minimal RAM and near-zero CPU while idle.
-
-## Features (planned)
-
-- **Clipboard history** — text, images and files, deduplicated and capped.
-- **Instant recall** — paste the 1st–9th most recent clip directly, or browse history in the bar.
-- **Drag-copy** — hold the chord, drag over any text, and it copies on release.
-- **Animated paste** — a quick letter-by-letter typing effect, with an automatic instant-paste fallback for apps where synthetic input misbehaves (e.g. terminals).
-- **Floating bar** — collapsed to a subtle pill, expands on hover; dock it to the top, bottom, left or right edge of your screen.
-- **Hide on demand** — toggle the bar completely out of the way; capture and hotkeys keep working.
-- **Settings** — theming, animation levels (including a reduced mode), fully remappable hotkeys, Dutch & English (system language by default).
-- **Device sync (later)** — share clips between your own devices over Wi-Fi, peer-to-peer and end-to-end encrypted. No accounts, no cloud.
-
-## Platform support
-
-| Platform | Support |
-|---|---|
-| Windows 10 / 11 | Full |
-| Linux — X11 | Full |
-| Linux — Hyprland (Wayland) | Full, via a small compositor config Clippie generates for you |
-| Linux — other Wayland desktops | Reduced: history and the bar work, but global hotkeys, drag-copy and animated paste require desktop-environment support |
-
-## Keyboard shortcuts (defaults — every binding is remappable)
+- Every text you copy is saved, up to 500 copies. Copying the same text again moves it to the front.
+- Hover the bar for its buttons: History, Pause saving and Clear history (with undo).
+- Browse your copies in one row or a larger grid, and put one back on the clipboard.
+- Copies that a password manager marks as private are never saved.
+- The bar follows your Omarchy theme.
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl+Alt` (hold) + drag | Copy the selected text on release |
-| `Ctrl+Alt+V` | Show history strip (always reveals the bar, even when hidden) |
-| `Ctrl+Alt+1` … `Ctrl+Alt+9` | Paste the 1st–9th most recent clip |
-| `←` / `→` | Scroll through older clips |
-| `↓` / `↑` | Expand to a larger list / collapse back |
-| `Ctrl+Alt+H` | Show / hide the bar completely |
+| `Ctrl+Alt+V` | Open or close the history |
+| `←` / `→` | Select a newer or older copy |
+| `↓` | Show more copies, then move down |
+| `↑` | Move up, back to one row, then close |
+| `Enter` or click | Copy the selected text |
+| `Esc` or click elsewhere | Close |
 
-> Windows note: on international keyboard layouts, `Ctrl+Alt` is also how `AltGr` is delivered. Clippie's defaults can be changed in settings if this interferes with typing special characters.
+## Build and run
+
+Needs CMake, Ninja, a C++20 compiler, Qt 6.8 or newer and, on Linux, `layer-shell-qt` and `kguiaddons`.
+
+```bash
+bin/test                          # build and run the tests
+~/.cache/clippie-build/clippie    # start
+```
+
+`clippie --history` opens or closes the history of the running app, so any desktop can bind a key to it. `clippie --quit` stops it.
+
+## Your data
+
+Copies stay on this computer, unencrypted, in `~/.local/share/clippie/history.db`. Only your user account can read the file. Clearing the history overwrites the deleted text.
 
 ## Roadmap
 
-1. **Phase 0 — Spike** — minimal bar on both OSes: transparency, always-on-top, clipboard capture, one hotkey, one paste.
-2. **Phase 1 — Core** — full history, hotkeys, arrow navigation, drag-copy, animated paste with fallback, copy animation.
-3. **Phase 2 — Polish** — settings, theming, Dutch/English, autostart, tray, hide/show.
-4. **Phase 3 — Sync** — Wi-Fi peer discovery, pairing, end-to-end encrypted transfer.
-
-## Tech
-
-Built with [Tauri 2](https://tauri.app): a Rust core (clipboard, hotkeys, storage, sync) with a Svelte 5 interface — chosen for a small footprint and full animation control.
+1. **Bar and history** (done on Hyprland)
+2. **Copy and paste**: `Ctrl+Alt+1`–`9`, hold `Ctrl+Alt` and drag to copy, typing and copy animations
+3. **Settings**: colors, animation levels, shortcuts, Dutch and English, start on boot
+4. **Windows**
+5. **Device sync**: encrypted, directly between your own devices
 
 ## License
 

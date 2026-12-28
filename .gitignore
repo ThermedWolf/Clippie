@@ -1,25 +1,8 @@
-# Frontend / Node
-node_modules/
-dist/
-/build
-/.svelte-kit
-vite.config.js.timestamp-*
-vite.config.ts.timestamp-*
-
-# Rust / Tauri
-src-tauri/target/
-src-tauri/gen/schemas/
-
-# Environment & secrets
+/build/
 .env
 .env.*
 !.env.example
-
-# Editors & OS
 .vscode/
 .idea/
 .DS_Store
 *.log
-
-# python bytecode (tools/ukey.py)
-__pycache__/

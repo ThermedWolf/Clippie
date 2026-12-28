@@ -1,0 +1,7 @@
+#!/bin/bash
+# Builds, then runs every test without a display. Arguments go to ctest.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+bin/build
+build="${CLIPPIE_BUILD_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/clippie-build}"
+ctest --test-dir "$build" --parallel --output-on-failure "$@"
