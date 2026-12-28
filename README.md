@@ -99,7 +99,9 @@ Needs Android 10 or newer. There is no download yet, so build it on a computer w
 bin/android install
 ```
 
-The app is signed with the debug key of the computer that built it, so an update has to come from that same computer.
+Android only updates an app that is signed with the same key. `bin/android key` makes your own, free of charge, and asks for a password. It goes into `~/.local/share/clippie-android-key`, outside the project, together with that password, so keep a copy of that folder somewhere safe. Without a key of your own, the app is signed with the debug key of the computer that built it.
+
+Changing the key means removing the app from the phone first, which also removes its history and your devices.
 
 ### Other Linux
 

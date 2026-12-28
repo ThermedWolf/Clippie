@@ -20,7 +20,7 @@ QT_QPA_PLATFORM=offscreen ~/.cache/clippie-build/platform_tests choosesHowToPast
 bin/install                                      # install into ~/.local (or: bin/install <prefix>)
 bin/package                                      # Arch package of the last commit, in ~/.cache/clippie-package
 
-bin/android                                      # build the Android app; also: test, lint, install
+bin/android                                      # build the Android app; also: test, lint, install, key
 
 # Run without the real history, settings and devices:
 XDG_DATA_HOME=$(mktemp -d) XDG_CONFIG_HOME=$(mktemp -d) ~/.cache/clippie-build/clippie

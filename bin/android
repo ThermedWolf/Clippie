@@ -1,10 +1,12 @@
 #!/bin/bash
 # The Android app: `bin/android build` (default), `test`, `install` or `lint`.
+# `bin/android key` makes the key that signs it, once.
 # Builds outside the project folder, like bin/build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cache="${XDG_CACHE_HOME:-$HOME/.cache}"
 export CLIPPIE_ANDROID_BUILD_DIR="${CLIPPIE_ANDROID_BUILD_DIR:-$cache/clippie-android-build}"
+export CLIPPIE_ANDROID_KEY_DIR="${CLIPPIE_ANDROID_KEY_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/clippie-android-key}"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 # Gradle does not support the newest Java right away, so prefer a long-term one.
 if [[ -z "${JAVA_HOME:-}" && -d /usr/lib/jvm/java-21-openjdk ]]; then
@@ -16,12 +18,52 @@ run_gradle() {
         "-Pkotlin.project.persistent.dir=$CLIPPIE_ANDROID_BUILD_DIR/.kotlin" "$@")
 }
 
+build_app() {
+    run_gradle :app:assembleRelease "$@"
+    if [[ -f "$CLIPPIE_ANDROID_KEY_DIR/password" ]]; then
+        echo "Signed with your own key."
+    else
+        echo "Signed with this computer's debug key. For your own key, run: bin/android key"
+    fi
+}
+
+make_key() {
+    local folder="$CLIPPIE_ANDROID_KEY_DIR" keytool="${JAVA_HOME:+$JAVA_HOME/bin/}keytool" password again
+    if [[ -e "$folder" ]]; then
+        echo "There is a key already in $folder. A new one could not update installed apps." >&2
+        exit 1
+    fi
+    read -rsp "Choose a password for the key: " password; echo
+    read -rsp "The same password again: " again; echo
+    if [[ "$password" != "$again" ]]; then
+        echo "The passwords differ, so no key was made." >&2
+        exit 1
+    fi
+    # Not every version of Java stores other characters the same way.
+    local LC_ALL=C
+    if [[ ! "$password" =~ ^[[:graph:]]{6,}$ ]]; then
+        echo "Use at least 6 letters, digits or symbols, without spaces or accents. No key was made." >&2
+        exit 1
+    fi
+    umask 077
+    mkdir -p "$(dirname "$folder")"
+    unfinished="$(mktemp -d "$folder.XXXXXX")"
+    trap 'rm -rf "$unfinished"' EXIT
+    # Through the environment: other users can read the arguments of a program.
+    KEY_PASSWORD="$password" "$keytool" -genkeypair -alias clippie -keyalg RSA -keysize 4096 -validity 36500 \
+        -dname "CN=Clippie" -storetype PKCS12 -storepass:env KEY_PASSWORD -keystore "$unfinished/key.p12"
+    printf '%s\n' "$password" >"$unfinished/password"
+    mv -T "$unfinished" "$folder"
+    echo "Made your key in $folder."
+    echo "Keep a copy of that folder somewhere safe. Without it, installed apps can never be updated."
+}
+
 command="${1:-build}"
 shift || true
 apk="$CLIPPIE_ANDROID_BUILD_DIR/app/outputs/apk/release/app-release.apk"
 case "$command" in
     build)
-        run_gradle :app:assembleRelease "$@"
+        build_app "$@"
         echo "Built $apk"
         ;;
     test)
@@ -33,11 +75,12 @@ case "$command" in
         ;;
     lint) run_gradle :app:lintRelease "$@" ;;
     install)
-        run_gradle :app:assembleRelease "$@"
+        build_app "$@"
         adb install -r "$apk"
         ;;
+    key) make_key ;;
     *)
-        echo "Usage: bin/android [build|test|lint|install] [Gradle arguments]" >&2
+        echo "Usage: bin/android [build|test|lint|install|key] [Gradle arguments]" >&2
         exit 2
         ;;
 esac

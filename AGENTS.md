@@ -29,6 +29,7 @@ Commands and architecture are in `CLAUDE.md`.
 - Windows: never send plain Ctrl+C to a terminal. Without a selection it stops the running program. Windows Terminal passes on Ctrl+Shift+C as well then, so it gets Ctrl+Insert. A copy nobody asked for (`copyEveryDrag`) uses Ctrl+Insert in ordinary apps too, since they can contain a terminal.
 - Android: no accessibility service to see every copy. It needs a very broad permission and misses copies anyway. Copies come in through the selection menu, Share, a button, or the Clippie keyboard.
 - Android: the app follows the phone's language and colors, so it has no settings for them.
+- Android: the signing key and its password live in `~/.local/share/clippie-android-key`, never in the project, which Syncthing and GitHub share. Never read or replace them: installed apps can only be updated with that key.
 - Android: `targetSdk` stays at 36 for now. From 37 on, Android asks a permission for the local network.
 
 ## Traps

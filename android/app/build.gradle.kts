@@ -9,6 +9,12 @@ val clippieVersion = providers.fileContents(rootProject.layout.projectDirectory.
         ?: error("No version found in CMakeLists.txt")
 }.get()
 
+// Made by `bin/android key`, and never inside the project folder.
+val keyFolder: Provider<String> = providers.environmentVariable("CLIPPIE_ANDROID_KEY_DIR")
+val savedPassword: String? = keyFolder.orNull?.let {
+    providers.fileContents(layout.projectDirectory.file("$it/password")).asText.orNull?.trimEnd('\n')
+}
+
 android {
     namespace = "io.github.thermedwolf.clippie"
     compileSdk = 37
@@ -23,13 +29,23 @@ android {
         versionCode = clippieVersion.split(".").fold(0) { code, part -> code * 1000 + part.toInt() }
     }
 
+    signingConfigs {
+        if (savedPassword != null)
+            create("own") {
+                storeFile = file("${keyFolder.get()}/key.p12")
+                storePassword = savedPassword
+                keyAlias = "clippie"
+                keyPassword = savedPassword
+            }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            // ponytail: this computer's debug key, until there is a real one to publish with.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without an own key, this computer's debug key is good enough to try the app.
+            signingConfig = signingConfigs.findByName("own") ?: signingConfigs.getByName("debug")
         }
     }
 
