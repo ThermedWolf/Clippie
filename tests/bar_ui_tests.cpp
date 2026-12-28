@@ -335,6 +335,49 @@ private slots:
         QCOMPARE(bar.warnings, QStringList());
     }
 
+    void aTabIsMarkedWhileItNeedsAttention() {
+        QTemporaryDir folder;
+        DeviceSync wiz({folder.path(), "Wiz", 0, false});
+        Bar orko(1);
+        for (DeviceSync *device : {&orko.devices, &wiz})
+            device->setDiscoverable(true);
+        orko.controller.openSettings();
+        QQuickWindow *settings = orko.settingsWindow();
+        settings->resize(600, 2000);
+        QVERIFY(QTest::qWaitForWindowExposed(settings));
+        const auto find = [&](const char *name) { return findVisual(settings->contentItem(), name); };
+        const auto marked = [&](const char *tab) { return findVisual(find(tab), "tabMarker")->isVisible(); };
+        const auto askFromAnotherTab = [&] {
+            openTab(settings, "tab-devices");
+            orko.devices.deviceFound({wiz.id(), "Wiz", QHostAddress::LocalHost, wiz.port()});
+            orko.devices.add(wiz.id());
+            openTab(settings, "tab-general");
+        };
+
+        askFromAnotherTab();
+        QTRY_COMPARE(wiz.requestName(), QStringLiteral("Orko"));
+        QVERIFY(!marked("tab-devices")); // It is the other device's turn.
+        wiz.acceptRequest();
+        QTRY_VERIFY(marked("tab-devices"));
+        QVERIFY(find("tab-devices")->property("marked").toBool() && !marked("tab-shortcuts"));
+        openTab(settings, "tab-devices");
+        QVERIFY(!marked("tab-devices")); // The page itself shows it now.
+        QTRY_VERIFY(find("nearbyConfirm") && find("nearbyConfirm")->isVisible());
+        Bar::click(settings, find("nearbyConfirm"));
+        QTRY_COMPARE(orko.devices.yours()->count(), 1);
+
+        orko.devices.remove(wiz.id());
+        QTRY_COMPARE(wiz.yours()->count(), 0);
+        askFromAnotherTab();
+        QTRY_COMPARE(wiz.requestName(), QStringLiteral("Orko"));
+        wiz.declineRequest();
+        QTRY_VERIFY(marked("tab-devices"));
+        openTab(settings, "tab-devices");
+        openTab(settings, "tab-general");
+        QVERIFY(!marked("tab-devices")); // Seen, though the text is still there.
+        QCOMPARE(orko.warnings, QStringList());
+    }
+
     void theSettingsScrollTheFullDistance() {
         Bar bar(1);
         bar.controller.openSettings();

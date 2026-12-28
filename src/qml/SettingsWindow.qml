@@ -36,9 +36,27 @@ Window {
         }
     ]
     property int currentTab: 0
+    readonly property bool devicesOpen: tabs[currentTab].name === "devices"
+    // A problem stays until the next attempt, so it only counts until it was seen.
+    property bool unseenDeviceProblem: false
+
+    Connections {
+        target: window.devices
+        function onProblemChanged() {
+            window.unseenDeviceProblem = window.devices.problem !== "" && !window.devicesOpen;
+        }
+    }
+
+    function needsAttention(name: string): bool {
+        if (name === "devices")
+            return devices.confirming || unseenDeviceProblem;
+        return name === "shortcuts" && shortcuts.problem !== "";
+    }
 
     function openTab(index: int): void {
         currentTab = index;
+        if (devicesOpen)
+            unseenDeviceProblem = false;
         page.showTop();
     }
 
@@ -129,6 +147,7 @@ Window {
                     tokens: designTokens
                     text: modelData.title
                     current: window.currentTab === index
+                    needsAttention: window.needsAttention(modelData.name)
                     onClicked: window.openTab(index)
                 }
             }
