@@ -1,5 +1,6 @@
-Clippie is licensed under the GNU General Public License, version 3 only:
-clippie.txt. It also contains the work of others:
+Clippie, Copyright (c) 2026 ThermedWolf, is licensed under the GNU General
+Public License, version 3 only: clippie.txt. notice.txt adds a permission for
+the Microsoft files. Clippie for Windows also contains the work of others:
 
 Omacut (the theme watching is based on it)
   Copyright (c) 2026 David Heinemeier Hansson. MIT License: omacut.txt.

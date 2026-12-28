@@ -101,4 +101,4 @@ Your settings are in `~/.config/clippie/settings.ini`. On Windows these files ar
 
 ## License
 
-Copyright (c) 2026 ThermedWolf. [GPL-3.0-only](LICENSE): if you share Clippie or a changed version, share its source under the same license. The theme watching is based on Omacut ([MIT](LICENSE.omacut)). The Windows installer also contains Qt and OpenSSL; their licenses are in the `licenses` folder of the installed app.
+Copyright (c) 2026 ThermedWolf. [GPL-3.0-only](LICENSE): if you share Clippie or a changed version, share its source under the same license. [NOTICE](NOTICE) adds a permission to ship Microsoft's runtime files with it. The theme watching is based on Omacut ([MIT](LICENSE.omacut)). The Windows installer also contains Qt and OpenSSL; their licenses are in the `licenses` folder of the installed app.

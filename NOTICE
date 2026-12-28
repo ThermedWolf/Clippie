@@ -1,0 +1,13 @@
+Clippie
+Copyright (c) 2026 ThermedWolf
+
+Licensed under the GNU General Public License, version 3 only (GPL-3.0-only).
+It comes without any warranty, as the license describes.
+
+Additional permission under GNU GPL version 3 section 7:
+
+You may link or combine Clippie, or a modified version of it, with the
+Microsoft Visual C++ Runtime, the Direct3D compiler (d3dcompiler_47.dll) and
+the DirectX Shader Compiler's dxil.dll, and convey the resulting work together
+with those files, and with the installer of the runtime, as Microsoft
+distributes them. The GPL does not require you to provide their source code.
