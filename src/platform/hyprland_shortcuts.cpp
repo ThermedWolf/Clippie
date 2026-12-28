@@ -14,8 +14,6 @@
 namespace {
 
 constexpr int FirstDigitKeycode = 10;
-constexpr int PasteShortcuts = 9;
-constexpr auto DragKey = "mouse:272";
 constexpr auto OurDescription = "Clippie: ";
 constexpr auto MessagePrefix = "custom>>clippie:";
 constexpr auto StopScript = "if clippie then clippie.stop() end";
@@ -30,14 +28,14 @@ QString sessionScript() {
 // The key part of a binding. Configs may name digits by keycode instead.
 QString keyOf(const QJsonObject &bind) {
     const int digit = bind.value("keycode").toInt() - FirstDigitKeycode + 1;
-    if (digit >= 1 && digit <= PasteShortcuts)
+    if (digit >= 1 && digit <= Shortcuts::PasteShortcuts)
         return QString::number(digit);
     const QString key = bind.value("key").toString();
     return key.size() == 1 ? key.toUpper() : key;
 }
 
 bool isOurKey(const QString &key, const QString &historyKey) {
-    if (key == QLatin1String(DragKey) || key == historyKey)
+    if (key == QLatin1String(Shortcuts::DragKey) || key == historyKey)
         return true;
     return key.size() == 1 && key.at(0) >= u'1' && key.at(0) <= u'9';
 }
@@ -54,18 +52,10 @@ QString quotedList(const QStringList &items) {
     return items.isEmpty() ? QString() : u'"' + items.join(QStringLiteral("\", \"")) + u'"';
 }
 
-// "CTRL" and "V" as people write them: Ctrl+Alt+V.
-QString shownShortcut(const QStringList &modifiers, const QString &key) {
-    QString shown;
-    for (const QString &modifier : modifiers)
-        shown += modifier.at(0) + modifier.mid(1).toLower() + u'+';
-    return shown + key;
-}
-
 } // namespace
 
 HyprlandShortcuts::HyprlandShortcuts(const QString &hyprctl, const QString &eventSocket, QObject *parent)
-    : QObject(parent), m_hyprctl(hyprctl), m_eventSocket(eventSocket) {
+    : Shortcuts(parent), m_hyprctl(hyprctl), m_eventSocket(eventSocket) {
     if (m_hyprctl.isEmpty()) {
         m_hyprctl = Hyprctl::executable();
         m_eventSocket = qEnvironmentVariable("XDG_RUNTIME_DIR") + "/hypr/"
@@ -99,20 +89,7 @@ HyprlandShortcuts::~HyprlandShortcuts() {
         QProcess::startDetached(m_hyprctl, {QStringLiteral("eval"), QString::fromLatin1(StopScript)});
 }
 
-QString HyprlandShortcuts::problem() const {
-    if (!m_problem)
-        return {};
-    QStringList shown;
-    for (const QString &key : m_taken)
-        shown << shownShortcut(m_modifiers, key == QLatin1String(DragKey) ? tr("drag") : key);
-    return shown.isEmpty() ? tr(m_problem) : tr(m_problem).arg(shown.join(QStringLiteral(", ")));
-}
-
-void HyprlandShortcuts::setKeys(const QStringList &modifiers, const QString &historyKey) {
-    if (m_modifiers == modifiers && m_historyKey == historyKey)
-        return;
-    m_modifiers = modifiers;
-    m_historyKey = historyKey;
+void HyprlandShortcuts::applyKeys() {
     if (m_events.state() == QLocalSocket::ConnectedState)
         addShortcuts();
 }
@@ -164,7 +141,7 @@ void HyprlandShortcuts::handleMessage(const QByteArray &message) {
 }
 
 void HyprlandShortcuts::addShortcuts() {
-    if (m_modifiers.isEmpty())
+    if (modifiers().isEmpty())
         return; // The keys are not known yet; setKeys() comes back here.
     // Two overlapping runs could finish in the wrong order and leave the old keys.
     if (m_adding) {
@@ -173,15 +150,10 @@ void HyprlandShortcuts::addShortcuts() {
     }
     m_adding = true;
     Hyprctl::run(this, m_hyprctl, {"-j", "binds"}, [this](bool listed, const QByteArray &output) {
-        const QStringList taken = takenKeys(output, m_modifiers, m_historyKey);
+        const QStringList taken = takenKeys(output, modifiers(), historyKey());
         Hyprctl::run(this, m_hyprctl, {"eval", startScript(taken)}, [this, listed, taken](bool added, const QByteArray &) {
             m_added = m_added || added;
-            if (!listed || !added)
-                finishAdding(QT_TR_NOOP("Clippie's shortcuts could not be set up in Hyprland."));
-            else if (!taken.isEmpty())
-                finishAdding(QT_TR_NOOP("Already used by another shortcut: %1"), taken);
-            else
-                finishAdding(nullptr);
+            finishAdding(listed && added, taken);
         });
     });
 }
@@ -191,16 +163,15 @@ QString HyprlandShortcuts::startScript(const QStringList &taken) const {
     for (const QString &key : taken)
         takenTable += QStringLiteral("[\"%1\"] = true, ").arg(key);
     return sessionScript() + QStringLiteral("\nclippie.start({ modifiers = { %1 }, history = \"%2\", taken = { %3} })")
-                                 .arg(quotedList(m_modifiers), m_historyKey, takenTable);
+                                 .arg(quotedList(modifiers()), historyKey(), takenTable);
 }
 
-void HyprlandShortcuts::finishAdding(const char *problem, const QStringList &taken) {
+void HyprlandShortcuts::finishAdding(bool added, const QStringList &taken) {
     m_adding = false;
-    if (std::exchange(m_addAgain, false)) {
+    if (std::exchange(m_addAgain, false))
         addShortcuts();
-        return;
-    }
-    m_problem = problem;
-    m_taken = taken;
-    emit problemChanged();
+    else if (added)
+        setTakenKeys(taken);
+    else
+        setProblem(QT_TR_NOOP("Clippie's shortcuts could not be set up."));
 }

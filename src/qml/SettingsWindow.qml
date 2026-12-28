@@ -10,13 +10,10 @@ Window {
     required property Theme theme
     required property Settings settings
     required property Autostart autostart
-    required property HyprlandShortcuts shortcuts
+    required property Shortcuts shortcuts
 
-    readonly property string heldKeys: settings.modifiers.map(name => keyLabel(name)).join("+")
+    readonly property string heldKeys: settings.modifiers.map(name => shortcuts.keyLabel(name)).join("+")
 
-    function keyLabel(name: string): string {
-        return name.charAt(0) + name.slice(1).toLowerCase();
-    }
     function toggleModifier(name: string): void {
         const held = settings.modifiers;
         settings.modifiers = held.includes(name) ? held.filter(other => other !== name) : held.concat(name);
@@ -128,7 +125,7 @@ Window {
                     text: {
                         if (!window.autostart.available)
                             return qsTr("Available once Clippie is installed.");
-                        return window.autostart.failed ? qsTr("⚠ This could not be changed. Check that you can write to your autostart folder.") : "";
+                        return window.autostart.failed ? qsTr("⚠ This could not be changed. Check your system's settings for startup apps.") : "";
                     }
                     font.pixelSize: designTokens.fontMeta
                     color: designTokens.textMuted
@@ -246,7 +243,7 @@ Window {
                             objectName: "modifier-" + modelData
                             tokens: designTokens
                             exclusive: false
-                            text: window.keyLabel(modelData)
+                            text: window.shortcuts.keyLabel(modelData)
                             chosen: window.settings.modifiers.includes(modelData)
                             enabled: !chosen || window.settings.modifiers.length > 2
                             onClicked: window.toggleModifier(modelData)

@@ -10,6 +10,7 @@
 
 #include "bar_controller.h"
 #include "history_model.h"
+#include "chord_tracker.h"
 #include "history_store.h"
 #include "settings.h"
 #include "translator.h"
@@ -93,7 +94,9 @@ private slots:
 
     void openingAnUnusablePathFails() {
         HistoryStore store;
-        QVERIFY(!store.open("/proc/clippie/history.db"));
+        const QString file = newPath();
+        QVERIFY(QFile(file).open(QIODevice::WriteOnly));
+        QVERIFY(!store.open(file + "/history.db")); // A file cannot hold a folder.
         QVERIFY(!store.lastError().isEmpty());
         QVERIFY(!store.add("lost"));
     }
@@ -204,6 +207,41 @@ private slots:
         for (const QString &key : keys)
             for (const char *placeholder : {"%1", "%2", "%3"})
                 QCOMPARE(texts.value(key).toString().count(placeholder), key.count(placeholder));
+    }
+
+    void shortcutsNeedExactlyTheirKeys() {
+        using Action = ChordTracker::Action;
+        const auto chord = ChordTracker::Ctrl | ChordTracker::Alt;
+        ChordTracker tracker;
+        QCOMPARE(tracker.press('V', {}, 0).action, Action::None); // No keys set yet.
+        tracker.setKeys(chord, 'V', {'3'});
+
+        QCOMPARE(tracker.press('V', ChordTracker::Ctrl, 0).action, Action::None);
+        QVERIFY(!tracker.press('V', chord | ChordTracker::Shift, 0).swallow);
+        QVERIFY(!tracker.press('1', chord | ChordTracker::AltGr, 0).swallow);
+        QVERIFY(!tracker.press('3', chord, 0).swallow); // Belongs to another program.
+        QVERIFY(!tracker.press('X', chord, 0).swallow);
+        QCOMPARE(tracker.press(ChordTracker::DragKey, chord, 0).action, Action::StartDrag);
+        QCOMPARE(tracker.press('V', chord, 0).action, Action::OpenHistory);
+        const auto repeat = tracker.press('V', {}, 0);
+        QVERIFY(repeat.swallow && repeat.action == Action::None);
+        QVERIFY(tracker.release('V') && !tracker.release('V'));
+    }
+
+    void pastesWaitForTheKeysToGoUp() {
+        const auto chord = ChordTracker::Ctrl | ChordTracker::Alt;
+        ChordTracker tracker;
+        tracker.setKeys(chord, 'V', {});
+        tracker.press('2', chord, 0);
+        tracker.release('2');
+        tracker.press('1', chord, 0);
+        QCOMPARE(tracker.modifiersChanged(ChordTracker::Ctrl, 50), QList<int>());
+        QCOMPARE(tracker.modifiersChanged({}, 60), QList<int>({1, 0}));
+        QCOMPARE(tracker.modifiersChanged({}, 70), QList<int>());
+
+        tracker.release('1');
+        tracker.press('1', chord, 0);
+        QCOMPARE(tracker.modifiersChanged({}, ChordTracker::LongestWaitMs + 1), QList<int>());
     }
 
     void hoverOpensAndLeavingCloses() {

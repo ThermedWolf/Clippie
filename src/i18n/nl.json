@@ -8,7 +8,7 @@
     "Charcoal": "Antraciet",
     "Clear history": "Geschiedenis wissen",
     "Clippie settings": "Instellingen van Clippie",
-    "Clippie's shortcuts could not be set up in Hyprland.": "De sneltoetsen van Clippie konden niet worden ingesteld in Hyprland.",
+    "Clippie's shortcuts could not be set up.": "De sneltoetsen van Clippie konden niet worden ingesteld.",
     "Colors": "Kleuren",
     "Custom color": "Eigen kleur",
     "Fly dragged copies into the bar": "Gesleepte kopieën naar de balk laten vliegen",
@@ -46,6 +46,6 @@
     "Your saved history could not be opened.": "Je bewaarde geschiedenis kon niet worden geopend.",
     "drag": "slepen",
     "← →: select    ↓: show more    ↑ or Esc: close    Enter: paste": "← →: kiezen    ↓: meer tonen    ↑ of Esc: sluiten    Enter: plakken",
-    "⚠ This could not be changed. Check that you can write to your autostart folder.": "⚠ Dit kon niet worden gewijzigd. Controleer of je in je autostart-map kunt schrijven.",
+    "⚠ This could not be changed. Check your system's settings for startup apps.": "⚠ Dit kon niet worden gewijzigd. Controleer de systeeminstellingen voor opstart-apps.",
     "⚠ Type a color as # and six digits or letters A to F, such as #1F2430.": "⚠ Typ een kleur als # met zes cijfers of letters van A tot F, zoals #1F2430."
 }

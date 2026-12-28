@@ -1,5 +1,6 @@
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
+#include <QSettings>
 #include <QTemporaryDir>
 #include <QtQml/qqmlextensionplugin.h>
 #include <QtTest>
@@ -9,27 +10,41 @@
 #include "clipboard_monitor.h"
 #include "history_model.h"
 #include "history_store.h"
-#include "hyprland_shortcuts.h"
 #include "overlay_window.h"
 #include "autostart.h"
 #include "settings.h"
+#include "shortcuts.h"
 #include "text_paster.h"
 #include "theme.h"
 
 Q_IMPORT_QML_PLUGIN(ClippiePlugin)
 
-// Everything the real bar needs, with temporary storage and no Hyprland.
+// These suites test the window, so nothing may touch the real desktop's keys.
+class NoShortcuts : public Shortcuts {
+    void applyKeys() override {}
+};
+class NoPaster : public TextPaster {
+    using TextPaster::TextPaster;
+    void deliver(const QString &) override { finish(); }
+};
+
+// Everything the real bar needs, with temporary storage and no desktop.
 struct Bar {
     QTemporaryDir directory;
     HistoryStore store;
     std::unique_ptr<HistoryModel> history;
     BarController controller{10};
     ClipboardMonitor clipboard;
-    HyprlandShortcuts shortcuts;
-    TextPaster paster{clipboard};
+    NoShortcuts shortcuts;
+    NoPaster paster{clipboard};
     Theme theme{directory.path()};
     Settings settings{directory.filePath("settings.ini")};
+#ifdef Q_OS_WIN
+    Autostart autostart{"HKEY_CURRENT_USER\\Software\\ClippieUiTest", "C:/clippie.exe"};
+    ~Bar() { QSettings("HKEY_CURRENT_USER\\Software", QSettings::NativeFormat).remove("ClippieUiTest"); }
+#else
     Autostart autostart{directory.filePath("autostart"), "/usr/bin/clippie"};
+#endif
     QStringList warnings;
     QQmlApplicationEngine engine;
     OverlayWindow *window = nullptr;
@@ -50,8 +65,8 @@ struct Bar {
             {"history", QVariant::fromValue(history.get())},
             {"controller", QVariant::fromValue(&controller)},
             {"clipboard", QVariant::fromValue(&clipboard)},
-            {"shortcuts", QVariant::fromValue(&shortcuts)},
-            {"paster", QVariant::fromValue(&paster)},
+            {"shortcuts", QVariant::fromValue<Shortcuts *>(&shortcuts)},
+            {"paster", QVariant::fromValue<TextPaster *>(&paster)},
             {"theme", QVariant::fromValue(&theme)},
             {"settings", QVariant::fromValue(&settings)},
             {"autostart", QVariant::fromValue(&autostart)},
@@ -207,7 +222,7 @@ private slots:
         Bar::click(window, find("modifier-SUPER"));
         Bar::click(window, find("modifier-CTRL"));
         QCOMPARE(bar.settings.modifiers(), QStringList({"SUPER", "ALT"}));
-        QVERIFY(find("shortcutSummary")->property("text").toString().contains("Super+Alt+V"));
+        QVERIFY(find("shortcutSummary")->property("text").toString().contains("+Alt+V"));
 
         window->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(window));

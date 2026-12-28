@@ -11,7 +11,8 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 // Follows the Omarchy theme live: its whole palette, whether it is light or
-// dark, and Hyprland's window rounding as radius.
+// dark, and Hyprland's window rounding as radius. On Windows it follows the
+// accent color and the light or dark mode instead.
 class Theme : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -47,9 +48,14 @@ public:
 signals:
     void changed();
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
     QColor color(const QString &key) const;
     void reload();
+    void apply(const Palette &palette);
+    void followWindows();
     void refreshRounding();
 
     QString m_directory;

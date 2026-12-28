@@ -10,7 +10,7 @@ OverlayWindow {
     required property HistoryModel history
     required property BarController controller
     required property ClipboardMonitor clipboard
-    required property HyprlandShortcuts shortcuts
+    required property Shortcuts shortcuts
     required property TextPaster paster
     required property Theme theme
     required property Settings settings
@@ -35,6 +35,7 @@ OverlayWindow {
     inputArea: Qt.rect(Math.floor((width - targetWidth) / 2), 0, targetWidth, targetHeight)
     // Shown only once it has its size: Wayland ends the app over a surface without one.
     Component.onCompleted: visible = true
+    onKeyboardLost: controller.close()
 
     Tokens {
         id: designTokens
@@ -217,6 +218,9 @@ OverlayWindow {
         width: keys.Screen.width
         height: keys.Screen.height
         visible: window.controller.browsing
+        // Windows puts the newest window on top.
+        onVisibleChanged: if (visible)
+            window.raise()
 
         MouseArea {
             anchors.fill: parent

@@ -12,10 +12,19 @@
 #include "core/translator.h"
 #include "platform/autostart.h"
 #include "platform/clipboard_monitor.h"
-#include "platform/hyprland_shortcuts.h"
 #include "platform/quit_signals.h"
 #include "platform/single_instance.h"
-#include "platform/text_paster.h"
+#ifdef Q_OS_WIN
+#include "platform/windows_paster.h"
+#include "platform/windows_shortcuts.h"
+using DesktopShortcuts = WindowsShortcuts;
+using DesktopPaster = WindowsPaster;
+#else
+#include "platform/hyprland_paster.h"
+#include "platform/hyprland_shortcuts.h"
+using DesktopShortcuts = HyprlandShortcuts;
+using DesktopPaster = HyprlandPaster;
+#endif
 
 Q_IMPORT_QML_PLUGIN(ClippiePlugin)
 
@@ -35,11 +44,21 @@ QString socketName() {
 #endif
 }
 
+// Set by tests. On Linux they use XDG_DATA_HOME and XDG_CONFIG_HOME, but
+// Windows has no such variables.
+QString testProfile() {
+    return qEnvironmentVariable("CLIPPIE_PROFILE_DIR");
+}
+
 QString historyPath() {
+    if (!testProfile().isEmpty())
+        return testProfile() + QStringLiteral("/history.db");
     return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/history.db");
 }
 
 QString settingsPath() {
+    if (!testProfile().isEmpty())
+        return testProfile() + QStringLiteral("/settings.ini");
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/clippie/settings.ini");
 }
 
@@ -94,8 +113,8 @@ int main(int argc, char *argv[]) {
     }
     BarController bar;
     ClipboardMonitor clipboard;
-    HyprlandShortcuts shortcuts;
-    TextPaster paster(clipboard);
+    DesktopShortcuts shortcuts;
+    DesktopPaster paster(clipboard);
     Theme theme;
 
     const auto applySettings = [&] {
@@ -109,7 +128,7 @@ int main(int argc, char *argv[]) {
     bar.setClipCount(history.count());
     QObject::connect(&history, &HistoryModel::countChanged, &bar, [&] { bar.setClipCount(history.count()); });
     QObject::connect(&clipboard, &ClipboardMonitor::textCopied, &history, &HistoryModel::add);
-    QObject::connect(&shortcuts, &HyprlandShortcuts::historyRequested, &bar, &BarController::toggleHistory);
+    QObject::connect(&shortcuts, &Shortcuts::historyRequested, &bar, &BarController::toggleHistory);
     QObject::connect(&bar, &BarController::chosen, &clipboard, [&](int index) {
         const QString text = history.textAt(index);
         if (text.isEmpty())
@@ -117,14 +136,14 @@ int main(int argc, char *argv[]) {
         clipboard.setText(text);
         QTimer::singleShot(FocusReturnMs, &paster, [&paster, text] { paster.paste(text); });
     });
-    QObject::connect(&shortcuts, &HyprlandShortcuts::pasteRequested, &paster, [&](int index) {
+    QObject::connect(&shortcuts, &Shortcuts::pasteRequested, &paster, [&](int index) {
         const QString text = history.textAt(index);
         const int delay = bar.browsing() ? FocusReturnMs : 0;
         bar.close();
         QTimer::singleShot(delay, &paster, [&paster, text] { paster.paste(text); });
     });
-    QObject::connect(&shortcuts, &HyprlandShortcuts::dragStarted, &clipboard, &ClipboardMonitor::beginSelection);
-    QObject::connect(&shortcuts, &HyprlandShortcuts::dragFinished, &clipboard, &ClipboardMonitor::finishSelection);
+    QObject::connect(&shortcuts, &Shortcuts::dragStarted, &clipboard, &ClipboardMonitor::beginSelection);
+    QObject::connect(&shortcuts, &Shortcuts::dragFinished, &clipboard, &ClipboardMonitor::finishSelection);
     QObject::connect(&instance, &SingleInstance::commandReceived, &app, [&](const QByteArray &received) {
         if (received == QuitCommand)
             app.quit();
@@ -139,8 +158,8 @@ int main(int argc, char *argv[]) {
         {"history", QVariant::fromValue(&history)},
         {"controller", QVariant::fromValue(&bar)},
         {"clipboard", QVariant::fromValue(&clipboard)},
-        {"shortcuts", QVariant::fromValue(&shortcuts)},
-        {"paster", QVariant::fromValue(&paster)},
+        {"shortcuts", QVariant::fromValue<Shortcuts *>(&shortcuts)},
+        {"paster", QVariant::fromValue<TextPaster *>(&paster)},
         {"theme", QVariant::fromValue(&theme)},
         {"settings", QVariant::fromValue(&settings)},
         {"autostart", QVariant::fromValue(&autostart)},

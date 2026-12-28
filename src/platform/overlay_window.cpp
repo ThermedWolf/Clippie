@@ -1,9 +1,15 @@
 #include "overlay_window.h"
 
 #include <QGuiApplication>
+#include <QScreen>
+#include <utility>
 
 #ifdef CLIPPIE_LINUX_DESKTOP
 #include <LayerShellQt/window.h>
+#endif
+#ifdef Q_OS_WIN
+#include "windows_input.h"
+#include <shellapi.h>
 #endif
 
 namespace {
@@ -14,6 +20,34 @@ using LayerWindow = LayerShellQt::Window;
 // Null on X11 and in the offscreen tests, which have no layer shell.
 LayerWindow *layerWindow(QWindow *window) {
     return QGuiApplication::platformName().startsWith(QLatin1String("wayland")) ? LayerWindow::get(window) : nullptr;
+}
+#endif
+
+#ifdef Q_OS_WIN
+// A little longer than the panel takes to close.
+constexpr int MaskShrinkMs = 260;
+constexpr UINT FullscreenMessage = WM_APP + 1;
+
+// The offscreen tests have no real windows.
+bool hasNativeWindows() {
+    return QGuiApplication::platformName() == QLatin1String("windows");
+}
+
+HWND handleOf(const QWindow *window) {
+    return reinterpret_cast<HWND>(window->winId());
+}
+
+bool isFullscreenAppActive() {
+    const auto app = WindowsInput::activeApp();
+    DWORD processId = 0;
+    GetWindowThreadProcessId(app.window, &processId);
+    if (app.kind == WindowsInput::ActiveApp::Kind::None || processId == GetCurrentProcessId())
+        return false;
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof monitor;
+    RECT window{};
+    return GetMonitorInfoW(MonitorFromWindow(app.window, MONITOR_DEFAULTTONEAREST), &monitor)
+        && GetWindowRect(app.window, &window) && EqualRect(&window, &monitor.rcMonitor);
 }
 #endif
 
@@ -30,13 +64,60 @@ OverlayWindow::OverlayWindow(QWindow *parent) : QQuickWindow(parent) {
         // Zero keeps clear of panels without reserving space for the bar itself.
         layer->setExclusiveZone(0);
         layer->setKeyboardInteractivity(LayerWindow::KeyboardInteractivityNone);
+        return;
     }
 #endif
+    // Only Wayland places the window for us.
+    connect(this, &QWindow::widthChanged, this, &OverlayWindow::placeOnScreen);
+    connect(this, &QWindow::heightChanged, this, &OverlayWindow::placeOnScreen);
+    connect(this, &QWindow::screenChanged, this, &OverlayWindow::placeOnScreen);
+    connect(this, &OverlayWindow::coversScreenChanged, this, &OverlayWindow::placeOnScreen);
+    if (screen())
+        connect(screen(), &QScreen::availableGeometryChanged, this, &OverlayWindow::placeOnScreen);
+#ifdef Q_OS_WIN
+    m_maskShrink.setSingleShot(true);
+    m_maskShrink.setInterval(MaskShrinkMs);
+    connect(&m_maskShrink, &QTimer::timeout, this, [this] { setMask(m_inputArea); });
+    connect(this, &QWindow::visibleChanged, this, &OverlayWindow::watchFullscreenApps);
+    connect(this, &QWindow::activeChanged, this, [this] {
+        if (hasNativeWindows() && m_grabsKeyboard && !isActive())
+            emit keyboardLost();
+    });
+#endif
+}
+
+OverlayWindow::~OverlayWindow() {
+#ifdef Q_OS_WIN
+    if (m_watchesFullscreen) {
+        APPBARDATA bar{};
+        bar.cbSize = sizeof bar;
+        bar.hWnd = handleOf(this);
+        SHAppBarMessage(ABM_REMOVE, &bar);
+    }
+#endif
+}
+
+void OverlayWindow::placeOnScreen() {
+    if (!screen())
+        return;
+    const QRect area = m_coversScreen ? screen()->geometry() : screen()->availableGeometry();
+    setPosition(area.x() + (area.width() - width()) / 2, area.y());
 }
 
 void OverlayWindow::setInputArea(const QRect &area) {
     if (m_inputArea == area)
         return;
+#ifdef Q_OS_WIN
+    // On Windows the mask also cuts off what is drawn, so it only shrinks once
+    // the panel has finished closing.
+    if (!area.isEmpty() && !m_inputArea.isEmpty()) {
+        m_inputArea = area;
+        setMask(mask().boundingRect().united(area));
+        m_maskShrink.start();
+        emit inputAreaChanged();
+        return;
+    }
+#endif
     m_inputArea = area;
     setMask(area.isEmpty() ? QRegion() : QRegion(area));
     emit inputAreaChanged();
@@ -45,8 +126,12 @@ void OverlayWindow::setInputArea(const QRect &area) {
 void OverlayWindow::setGrabsKeyboard(bool grabs) {
     if (m_grabsKeyboard == grabs)
         return;
+    if (!grabs)
+        returnKeyboard(); // While still active: Windows lets only the active app pass it on.
     m_grabsKeyboard = grabs;
     setFlag(Qt::WindowDoesNotAcceptFocus, !grabs);
+    if (grabs)
+        takeKeyboard();
 #ifdef CLIPPIE_LINUX_DESKTOP
     if (auto *layer = layerWindow(this)) {
         layer->setLayer(grabs ? LayerWindow::LayerOverlay : LayerWindow::LayerTop);
@@ -81,3 +166,56 @@ void OverlayWindow::setIgnoresPointer(bool ignores) {
     setFlag(Qt::WindowTransparentForInput, ignores);
     emit ignoresPointerChanged();
 }
+
+#ifdef Q_OS_WIN
+void OverlayWindow::takeKeyboard() {
+    if (!hasNativeWindows())
+        return;
+    m_previousWindow = reinterpret_cast<quintptr>(GetForegroundWindow());
+    updateStacking();
+    // Windows only lets the program with the latest input come forward.
+    WindowsInput::Sequence().nothing().send();
+    SetForegroundWindow(handleOf(this));
+    requestActivate();
+}
+
+void OverlayWindow::returnKeyboard() {
+    const auto previous = reinterpret_cast<HWND>(std::exchange(m_previousWindow, 0));
+    // After switching to another app, that one keeps the keyboard.
+    if (hasNativeWindows() && previous && IsWindow(previous) && GetForegroundWindow() == handleOf(this))
+        SetForegroundWindow(previous);
+}
+
+void OverlayWindow::watchFullscreenApps() {
+    if (m_watchesFullscreen || m_coversScreen || !isVisible() || !hasNativeWindows())
+        return;
+    // Registers for the notice only; without ABM_SETPOS no screen space is reserved.
+    APPBARDATA bar{};
+    bar.cbSize = sizeof bar;
+    bar.hWnd = handleOf(this);
+    bar.uCallbackMessage = FullscreenMessage;
+    m_watchesFullscreen = SHAppBarMessage(ABM_NEW, &bar);
+}
+
+void OverlayWindow::updateStacking() {
+    const HWND place = !m_grabsKeyboard && isFullscreenAppActive() ? HWND_BOTTOM : HWND_TOPMOST;
+    SetWindowPos(handleOf(this), place, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+bool OverlayWindow::nativeEvent(const QByteArray &type, void *message, qintptr *result) {
+    const auto *received = static_cast<const MSG *>(message);
+    if (received->message == FullscreenMessage && received->wParam == ABN_FULLSCREENAPP) {
+        updateStacking();
+        return true;
+    }
+    return QQuickWindow::nativeEvent(type, message, result);
+}
+#else
+void OverlayWindow::takeKeyboard() {}
+void OverlayWindow::returnKeyboard() {}
+void OverlayWindow::watchFullscreenApps() {}
+void OverlayWindow::updateStacking() {}
+bool OverlayWindow::nativeEvent(const QByteArray &type, void *message, qintptr *result) {
+    return QQuickWindow::nativeEvent(type, message, result);
+}
+#endif

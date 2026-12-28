@@ -2,10 +2,12 @@
 
 #include <QQuickWindow>
 #include <QRect>
+#include <QTimer>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 // A frameless window that floats above other apps without taking focus. On
-// Wayland it is a layer-shell surface, elsewhere an always-on-top tool window.
+// Wayland it is a layer-shell surface, elsewhere an always-on-top tool window
+// that places itself.
 class OverlayWindow : public QQuickWindow {
     Q_OBJECT
     QML_ELEMENT
@@ -21,6 +23,7 @@ class OverlayWindow : public QQuickWindow {
 
 public:
     explicit OverlayWindow(QWindow *parent = nullptr);
+    ~OverlayWindow() override;
 
     QRect inputArea() const { return m_inputArea; }
     void setInputArea(const QRect &area);
@@ -32,13 +35,28 @@ public:
     void setIgnoresPointer(bool ignores);
 
 signals:
+    // The user moved on to another window while this one had the keyboard.
+    void keyboardLost();
     void inputAreaChanged();
     void grabsKeyboardChanged();
     void coversScreenChanged();
     void ignoresPointerChanged();
 
+protected:
+    bool nativeEvent(const QByteArray &type, void *message, qintptr *result) override;
+
 private:
+    void placeOnScreen();
+    void takeKeyboard();
+    void returnKeyboard();
+    // Windows only: goes behind an app that fills the screen, such as a video.
+    void watchFullscreenApps();
+    void updateStacking();
+
     QRect m_inputArea;
+    QTimer m_maskShrink;
+    quintptr m_previousWindow = 0;
+    bool m_watchesFullscreen = false;
     bool m_grabsKeyboard = false;
     bool m_coversScreen = false;
 };

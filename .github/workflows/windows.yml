@@ -1,0 +1,68 @@
+name: Windows
+
+on:
+  push:
+    branches-ignore: ['dependabot/**']
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+# aqtinstall cannot find Qt 6.11 and later yet.
+env:
+  QT_VERSION: 6.10.3
+  QT_DIR: C:\Qt
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/cache@v6
+        id: qt
+        with:
+          path: ${{ env.QT_DIR }}
+          key: qt-${{ env.QT_VERSION }}-msvc2022
+
+      - name: Get Qt
+        if: steps.qt.outputs.cache-hit != 'true'
+        run: |
+          pip install aqtinstall==3.3.0
+          python -m aqt install-qt windows desktop $env:QT_VERSION win64_msvc2022_64 -O $env:QT_DIR
+
+      - name: Build
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=%QT_DIR%\%QT_VERSION%\msvc2022_64 || exit /b 1
+          cmake --build build -- -k 0 || exit /b 1
+          cmake --install build --prefix %CD%\dist || exit /b 1
+
+      - name: Test
+        run: |
+          $env:PATH = "$env:QT_DIR\$env:QT_VERSION\msvc2022_64\bin;$env:PATH"
+          ctest --test-dir build --parallel --verbose
+
+      - name: Build the installer
+        if: "!cancelled()"
+        run: |
+          $version = (Select-String CMakeLists.txt -Pattern 'project\(clippie VERSION (\S+)').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" "/DSource=$PWD\dist" /Ooutput share\windows\clippie.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Test the installer
+        if: "!cancelled()"
+        run: .\tests\installer_test.ps1 (Get-Item output\ClippieSetup-*.exe).FullName
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ClippieSetup
+          path: output/ClippieSetup-*.exe
+          if-no-files-found: error

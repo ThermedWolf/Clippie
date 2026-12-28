@@ -11,14 +11,28 @@
 #include <QClipboard>
 #include <QGuiApplication>
 #endif
+#ifdef Q_OS_WIN
+#include "windows_input.h"
+#endif
 
 namespace {
 
 // Apps publish the final selection just after the mouse button is released.
 constexpr int SelectionSettleMs = 150;
+constexpr int CopyLimitMs = 1000;
 
 // Set by KeePassXC, Bitwarden, 1Password and others on copied passwords.
 constexpr auto PasswordHintFormat = "x-kde-passwordManagerHint";
+// The same on Windows, where private browser windows set them too.
+constexpr auto ExcludedFormat = "application/x-qt-windows-mime;value=\"ExcludeClipboardContentFromMonitorProcessing\"";
+constexpr auto HistoryAllowedFormat = "application/x-qt-windows-mime;value=\"CanIncludeInClipboardHistory\"";
+
+bool isPrivate(const QMimeData &data) {
+    if (data.data(PasswordHintFormat) == "secret" || data.hasFormat(ExcludedFormat))
+        return true;
+    const QByteArray allowed = data.data(HistoryAllowedFormat);
+    return !allowed.isEmpty() && allowed.count('\0') == allowed.size();
+}
 
 auto *systemClipboard() {
 #ifdef CLIPPIE_LINUX_DESKTOP
@@ -41,6 +55,8 @@ ClipboardMonitor::ClipboardMonitor(QObject *parent) : QObject(parent) {
     m_selectionSettle.setSingleShot(true);
     m_selectionSettle.setInterval(SelectionSettleMs);
     connect(&m_selectionSettle, &QTimer::timeout, this, &ClipboardMonitor::copySelection);
+    m_copyRequested.setSingleShot(true);
+    m_copyRequested.setInterval(CopyLimitMs);
 }
 
 void ClipboardMonitor::setPaused(bool paused) {
@@ -72,6 +88,11 @@ void ClipboardMonitor::finishSelection(const QRect &area) {
 }
 
 void ClipboardMonitor::copySelection() {
+#ifdef Q_OS_WIN
+    // Without a selection the clipboard does not change and nothing follows.
+    if (WindowsInput::copySelection(WindowsInput::activeApp()))
+        m_copyRequested.start();
+#else
     // Without a new selection the drag did something else, such as moving a slider.
     if (!m_selectionChanged)
         return;
@@ -80,10 +101,14 @@ void ClipboardMonitor::copySelection() {
         return;
     setText(*text);
     emit selectionCopied(*text, m_selectionArea);
+#endif
 }
 
 std::optional<QString> ClipboardMonitor::textToKeep(const QMimeData *data) {
-    if (!data || !data->hasText() || data->data(PasswordHintFormat) == "secret")
+    if (!data || !data->hasText() || isPrivate(*data))
+        return std::nullopt;
+    // Qt describes copied files as text, but they are not.
+    if (data->hasUrls() && !data->hasFormat(QStringLiteral("text/plain")))
         return std::nullopt;
     const QString text = data->text();
     if (text.size() > MaxTextLength || text.trimmed().isEmpty())
@@ -93,9 +118,13 @@ std::optional<QString> ClipboardMonitor::textToKeep(const QMimeData *data) {
 
 void ClipboardMonitor::readClipboard() {
     const auto notToSave = std::exchange(m_textNotToSave, std::nullopt);
-    if (m_paused)
+    const bool dragged = m_copyRequested.isActive();
+    m_copyRequested.stop();
+    if (m_paused && !dragged)
         return;
     const auto text = textToKeep(systemClipboard()->mimeData(QClipboard::Clipboard));
-    if (text && text != notToSave)
+    if (text && dragged)
+        emit selectionCopied(*text, m_selectionArea);
+    if (text && !m_paused && text != notToSave)
         emit textCopied(*text);
 }

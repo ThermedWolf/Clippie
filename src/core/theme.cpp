@@ -4,10 +4,13 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPalette>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QStyleHints>
 #include <cmath>
 
 namespace {
@@ -46,6 +49,14 @@ double luminance(const QColor &c) {
 Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, const QString &hyprlandEvents)
     : QObject(parent),
       m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory) {
+#ifdef Q_OS_WIN
+    if (directory.isEmpty()) {
+        connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &Theme::followWindows);
+        QCoreApplication::instance()->installEventFilter(this);
+        followWindows();
+        return;
+    }
+#endif
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
@@ -204,11 +215,30 @@ void Theme::reload() {
         if (QFileInfo::exists(path))
             m_watcher.addPath(path);
 
-    const Palette palette = readThemeColors(m_directory + "/theme/colors.toml");
+    apply(readThemeColors(m_directory + "/theme/colors.toml"));
+}
+
+void Theme::apply(const Palette &palette) {
     const bool light = palette.colors.isEmpty() ? false : palette.light;
     if (palette.colors != m_colors || light != m_light) {
         m_colors = palette.colors;
         m_light = light;
         emit changed();
     }
+}
+
+// The surfaces and text of Windows 11's own dark and light mode.
+void Theme::followWindows() {
+    Palette palette;
+    palette.light = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Light;
+    palette.colors = {{"background", palette.light ? QColor("#F3F3F3") : QColor("#202020")},
+                      {"foreground", palette.light ? QColor("#1A1A1A") : QColor("#FFFFFF")},
+                      {"accent", QGuiApplication::palette().color(QPalette::Accent)}};
+    apply(palette);
+}
+
+bool Theme::eventFilter(QObject *watched, QEvent *event) {
+    if (event->type() == QEvent::ApplicationPaletteChange && watched == QCoreApplication::instance())
+        followWindows();
+    return QObject::eventFilter(watched, event);
 }

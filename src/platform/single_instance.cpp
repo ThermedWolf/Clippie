@@ -1,6 +1,9 @@
 #include "single_instance.h"
 
 #include <QLocalSocket>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 
 namespace {
 constexpr int TimeoutMs = 1000;
@@ -30,6 +33,10 @@ bool SingleInstance::sendToRunning(const QString &socketName, const QByteArray &
     socket.connectToServer(socketName);
     if (!socket.waitForConnected(TimeoutMs))
         return false;
+#ifdef Q_OS_WIN
+    // The user started this copy, so only it may bring a window forward. Pass that on.
+    AllowSetForegroundWindow(ASFW_ANY);
+#endif
     socket.write(command + '\n');
     const bool sent = socket.waitForBytesWritten(TimeoutMs);
     socket.disconnectFromServer();

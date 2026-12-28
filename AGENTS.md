@@ -17,10 +17,15 @@ Commands and architecture are in `CLAUDE.md`.
 - Start on boot is turned on once, at the first start of an installed copy. A build folder cannot turn it on, because it may be gone at the next login.
 - Dates and times follow the system region, not the chosen language.
 - Text only. No images or files.
-- Windows: accept only the left Alt key for Ctrl+Alt. AltGr is also delivered as Ctrl+Alt, and AltGr+5 types € on US-International.
+- Windows: accept only the left Alt key for Ctrl+Alt. AltGr is also delivered as Ctrl+Alt, and AltGr+5 types € on US-International. That is why shortcuts use a hook and not `RegisterHotKey`, which only probes for taken keys.
+- Windows: never send plain Ctrl+C to a terminal. Without a selection it stops the running program.
 
 ## Traps
 
+- Windows: `setMask` also cuts off what is drawn, so `OverlayWindow` shrinks it only after the panel has closed.
+- Windows: a hook that answers slowly delays every key in every app, and Windows then drops it. Do nothing in it but decide and post to the main thread.
+- Windows: everything Clippie sends carries `WindowsInput::Marker`, or its own hook would react to it.
+- Windows: Alt or Win released on its own opens a menu. When a key in between is held back from the app, send `tapUnusedKey()`.
 - Shortcut digits are bound by key position (`code:10`…): with Shift held, the 1 key no longer produces "1". Alt likewise turns into `Meta_L` under Shift.
 - Inside a component with a `tokens` property, `tokens: tokens` binds to itself. The shared object has the id `designTokens`.
 - `hyprland_session.lua` must not start with a comment: hyprctl reads `--` as a flag.

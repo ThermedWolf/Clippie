@@ -26,9 +26,9 @@ public:
     // For pasting: the text is already in the history and keeps its place there.
     void setTextWithoutSaving(const QString &text);
 
-    // Copies what the user selects between these two calls. Apps publish their
-    // selection by themselves, so no Ctrl+C is sent; that would stop programs
-    // in a terminal.
+    // Copies what the user selects between these two calls. On Linux, apps
+    // publish their selection by themselves, so no keys are sent. Windows has no
+    // such thing, so there the app is told to copy.
     void beginSelection();
     void finishSelection(const QRect &area);
 
@@ -51,4 +51,6 @@ private:
     bool m_selectionChanged = false;
     QRect m_selectionArea;
     QTimer m_selectionSettle;
+    // Runs while an app that was told to copy may still do so.
+    QTimer m_copyRequested;
 };
