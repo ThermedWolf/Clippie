@@ -24,6 +24,8 @@ public:
     QString problem() const;
     // Adds the shortcuts, or replaces them when the keys changed.
     void setKeys(const QStringList &modifiers, const QString &historyKey);
+    // Whether dragging over text copies it without the keys held, too.
+    void setCopiesEveryDrag(bool every);
     // What a modifier such as "CTRL" is called on the user's keyboard.
     Q_INVOKABLE QString keyLabel(const QString &modifier) const;
 
@@ -39,6 +41,7 @@ protected:
     virtual void applyKeys() = 0;
     const QStringList &modifiers() const { return m_modifiers; }
     const QString &historyKey() const { return m_historyKey; }
+    bool copiesEveryDrag() const { return m_copiesEveryDrag; }
     // `problem` is English text marked with QT_TR_NOOP, or null for none. Taken
     // keys take the place of its %1.
     void setProblem(const char *problem, const QStringList &takenKeys = {});
@@ -47,6 +50,7 @@ protected:
 private:
     QStringList m_modifiers;
     QString m_historyKey;
+    bool m_copiesEveryDrag = false;
     // Kept in English and translated when shown, so it follows a language switch.
     const char *m_problem = nullptr;
     QStringList m_taken;

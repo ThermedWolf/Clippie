@@ -8,7 +8,7 @@
 // Clippie's global shortcuts on Windows. Its own hotkeys treat AltGr as
 // Ctrl+Alt, which would stop AltGr+5 from typing €, so this watches the keys
 // with a hook and accepts only the left Alt. The mouse is watched only while
-// the shortcut keys are held.
+// the shortcut keys are held, or all the time when every drag copies.
 class WindowsShortcuts : public Shortcuts {
     Q_OBJECT
 
@@ -24,6 +24,7 @@ private:
 
     void startDrag();
     void finishDrag(int distance);
+    void finishPlainDrag(int distance, bool startedOverText);
 
     std::unique_ptr<Hooks> m_hooks;
     QPoint m_dragStart;

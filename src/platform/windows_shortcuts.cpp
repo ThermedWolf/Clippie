@@ -60,6 +60,13 @@ bool isTaken(ChordTracker::Modifiers modifiers, int key) {
     return false;
 }
 
+// Apps show this pointer over text that can be selected.
+bool isPointerOverText() {
+    CURSORINFO pointer{};
+    pointer.cbSize = sizeof pointer;
+    return GetCursorInfo(&pointer) && pointer.hCursor == LoadCursorW(nullptr, IDC_IBEAM);
+}
+
 } // namespace
 
 // Runs on a thread of its own: Windows holds back every key and mouse movement
@@ -87,15 +94,27 @@ public:
         m_tracker.setKeys(chord, historyKey, taken);
     }
 
+    // The mouse hook has to be added on the hooks' own thread.
+    void setEveryDrag(bool every) { PostThreadMessageW(m_threadId, EveryDragMessage, every, 0); }
+
 private:
+    static constexpr UINT EveryDragMessage = WM_APP;
+
     void run(std::promise<DWORD> &started) {
         // Creates this thread's message queue, so a quit message always arrives.
         MSG message;
         PeekMessageW(&message, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
         m_keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, keyboardHook, GetModuleHandleW(nullptr), 0);
         started.set_value(GetCurrentThreadId());
-        while (GetMessageW(&message, nullptr, 0, 0) > 0)
+        while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+            if (!message.hwnd && message.message == EveryDragMessage) {
+                const QMutexLocker locker(&m_mutex);
+                m_everyDrag = message.wParam;
+                m_plainDrag = false;
+                watchMouse(held());
+            }
             DispatchMessageW(&message);
+        }
         if (m_mouse)
             UnhookWindowsHookEx(m_mouse);
         if (m_keyboard)
@@ -156,8 +175,17 @@ private:
             m_dragging = false;
             m_hiddenSince = now();
             watchMouse(held());
-            const int distance = std::abs(place.x - m_dragStart.x) + std::abs(place.y - m_dragStart.y);
+            const int distance = distanceTo(place);
             tellOwner([distance](WindowsShortcuts &owner) { owner.finishDrag(distance); });
+            return;
+        }
+        if (message == WM_LBUTTONUP && m_plainDrag) {
+            m_plainDrag = false;
+            // With a modifier held, the copy keys would mean something else.
+            if (!held())
+                tellOwner([distance = distanceTo(place), overText = m_startedOverText](WindowsShortcuts &owner) {
+                    owner.finishPlainDrag(distance, overText);
+                });
             return;
         }
         if (message != WM_LBUTTONDOWN)
@@ -166,7 +194,14 @@ private:
             m_dragging = false;
             m_hidden.clear();
         }
-        const auto outcome = m_tracker.press(ChordTracker::DragKey, held(), now());
+        const ChordTracker::Modifiers modifiers = held();
+        const auto outcome = m_tracker.press(ChordTracker::DragKey, modifiers, now());
+        m_plainDrag = m_everyDrag && !modifiers;
+        if (m_plainDrag) {
+            m_dragStart = place;
+            m_startedOverText = isPointerOverText();
+            tellOwner([](WindowsShortcuts &owner) { owner.startDrag(); });
+        }
         if (outcome.action != ChordTracker::Action::StartDrag)
             return;
         m_dragging = true;
@@ -195,8 +230,12 @@ private:
         return sequence;
     }
 
+    int distanceTo(POINT place) const {
+        return std::abs(place.x - m_dragStart.x) + std::abs(place.y - m_dragStart.y);
+    }
+
     void watchMouse(ChordTracker::Modifiers modifiers) {
-        const bool watch = m_dragging || (m_tracker.usesDrag() && m_tracker.isChord(modifiers));
+        const bool watch = m_everyDrag || m_dragging || (m_tracker.usesDrag() && m_tracker.isChord(modifiers));
         if (watch && !m_mouse) {
             m_mouse = SetWindowsHookExW(WH_MOUSE_LL, mouseHook, GetModuleHandleW(nullptr), 0);
         } else if (!watch && m_mouse) {
@@ -236,6 +275,10 @@ private:
     ChordTracker m_tracker;
     bool m_dragging = false;
     POINT m_dragStart{};
+    // Whether drags without the shortcut keys count, and the one going on now.
+    bool m_everyDrag = false;
+    bool m_plainDrag = false;
+    bool m_startedOverText = false;
     // Modifiers the user holds while the app was told they are up.
     QSet<int> m_hidden;
     qint64 m_hiddenSince = 0;
@@ -260,6 +303,7 @@ void WindowsShortcuts::applyKeys() {
         }
     }
     m_hooks->setKeys(chord, history, taken);
+    m_hooks->setEveryDrag(copiesEveryDrag());
     if (m_hooks->installed())
         setTakenKeys(takenNames);
     else
@@ -276,4 +320,14 @@ void WindowsShortcuts::finishDrag(int distance) {
     // The hook counts real pixels, and Qt scaled ones.
     if (distance >= QGuiApplication::styleHints()->startDragDistance() * qGuiApp->devicePixelRatio())
         emit dragFinished(QRect(m_dragStart, QCursor::pos()).normalized());
+}
+
+// Nobody asked for a copy here, so the copy keys only go where text was selected.
+// Elsewhere they would copy the dragged files, or an older selection. Terminals
+// may show another pointer, but do nothing when nothing is selected.
+void WindowsShortcuts::finishPlainDrag(int distance, bool startedOverText) {
+    using Kind = WindowsInput::ActiveApp::Kind;
+    const Kind app = WindowsInput::activeApp().kind;
+    if (startedOverText || app == Kind::Terminal || app == Kind::OldTerminal)
+        finishDrag(distance);
 }

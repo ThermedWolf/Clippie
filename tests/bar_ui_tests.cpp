@@ -238,6 +238,9 @@ private slots:
         Bar::click(window, find("modifier-CTRL"));
         QCOMPARE(bar.settings.modifiers(), QStringList({"SUPER", "ALT"}));
         QVERIFY(find("shortcutSummary")->property("text").toString().contains("+Alt+V"));
+        QVERIFY(!bar.settings.copyEveryDrag()); // Replaces the clipboard often, so the user has to choose it.
+        Bar::click(window, find("copyEveryDragSwitch"));
+        QVERIFY(bar.settings.copyEveryDrag());
 
         window->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(window));

@@ -314,6 +314,20 @@ Window {
                         }
                     }
                 }
+                SettingSwitch {
+                    objectName: "copyEveryDragSwitch"
+                    tokens: designTokens
+                    text: qsTr("Always copy text I drag over")
+                    checked: window.settings.copyEveryDrag
+                    onToggled: window.settings.copyEveryDrag = checked
+                }
+                SettingsText {
+                    tokens: designTokens
+                    Layout.fillWidth: true
+                    text: qsTr("Works without holding keys. Each selection then replaces what is on your clipboard.")
+                    color: designTokens.textMuted
+                    font.pixelSize: designTokens.fontMeta
+                }
                 SettingsText {
                     objectName: "shortcutSummary"
                     tokens: designTokens

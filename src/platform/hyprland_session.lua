@@ -2,7 +2,7 @@ if clippie then clippie.stop() end
 
 -- Runs inside Hyprland, added by hyprland_shortcuts.cpp and gone after a config
 -- reload. It must not start with a comment: hyprctl reads "--" as a flag.
-clippie = { binds = {} }
+clippie = { binds = {}, subscriptions = {} }
 
 local key_names = {
   CTRL = { "Control_L", "Control_R" },
@@ -15,6 +15,14 @@ local key_names = {
 local waiting = {}
 local held = {}
 local drag_start
+-- The modifiers told to a terminal for the drag that is going on now.
+local drag_modifiers
+
+-- Pixels before a drag without the keys counts as one. A click selects nothing.
+local shortest_drag = 8
+
+-- These start a new selection on Shift. Others extend the previous one.
+local selects_with_shift = { "foot", "kitty", "alacritty" }
 
 local function send(message)
   hl.dispatch(hl.dsp.event("clippie:" .. message))
@@ -22,12 +30,42 @@ end
 
 function clippie.stop()
   for _, bind in ipairs(clippie.binds) do bind:unbind() end
-  clippie.binds = {}
+  for _, subscription in ipairs(clippie.subscriptions) do subscription:remove() end
+  clippie.binds, clippie.subscriptions = {}, {}
+end
+
+local function contains_any(text, names)
+  for _, name in ipairs(names) do
+    if text:find(name, 1, true) then return true end
+  end
+  return false
+end
+
+local function is_terminal(window, names)
+  for _, tag in ipairs(type(window.tags) == "table" and window.tags or {}) do
+    if tag == "terminal" or tag == "terminal*" then return true end
+  end
+  return contains_any((window.class or ""):lower(), names)
+end
+
+-- Terminals ignore a drag with Ctrl+Alt held. Shift also selects when a program
+-- inside, such as tmux, uses the mouse itself.
+local function modifiers_for(window, terminals)
+  local class = window and (window.class or ""):lower() or ""
+  local extends = contains_any(class, terminals) and not contains_any(class, selects_with_shift)
+  return extends and "" or "SHIFT"
+end
+
+-- Without a window it goes to whatever is under the pointer.
+local function send_button(state)
+  hl.dispatch(hl.dsp.send_key_state({ mods = drag_modifiers, key = "mouse:272", state = state }))
 end
 
 -- options.modifiers: the keys held for every shortcut
 -- options.history: the letter that opens the history
 -- options.taken: which of the keys (letter, digits, "mouse:272") are in use elsewhere
+-- options.every_drag: whether dragging copies without the keys, too
+-- options.terminals: parts of the names of terminals
 function clippie.start(options)
   local chord_prefix = table.concat(options.modifiers, " + ") .. " + "
 
@@ -35,7 +73,9 @@ function clippie.start(options)
     if options.taken[name] then return end
     bind_options = bind_options or {}
     bind_options.description = "Clippie: " .. description
-    table.insert(clippie.binds, hl.bind(chord_prefix .. key, run, bind_options))
+    local bind = hl.bind(chord_prefix .. key, run, bind_options)
+    table.insert(clippie.binds, bind)
+    return bind
   end
 
   -- Fires whatever else is held, and still lets apps see the key.
@@ -66,14 +106,46 @@ function clippie.start(options)
     end
   end
 
-  chord("mouse:272", "mouse:272", "copy by dragging", function()
+  local needed_distance = 0
+  local function start_drag(distance)
     drag_start = hl.get_cursor_pos()
+    needed_distance = distance
     send("drag-start")
-  end, { non_consuming = true })
+  end
+
+  local in_apps = chord("mouse:272", "mouse:272", "copy by dragging", function() start_drag(0) end, { non_consuming = true })
+  local in_terminals = chord("mouse:272", "mouse:272", "copy by dragging in a terminal", function()
+    start_drag(0)
+    drag_modifiers = modifiers_for(hl.get_active_window(), options.terminals)
+    send_button("down")
+  end)
+  if in_apps and in_terminals then
+    local function follow_window()
+      local window = hl.get_active_window()
+      local terminal = window ~= nil and is_terminal(window, options.terminals)
+      in_apps:set_enabled(not terminal)
+      in_terminals:set_enabled(terminal)
+    end
+    table.insert(clippie.subscriptions, hl.on("window.active", follow_window))
+    follow_window()
+  end
+
+  if options.every_drag then
+    -- Shift is how text is selected in a program that uses the mouse itself.
+    for _, keys in ipairs({ "mouse:272", "SHIFT + mouse:272" }) do
+      table.insert(clippie.binds, hl.bind(keys, function() start_drag(shortest_drag) end,
+        { non_consuming = true, description = "Clippie: copy every drag" }))
+    end
+  end
+
   on_release("mouse:272", function()
+    -- Hyprland keeps the release from the app too, after a press it never saw.
+    if drag_modifiers then send_button("up") end
+    drag_modifiers = nil
     local from, to = drag_start, hl.get_cursor_pos()
     drag_start = nil
-    if from and to then
+    if not from or not to then return end
+    if math.max(math.abs(to.x - from.x), math.abs(to.y - from.y)) >= needed_distance then
       send(string.format("drag-end %d %d %d %d", from.x // 1, from.y // 1, to.x // 1, to.y // 1))
     end
   end)

@@ -112,7 +112,7 @@ private slots:
                                     hyprland.fullServerName());
         shortcuts.setKeys({"CTRL", "ALT"}, "V");
         QTRY_VERIFY(logOf(directory).contains(
-            R"(clippie.start({ modifiers = { "CTRL", "ALT" }, history = "V", taken = { ["3"] = true, } }))"));
+            R"(clippie.start({ modifiers = { "CTRL", "ALT" }, history = "V", taken = { ["3"] = true, }, every_drag = false, terminals = { "foot", )"));
         QTRY_VERIFY(shortcuts.problem().contains("Ctrl+Alt+3"));
 
         QVERIFY(hyprland.hasPendingConnections() || hyprland.waitForNewConnection(1000));
@@ -125,8 +125,13 @@ private slots:
         // Changes made faster than Hyprland answers still end on the last one.
         shortcuts.setKeys({"SUPER", "ALT"}, "V");
         shortcuts.setKeys({"SUPER", "ALT"}, "B");
-        QTRY_VERIFY(logOf(directory).trimmed().endsWith(
-            R"(clippie.start({ modifiers = { "SUPER", "ALT" }, history = "B", taken = { } }))"));
+        const auto lastStart = [&] {
+            const QByteArray log = logOf(directory);
+            return log.mid(log.lastIndexOf("clippie.start({ "));
+        };
+        QTRY_VERIFY(lastStart().contains(R"(modifiers = { "SUPER", "ALT" }, history = "B", taken = { }, every_drag = false)"));
+        shortcuts.setCopiesEveryDrag(true);
+        QTRY_VERIFY(lastStart().contains(R"(history = "B", taken = { }, every_drag = true)"));
         QTRY_COMPARE(shortcuts.problem(), QString());
     }
 

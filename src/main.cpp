@@ -132,6 +132,8 @@ int main(int argc, char *argv[]) {
 
     const auto applySettings = [&] {
         translator.setLanguage(settings.language());
+        // While paused, only a drag with the keys held is a request to copy.
+        shortcuts.setCopiesEveryDrag(settings.copyEveryDrag() && !clipboard.paused());
         shortcuts.setKeys(settings.modifiers(), settings.historyKey());
         paster.setTypingAnimated(settings.animateTyping());
         devices.setDiscoverable(settings.discoverable());
@@ -141,6 +143,7 @@ int main(int argc, char *argv[]) {
     };
     applySettings();
     QObject::connect(&settings, &Settings::changed, &app, applySettings);
+    QObject::connect(&clipboard, &ClipboardMonitor::pausedChanged, &app, applySettings);
 
     bar.setClipCount(history.count());
     QObject::connect(&history, &HistoryModel::countChanged, &bar, [&] { bar.setClipCount(history.count()); });

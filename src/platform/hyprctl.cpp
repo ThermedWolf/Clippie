@@ -9,6 +9,11 @@ QString Hyprctl::executable() {
     return QStandardPaths::findExecutable(QStringLiteral("hyprctl"));
 }
 
+const QStringList &Hyprctl::terminalNames() {
+    static const QStringList names{"foot", "kitty", "alacritty", "ghostty", "wezterm", "konsole", "terminal", "xterm", "ptyxis"};
+    return names;
+}
+
 void Hyprctl::run(QObject *context, const QString &executable, const QStringList &arguments,
                   const Finished &finished) {
     auto *process = new QProcess(context);

@@ -45,6 +45,8 @@
     "Your last copy could not be saved.": "Je laatste kopie kon niet worden bewaard.",
     "Your saved history could not be opened.": "Je bewaarde geschiedenis kon niet worden geopend.",
     "drag": "slepen",
+    "Always copy text I drag over": "Tekst waar ik overheen sleep altijd kopiëren",
+    "Works without holding keys. Each selection then replaces what is on your clipboard.": "Werkt zonder toetsen ingedrukt te houden. Elke selectie vervangt dan wat er op je klembord staat.",
     "← →: select    ↓: show more    ↑ or Esc: close    Enter: paste": "← →: kiezen    ↓: meer tonen    ↑ of Esc: sluiten    Enter: plakken",
     "⚠ This could not be changed. Check your system's settings for startup apps.": "⚠ Dit kon niet worden gewijzigd. Controleer de systeeminstellingen voor opstart-apps.",
     "⚠ Type a color as # and six digits or letters A to F, such as #1F2430.": "⚠ Typ een kleur als # met zes cijfers of letters van A tot F, zoals #1F2430.",

@@ -162,8 +162,10 @@ QString HyprlandShortcuts::startScript(const QStringList &taken) const {
     QString takenTable;
     for (const QString &key : taken)
         takenTable += QStringLiteral("[\"%1\"] = true, ").arg(key);
-    return sessionScript() + QStringLiteral("\nclippie.start({ modifiers = { %1 }, history = \"%2\", taken = { %3} })")
-                                 .arg(quotedList(modifiers()), historyKey(), takenTable);
+    return sessionScript()
+         + QStringLiteral("\nclippie.start({ modifiers = { %1 }, history = \"%2\", taken = { %3}, every_drag = %4, terminals = { %5 } })")
+               .arg(quotedList(modifiers()), historyKey(), takenTable, copiesEveryDrag() ? "true" : "false",
+                    quotedList(Hyprctl::terminalNames()));
 }
 
 void HyprlandShortcuts::finishAdding(bool added, const QStringList &taken) {
