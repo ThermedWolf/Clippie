@@ -187,21 +187,24 @@ bool ClipboardMonitor::isSameText(QString placed, QString text) {
 
 void ClipboardMonitor::readClipboard() {
     const bool dragged = m_copyRequested.isActive();
-    m_copyRequested.stop();
     // A password placed here still has to be followed, or it could stay forever.
     if (m_paused && !dragged && !m_forgetPrivate.isActive())
         return;
     const QMimeData *data = systemClipboard()->mimeData(QClipboard::Clipboard);
     if (data && isPrivate(*data)) {
+        m_copyRequested.stop();
         privateTextFound(*data);
         return;
     }
     stopForgetting();
     const auto text = textToKeep(data);
-    if (text && dragged)
+    // Also while a dragged copy is awaited: a text from another device can come first.
+    if (!text || wasJustPlaced(*text))
+        return;
+    m_copyRequested.stop();
+    if (dragged)
         emit selectionCopied(*text, m_selectionArea);
-    // What the user drags over is copied on purpose, also when it was just placed.
-    if (!text || m_paused || (!dragged && wasJustPlaced(*text)))
+    if (m_paused)
         return;
     m_placedTexts.clear();
     emit textCopied(*text);

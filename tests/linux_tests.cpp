@@ -598,6 +598,21 @@ private slots:
         QTRY_COMPARE(copied.count(), 3);
     }
 
+    void aPlacedTextIsNotNewWhileADraggedCopyIsAwaited() {
+        ClipboardMonitor clipboard;
+        QSignalSpy copied(&clipboard, &ClipboardMonitor::textCopied);
+        QSignalSpy dragged(&clipboard, &ClipboardMonitor::selectionCopied);
+        clipboard.expectCopyByApp();
+        clipboard.setTextWithoutSaving("received");
+        QGuiApplication::clipboard()->clear();
+        QGuiApplication::clipboard()->setText("received"); // Put back by a clipboard keeper.
+        QTest::qWait(50);
+        QCOMPARE(copied.count() + dragged.count(), 0);
+        QGuiApplication::clipboard()->setText("dragged over");
+        QTRY_COMPARE(copied.count(), 1);
+        QCOMPARE(dragged.count(), 1);
+    }
+
     static void copyAsPasswordManager(const QString &text) {
         auto *data = new QMimeData;
         data->setText(text);
