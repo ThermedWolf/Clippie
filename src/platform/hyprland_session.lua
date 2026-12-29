@@ -18,6 +18,11 @@ local modifier_codes = {
   [204] = true, [205] = true, [206] = true, [66] = true,
 }
 
+-- By side, since Alt can go down as Alt_L and come up as Meta_L.
+local function place_of(modifier, key)
+  return modifier .. key:sub(-2)
+end
+
 local waiting = {}
 local held = {}
 local drag_start
@@ -112,7 +117,20 @@ local function start_hold(options)
   watch_hold(this, options)
 end
 
+-- Hyprland tells no release when the keyboard itself goes away, as the virtual
+-- one of an input method does. Such a key would seem to stay down forever.
+local function forget_missed_releases()
+  for place, modifier in pairs(pressed) do
+    local down = false
+    for _, key in ipairs(key_names[modifier]) do
+      if place_of(modifier, key) == place and hl.is_key_down(key) then down = true end
+    end
+    if not down then pressed[place] = nil end
+  end
+end
+
 local function only_shortcut_keys_down(modifiers)
+  forget_missed_releases()
   local others = {}
   for _, modifier in pairs(pressed) do others[modifier] = true end
   for _, modifier in ipairs(modifiers) do
@@ -232,8 +250,7 @@ function clippie.start(options)
   end
   for modifier, keys in pairs(key_names) do
     for _, key in ipairs(keys) do
-      -- By side, since Alt can go down as Alt_L and come up as Meta_L.
-      local place = modifier .. key:sub(-2)
+      local place = place_of(modifier, key)
       on_key(key, function()
         pressed[place] = modifier
         modifiers_changed(options)
