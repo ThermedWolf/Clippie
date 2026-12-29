@@ -75,6 +75,7 @@ qt_add_qml_module(clippie_core
         src/qml/FlyingLetters.qml
         src/qml/FirewallQuestion.qml
         src/qml/GeneralSettings.qml
+        src/qml/GlidingWheel.qml
         src/qml/HiddenText.qml
         src/qml/HintCard.qml
         src/qml/HistoryView.qml

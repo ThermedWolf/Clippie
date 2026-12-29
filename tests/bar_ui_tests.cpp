@@ -947,6 +947,14 @@ private slots:
         Bar::click(window, dropdown);
         QTRY_VERIFY(findVisual(window->contentItem(), "themeColor"));
         QTest::qWait(50);
+        // One step of the wheel moves the list as far as a page, and back.
+        QQuickItem *list = findVisual(window->contentItem(), "colorList");
+        const QPoint over = list->mapToScene(QPointF(list->width() / 2, list->height() / 2)).toPoint();
+        const qreal top = list->property("contentY").toReal();
+        QTest::wheelEvent(window, over, {0, -120});
+        QTRY_COMPARE(list->property("contentY").toReal(), top + 120);
+        QTest::wheelEvent(window, over, {0, 120});
+        QTRY_COMPARE(list->property("contentY").toReal(), top);
         Bar::click(window, findVisual(window->contentItem(), "themeColor"));
         QCOMPARE(bar.settings.barColor(), QString());
         QCOMPARE(color->property("text").toString(), QString());

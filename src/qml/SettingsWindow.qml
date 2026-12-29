@@ -187,30 +187,15 @@ Window {
             contentHeight: content.height + 2 * designTokens.spaceSection
             boundsBehavior: Flickable.StopAtBounds
 
-            // A page moves this far for one step of the wheel in a browser, too. Qt's own
-            // scrolling is shorter and drops part of a quick turn.
-            function scrollBy(distance: real): void {
-                const from = glide.running ? glide.to : contentY;
-                glide.stop();
-                glide.to = Math.max(0, Math.min(contentHeight - height, from + distance));
-                glide.start();
-            }
             function showTop(): void {
-                glide.stop();
+                wheel.stop();
                 contentY = 0;
             }
-            NumberAnimation {
-                id: glide
-                target: page
-                property: "contentY"
-                duration: designTokens.durationFast
-                easing.type: Easing.OutCubic
+            GlidingWheel {
+                id: wheel
+                tokens: designTokens
+                view: page
             }
-            WheelHandler {
-                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                onWheel: event => page.scrollBy(-event.angleDelta.y)
-            }
-            onMovementStarted: glide.stop()
 
             function isOnPage(item: Item): bool {
                 for (let parent = item; parent; parent = parent.parent)
@@ -223,7 +208,7 @@ Window {
             function reveal(item: Item): void {
                 if (!isOnPage(item))
                     return;
-                glide.stop();
+                wheel.stop();
                 const top = item.mapToItem(contentItem, 0, 0).y;
                 if (top < contentY)
                     contentY = Math.max(0, top - designTokens.spaceExtraLarge);

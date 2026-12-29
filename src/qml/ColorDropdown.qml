@@ -133,11 +133,18 @@ T.ComboBox {
         padding: dropdown.tokens.spaceSmall
 
         contentItem: ListView {
+            id: list
+            objectName: "colorList"
             implicitHeight: contentHeight
             clip: true
             model: dropdown.delegateModel
             currentIndex: dropdown.highlightedIndex
             boundsBehavior: Flickable.StopAtBounds
+
+            GlidingWheel {
+                tokens: dropdown.tokens
+                view: list
+            }
         }
         background: Rectangle {
             radius: dropdown.tokens.radiusCard
