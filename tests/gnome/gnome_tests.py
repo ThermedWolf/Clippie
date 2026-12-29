@@ -386,6 +386,23 @@ def the_bar_opens_under_the_pointer_and_hides_for_fullscreen():
     field.close()
 
 
+def a_click_closes_the_history_over_a_fullscreen_app():
+    field = Field("text")
+    shell("global.display.focus_window.make_fullscreen()")
+    time.sleep(0.8)
+    keys.tap(CTRL, ALT, V)
+    until("the history opens", clippie.history_is_open)
+    time.sleep(0.5)
+    keys.move_to(700, 800)
+    keys.button(True)
+    keys.button(False)
+    until("the click closes it", lambda: not clippie.history_is_open())
+    keys.tap(CTRL, A)
+    keys.tap(ENTER)  # Goes to the app, and pastes nothing.
+    field.reads("\n")
+    field.close()
+
+
 def others_cannot_use_the_extension():
     for method, arguments in (("Start", GLib.Variant("(ua{sv})", (1, {}))), ("Paste", GLib.Variant("(b)", (False,))),
                               ("Type", GLib.Variant("(su)", ("x", 0))), ("CatchKeys", GLib.Variant("(as)", (["a"],)))):
@@ -457,7 +474,7 @@ TESTS = [the_bar_rests_below_the_panel, copies_are_saved, types_while_the_keys_a
          the_bar_works_on_a_scaled_screen,
          pastes_into_an_app_on_xwayland, pastes_into_a_terminal_without_running_it, holding_the_keys_shows_the_hints,
          the_history_closes_with_its_animation, the_history_takes_the_keys_it_needs, the_bar_opens_under_the_pointer_and_hides_for_fullscreen,
-         dragging_with_the_keys_copies, others_cannot_use_the_extension, the_settings_open_in_front,
+         a_click_closes_the_history_over_a_fullscreen_app, dragging_with_the_keys_copies, others_cannot_use_the_extension, the_settings_open_in_front,
          works_again_after_the_screen_was_locked, an_ordinary_drag_copies_only_when_asked, quitting_gives_the_keys_back]
 
 if __name__ == "__main__":

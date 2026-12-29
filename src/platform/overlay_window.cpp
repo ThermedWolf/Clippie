@@ -239,7 +239,9 @@ void OverlayWindow::updateMask() {
 bool OverlayWindow::isBehindFullscreen() const {
 #ifdef CLIPPIE_LINUX_DESKTOP
     const GnomeShell *shell = gnomeShell();
-    return shell && !m_grabsKeyboard && !m_aboveFullscreen && screen() && shell->isFullscreen(screen()->name());
+    // One that covers the screen for its clicks closes the bar, which is above the app then.
+    const bool catchesClicks = m_coversScreen && !ignoresPointer();
+    return shell && !m_grabsKeyboard && !m_aboveFullscreen && !catchesClicks && screen() && shell->isFullscreen(screen()->name());
 #else
     return false;
 #endif
