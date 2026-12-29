@@ -242,7 +242,7 @@ private slots:
         QTRY_VERIFY(!popUp());
         key(VK_LCONTROL, true);
         key(VK_LMENU, true);
-        QTest::qWait(200);
+        QTest::qWait(100);
         QVERIFY(!popUp());
         QTRY_VERIFY(popUp());
         QVERIFY(targetIsActive());

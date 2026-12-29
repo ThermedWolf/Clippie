@@ -21,7 +21,7 @@ public:
     static constexpr auto DragKey = "mouse:272";
     // How long the keys are held before keysHeld(). Moving the pointer further than
     // the slack means the user is about to drag, so it ends the hold.
-    static constexpr int HoldMs = 500;
+    static constexpr int HoldMs = 250;
     static constexpr int HoldPointerSlack = 4;
     static constexpr int HoldPointerCheckMs = 100;
 
