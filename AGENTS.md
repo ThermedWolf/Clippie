@@ -23,6 +23,7 @@ Commands and architecture are in `CLAUDE.md`.
 - The animation of a paste may ask an app only where the text cursor or field is, never what it contains. Hyprland aims at the middle of the window: finding the field there means turning on the accessibility of every app, which can slow them down. On Windows, asking may turn it on in Chromium apps only, and `WindowsField` first tries the text cursor of Windows itself, which asks the app nothing.
 - Digits 1 to 9 and the function keys cannot open the bar or the history: the digits paste, and Ctrl+Alt with a function key switches away from a Linux desktop.
 - Text only. No images or files.
+- The saved history is encrypted. Without a keyring it stays readable rather than being lost, and an encrypted history whose key cannot be read is left untouched: never make a new key for it, or write readable text into it.
 - `share/clippie.svg` is the logo. `share/windows/clippie.ico` is made from it (16 to 256 px), so change both together.
 - A new version number goes into both `CMakeLists.txt` and `share/arch/PKGBUILD`; `bin/package` stops when they differ.
 - Sync is automatic between devices the user added; there is no share button. A device is added only after someone accepts it on that device and then confirms the code on the asking one. Without that second step a stranger can pose as the device and accept itself.

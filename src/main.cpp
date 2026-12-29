@@ -19,6 +19,7 @@
 #include "platform/autostart.h"
 #include "platform/clipboard_monitor.h"
 #include "platform/firewall.h"
+#include "platform/history_key.h"
 #include "platform/quit_signals.h"
 #include "platform/single_instance.h"
 #include "platform/this_computer.h"
@@ -143,7 +144,8 @@ int main(int argc, char *argv[]) {
         autostart.setEnabled(true);
 
     HistoryStore store;
-    const bool storeOpened = store.open(dataFolder() + QStringLiteral("/history.db"));
+    const bool storeOpened = store.open(dataFolder() + QStringLiteral("/history.db"),
+                                        [](bool mayCreate) { return historyKey(dataFolder(), mayCreate); });
     HistoryModel history(store);
     if (!storeOpened) {
         qWarning("history: %s", qPrintable(store.lastError()));

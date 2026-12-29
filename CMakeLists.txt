@@ -23,6 +23,7 @@ qt_add_qml_module(clippie_core
         src/core/bar_side.h src/core/bar_side.cpp
         src/core/hex_color.h src/core/hex_color.cpp
         src/core/chord_tracker.h src/core/chord_tracker.cpp
+        src/core/history_cipher.h src/core/history_cipher.cpp
         src/core/history_model.h src/core/history_model.cpp
         src/core/history_store.h src/core/history_store.cpp
         src/core/letter_places.h src/core/letter_places.cpp
@@ -36,6 +37,7 @@ qt_add_qml_module(clippie_core
         src/platform/autostart.h src/platform/autostart.cpp
         src/platform/clipboard_monitor.h src/platform/clipboard_monitor.cpp
         src/platform/firewall.h src/platform/firewall.cpp
+        src/platform/history_key.h
         src/platform/overlay_window.h src/platform/overlay_window.cpp
         src/platform/quit_signals.h src/platform/quit_signals.cpp
         src/platform/shortcuts.h src/platform/shortcuts.cpp
@@ -113,19 +115,21 @@ endif()
 
 if(WIN32)
     target_sources(clippie_core PRIVATE
+        src/platform/windows_history_key.cpp
         src/platform/windows_field.h src/platform/windows_field.cpp
         src/platform/windows_input.h src/platform/windows_input.cpp
         src/platform/windows_paster.h src/platform/windows_paster.cpp
         src/platform/windows_shortcuts.h src/platform/windows_shortcuts.cpp
     )
     target_compile_definitions(clippie_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-    target_link_libraries(clippie_core PUBLIC user32 shell32 advapi32 ws2_32 powrprof ole32 oleaut32 shcore)
+    target_link_libraries(clippie_core PUBLIC user32 shell32 crypt32 advapi32 ws2_32 powrprof ole32 oleaut32 shcore)
 else()
     target_sources(clippie_core PRIVATE
         src/platform/hyprctl.h src/platform/hyprctl.cpp
         src/platform/hyprland_keys.h src/platform/hyprland_keys.cpp
         src/platform/hyprland_paster.h src/platform/hyprland_paster.cpp
         src/platform/hyprland_shortcuts.h src/platform/hyprland_shortcuts.cpp
+        src/platform/linux_history_key.cpp
     )
     qt_add_resources(clippie_core session_script
         PREFIX /clippie
@@ -139,7 +143,7 @@ if(UNIX AND NOT APPLE)
     find_package(LayerShellQt REQUIRED)
     find_package(KF6GuiAddons REQUIRED)
     find_package(PkgConfig REQUIRED)
-    pkg_check_modules(KeyboardLibraries REQUIRED IMPORTED_TARGET wayland-client xkbcommon)
+    pkg_check_modules(KeyboardLibraries REQUIRED IMPORTED_TARGET wayland-client xkbcommon libsecret-1)
     target_link_libraries(clippie_core PUBLIC LayerShellQt::Interface KF6::GuiAddons PkgConfig::KeyboardLibraries)
     target_compile_definitions(clippie_core PUBLIC CLIPPIE_LINUX_DESKTOP)
 endif()

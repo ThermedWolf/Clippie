@@ -124,7 +124,7 @@ Changing the key means removing the app from the phone first, which also removes
 
 ### Other Linux
 
-Needs CMake, Ninja, a C++20 compiler, Qt 6.9 or newer, OpenSSL 3 or newer, `layer-shell-qt`, `kguiaddons`, `libxkbcommon` and `wayland`.
+Needs CMake, Ninja, a C++20 compiler, Qt 6.9 or newer, OpenSSL 3 or newer, `layer-shell-qt`, `kguiaddons`, `libsecret`, `libxkbcommon` and `wayland`.
 
 ```bash
 bin/install    # builds, then installs into ~/.local with an app menu entry
@@ -149,13 +149,13 @@ The Android app looks when you open it. It only downloads the new version: tap t
 
 ## Your data
 
-Copies go only to the devices you added yourself, directly and encrypted, without a server in between. On each device they are saved unencrypted in `~/.local/share/clippie/history.db`, which only your user account can read. The key that identifies the device is beside it in `device.pem`; don't copy that file to another device.
+Copies go only to the devices you added yourself, directly and encrypted, without a server in between. On each device the history is saved encrypted in `~/.local/share/clippie/history.db`, which only your user account can read. On Linux its key is in your keyring (GNOME Keyring, KWallet or another Secret Service), and on Windows in `history.key` beside it, locked to your Windows account. Without a keyring the history is saved unencrypted. Encryption protects a copy of the file, not against programs that run as you. If the key is lost, the history cannot be read any more: remove `history.db` to start again. The key that identifies the device is beside it in `device.pem`; don't copy that file to another device.
 
 While **Let other devices find this one** is on, anyone on your network can see the name of your computer, whether it is a laptop or a desktop, where its bar is and its highlight color, in their Clippie. With it off, only your own devices and one you are adding get that name. With no devices of your own either, Clippie uses the network only while you search for devices in the settings, and to look for [updates](#updates). GitHub then sees your IP address, but nothing about you or your copies.
 
 Your settings are in `~/.config/clippie/settings.ini`. On Windows these files are in `%LOCALAPPDATA%\clippie`; uninstalling leaves them there. Clearing the history overwrites the deleted text in that file. Some file systems, such as btrfs, write that in another place, so the old text can stay on the disk for a while.
 
-On Android, the history and settings are in the app's own storage, are not part of backups, and disappear when you uninstall it. The key of the phone is in Android's keystore, which it cannot leave.
+On Android, the history and settings are in the app's own storage, are not part of backups, and disappear when you uninstall it. The key of the phone and the one that locks its history are in Android's keystore, which they cannot leave.
 
 ## Making a release
 
