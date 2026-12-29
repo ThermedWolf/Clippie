@@ -19,7 +19,7 @@ Everything below works on Hyprland, Windows and Ubuntu, with a few [differences 
 - Copies that an app marks as private, as password managers do, are never saved to disk. On a computer they stay in the history until Clippie closes, up to 50, shown as dots with their length and time. Pasting one works as usual, and clears it from the clipboard after 30 seconds. In the settings you can hide the length, or not keep private copies at all.
 - Private copies are not shared, unless you turn that on: for all your devices, or only some. The other device does not keep them, and clears them from its clipboard after 30 seconds. Clippie cannot recognise a password without that mark, such as one copied from a text file.
 - What you copy on one of your devices appears on the others by itself. On a computer, a small picture of the sending device drops out of the bar when a copy arrives, or slides into the side of the history when that is open. The picture shows the bar where that device has it, in the highlight color of that device.
-- The bar follows the colors of your Omarchy theme or of Windows, or uses colors you pick.
+- The bar follows the colors of your Omarchy theme, of Windows or of Ubuntu, or uses colors you pick.
 - The bar sits at the top, left, right or bottom of the screen. At the left and right it is a little thicker, and its buttons are icons without text. Elsewhere only History has an icon, in front of its text.
 - In the settings you can also turn off each animation, pick its style from moving examples, change the shortcuts, choose Dutch or English, start Clippie when you log in, see which version is installed, and quit it.
 
@@ -125,9 +125,9 @@ What is different from the other systems:
 |---|---|
 | The bar asks to log out and in again | GNOME has not found the extension yet, or still runs the one from before an update. Log out and in. |
 | Shortcuts stop after you installed a newer Clippie by hand | The old one is still running, and the extension only answers the installed one. Quit Clippie and start it again. |
-| The bar says that the extension is turned off | Clippie turns it on only once. Turn it on in the Extensions app, or with `gnome-extensions enable clippie@thermedwolf.github.io`. |
+| The bar says that the extension is turned off | Clippie turns it on only once. Run `gnome-extensions enable clippie@thermedwolf.github.io`, or use the Extensions app, which is in the package `gnome-shell-extension-prefs`. If that does not help, all extensions may be off: see the last row. |
 | The bar says that this version of GNOME is not supported | The extension may not support that GNOME version yet: `gnome-extensions info clippie@thermedwolf.github.io` says `OUT OF DATE`. Update Clippie. |
-| Shortcuts do nothing, and the extension is `INACTIVE` | Extensions may be turned off as a whole. Turn them on in the Extensions app, or with `gsettings set org.gnome.shell disable-user-extensions false`. |
+| Shortcuts do nothing, and the extension is `INACTIVE` | Extensions may be turned off as a whole. Run `gsettings set org.gnome.shell disable-user-extensions false`, or use the Extensions app. |
 
 ### Omarchy and Arch Linux
 
