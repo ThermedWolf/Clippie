@@ -152,6 +152,24 @@ private slots:
         QCOMPARE(previews(store), QStringList("kept"));
     }
 
+    // A keyring can seem to save the key while it did not, for example after a refused question.
+    void historyStaysReadableWhenTheKeyWasNotReallySaved() {
+        const QString path = newPath();
+        const HistoryStore::KeySource forgets = [](bool mayCreate) {
+            return mayCreate ? std::optional(QByteArray(HistoryCipher::KeyLength, 'a')) : std::nullopt;
+        };
+        for (const char *text : {"first", "second"}) {
+            HistoryStore store;
+            QVERIFY(store.open(path, forgets));
+            QVERIFY(!store.isEncrypted());
+            QVERIFY(store.add(text));
+        }
+        HistoryStore store;
+        QVERIFY(store.open(path, keyOf('b'))); // The keyring works again.
+        QVERIFY(store.isEncrypted());
+        QCOMPARE(previews(store), QStringList({"second", "first"}));
+    }
+
     void changedCopyDoesNotDecrypt() {
         const HistoryCipher cipher(QByteArray(HistoryCipher::KeyLength, 'a'));
         QByteArray sealed = cipher.encrypt("text");

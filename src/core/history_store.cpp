@@ -89,7 +89,9 @@ bool HistoryStore::createSchema(const KeySource &keys) {
         }
     }
     const std::optional<QByteArray> key = keys ? keys(true) : std::nullopt;
-    if (!key) {
+    // Read back first: a keyring can refuse to save it without reporting that, and then
+    // the history could never be read again.
+    if (!key || keys(false) != key) {
         if (keys)
             qWarning("history: no key could be stored, so the history is not encrypted");
         return true;
