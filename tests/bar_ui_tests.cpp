@@ -941,7 +941,13 @@ private slots:
             QTest::keyClick(window, key);
         QCOMPARE(bar.settings.barColor(), QStringLiteral("#12AB34"));
         QCOMPARE(bar.item("panel")->property("color").value<QColor>(), QColor("#12AB34"));
-        Bar::click(window, findVisual(find("barColor"), "themeColor"));
+        // The list shows the typed color as custom, and offers the theme's color again.
+        QQuickItem *dropdown = findVisual(find("barColor"), "colorDropdown");
+        QCOMPARE(dropdown->property("currentIndex").toInt(), -1);
+        Bar::click(window, dropdown);
+        QTRY_VERIFY(findVisual(window->contentItem(), "themeColor"));
+        QTest::qWait(50);
+        Bar::click(window, findVisual(window->contentItem(), "themeColor"));
         QCOMPARE(bar.settings.barColor(), QString());
         QCOMPARE(color->property("text").toString(), QString());
 

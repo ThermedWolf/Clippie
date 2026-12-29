@@ -1,5 +1,3 @@
-pragma ComponentBehavior: Bound
-
 import QtQuick
 import QtQuick.Layouts
 
@@ -33,74 +31,13 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: picker.tokens.spaceMedium
 
-        ChoiceButton {
-            objectName: "themeColor"
+        ColorDropdown {
+            objectName: "colorDropdown"
             tokens: picker.tokens
-            height: picker.tokens.settingHeight
-            text: qsTr("Follow theme")
-            chosen: picker.value === ""
-            onClicked: picker.picked("")
-        }
-
-        Repeater {
-            model: picker.presets
-
-            delegate: Item {
-                id: swatch
-
-                required property var modelData
-                readonly property bool chosen: picker.value === modelData.color
-
-                function pick(): void {
-                    picker.picked(modelData.color);
-                }
-
-                width: picker.tokens.settingHeight
-                height: picker.tokens.settingHeight
-                activeFocusOnTab: true
-                Accessible.role: Accessible.RadioButton
-                Accessible.name: modelData.name
-                Accessible.checkable: true
-                Accessible.checked: chosen
-                Accessible.onPressAction: pick()
-                Keys.onSpacePressed: pick()
-                Keys.onReturnPressed: pick()
-
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: picker.tokens.swatchSize + 8
-                    height: width
-                    radius: width / 2
-                    color: "transparent"
-                    visible: swatch.chosen || swatch.activeFocus
-                    border.width: picker.tokens.focusRing
-                    border.color: swatch.activeFocus ? picker.tokens.text : picker.tokens.accent
-                }
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: picker.tokens.swatchSize
-                    height: width
-                    radius: width / 2
-                    color: swatch.modelData.color
-                    border.width: 1
-                    border.color: picker.tokens.textMuted
-
-                    // A second sign besides the ring, for when the colors are close.
-                    Text {
-                        anchors.centerIn: parent
-                        visible: swatch.chosen
-                        text: "✓"
-                        color: picker.tokens.readableOn(swatch.modelData.color)
-                        font.pixelSize: picker.tokens.fontBody
-                    }
-                }
-                HoverHandler {
-                    cursorShape: Qt.PointingHandCursor
-                }
-                TapHandler {
-                    onTapped: swatch.pick()
-                }
-            }
+            value: picker.value
+            presets: picker.presets
+            Accessible.name: picker.label
+            onPicked: color => picker.picked(color)
         }
 
         SettingField {

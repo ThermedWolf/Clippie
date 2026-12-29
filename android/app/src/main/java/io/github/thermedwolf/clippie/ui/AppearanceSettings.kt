@@ -3,21 +3,20 @@ package io.github.thermedwolf.clippie.ui
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,14 +25,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -47,12 +44,21 @@ private class Preset(@StringRes val name: Int, val color: String)
 
 // The same as in AppearanceSettings.qml, so all devices of a user can match.
 private val backgrounds = listOf(
-    Preset(R.string.color_charcoal, "#1F2430"), Preset(R.string.color_navy, "#14284B"), Preset(R.string.color_forest, "#1B3A2F"),
-    Preset(R.string.color_plum, "#43233F"), Preset(R.string.color_white, "#FFFFFF"),
+    Preset(R.string.color_charcoal, "#1F2430"), Preset(R.string.color_black, "#000000"),
+    Preset(R.string.color_graphite, "#2B2B2E"), Preset(R.string.color_slate, "#2F3B4C"),
+    Preset(R.string.color_navy, "#14284B"), Preset(R.string.color_teal, "#0F3D44"),
+    Preset(R.string.color_forest, "#1B3A2F"), Preset(R.string.color_olive, "#34381C"),
+    Preset(R.string.color_coffee, "#3B2A20"), Preset(R.string.color_burgundy, "#4A1C2A"),
+    Preset(R.string.color_plum, "#43233F"), Preset(R.string.color_sand, "#EFE6D2"),
+    Preset(R.string.color_silver, "#E4E7EC"), Preset(R.string.color_white, "#FFFFFF"),
 )
 private val accents = listOf(
-    Preset(R.string.color_blue, "#4C8DFF"), Preset(R.string.color_green, "#3FB97F"), Preset(R.string.color_yellow, "#F2C230"),
-    Preset(R.string.color_orange, "#F08A3C"), Preset(R.string.color_pink, "#E85D9E"),
+    Preset(R.string.color_blue, "#4C8DFF"), Preset(R.string.color_sky, "#38BDF8"),
+    Preset(R.string.color_teal, "#2DD4BF"), Preset(R.string.color_green, "#3FB97F"),
+    Preset(R.string.color_lime, "#A3E635"), Preset(R.string.color_yellow, "#F2C230"),
+    Preset(R.string.color_orange, "#F08A3C"), Preset(R.string.color_coral, "#FF6F61"),
+    Preset(R.string.color_red, "#E5484D"), Preset(R.string.color_pink, "#E85D9E"),
+    Preset(R.string.color_purple, "#A970F0"), Preset(R.string.color_indigo, "#7C83FF"),
 )
 
 @Composable
@@ -71,35 +77,52 @@ fun AppearanceSettings(preferences: Preferences, choices: Choices) = SettingsCar
 private fun ColorChoice(@StringRes title: Int, value: String, presets: List<Preset>, onPick: (String) -> Unit) = Column(
     Modifier.fillMaxWidth().padding(horizontal = Space.large, vertical = Space.medium), Arrangement.spacedBy(Space.small),
 ) {
-    Text(stringResource(title), style = MaterialTheme.typography.bodyLarge)
-    FlowRow(Modifier.selectableGroup(), Arrangement.spacedBy(Space.small), itemVerticalAlignment = Alignment.CenterVertically) {
-        FilterChip(value.isEmpty(), { onPick("") }, { Text(stringResource(R.string.follow_phone)) })
-        for (preset in presets)
-            Swatch(preset, preset.color == value) { onPick(preset.color) }
-    }
+    ColorDropdown(title, value, presets, onPick)
     CustomColor(value, onPick)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Swatch(preset: Preset, isChosen: Boolean, onPick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val color = colorOf(preset.color) ?: return
-    val name = stringResource(preset.name)
-    val touches = remember { MutableInteractionSource() }
-    val isFocused by touches.collectIsFocusedAsState()
-    val ring = if (isFocused) colors.onSurface else if (isChosen) colors.primary else Color.Transparent
-    Box(
-        Modifier.size(48.dp).selectable(isChosen, touches, indication = null, role = Role.RadioButton, onClick = onPick)
-            .semantics { contentDescription = name }.border(2.dp, ring, CircleShape),
-        Alignment.Center,
-    ) {
-        Box(Modifier.size(36.dp).background(color, CircleShape).border(1.dp, colors.onSurfaceVariant, CircleShape), Alignment.Center) {
-            // A second sign besides the ring, for when the colors are close.
-            if (isChosen)
-                Text("✓", color = textOn(color))
+private fun ColorDropdown(@StringRes title: Int, value: String, presets: List<Preset>, onPick: (String) -> Unit) {
+    var isOpen by remember { mutableStateOf(false) }
+    val followPhone = stringResource(R.string.follow_phone)
+    val name = when {
+        value.isEmpty() -> followPhone
+        else -> stringResource(presets.firstOrNull { it.color == value }?.name ?: R.string.custom_color)
+    }
+    ExposedDropdownMenuBox(isOpen, { isOpen = it }) {
+        OutlinedTextField(
+            name, {},
+            Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+            readOnly = true, singleLine = true,
+            label = { Text(stringResource(title)) },
+            leadingIcon = colorOf(value)?.let { color -> ({ ColorDot(color) }) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(isOpen) },
+        )
+        ExposedDropdownMenu(isOpen, { isOpen = false }) {
+            val pick = { color: String ->
+                isOpen = false
+                onPick(color)
+            }
+            ColorItem(followPhone, null, value.isEmpty()) { pick("") }
+            for (preset in presets)
+                ColorItem(stringResource(preset.name), colorOf(preset.color), preset.color == value) { pick(preset.color) }
         }
     }
 }
+
+@Composable
+private fun ColorItem(name: String, color: Color?, isChosen: Boolean, onPick: () -> Unit) = DropdownMenuItem(
+    text = { Text(name) },
+    onClick = onPick,
+    modifier = Modifier.semantics { selected = isChosen },
+    leadingIcon = { if (color != null) ColorDot(color) },
+    trailingIcon = if (isChosen) ({ Text("✓") }) else null,
+)
+
+@Composable
+private fun ColorDot(color: Color) =
+    Box(Modifier.size(24.dp).background(color, CircleShape).border(1.dp, MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
 
 @Composable
 private fun CustomColor(value: String, onPick: (String) -> Unit) {

@@ -79,16 +79,52 @@ ColumnLayout {
                     color: "#1F2430"
                 },
                 {
+                    name: qsTr("Black"),
+                    color: "#000000"
+                },
+                {
+                    name: qsTr("Graphite"),
+                    color: "#2B2B2E"
+                },
+                {
+                    name: qsTr("Slate"),
+                    color: "#2F3B4C"
+                },
+                {
                     name: qsTr("Navy"),
                     color: "#14284B"
+                },
+                {
+                    name: qsTr("Teal"),
+                    color: "#0F3D44"
                 },
                 {
                     name: qsTr("Forest"),
                     color: "#1B3A2F"
                 },
                 {
+                    name: qsTr("Olive"),
+                    color: "#34381C"
+                },
+                {
+                    name: qsTr("Coffee"),
+                    color: "#3B2A20"
+                },
+                {
+                    name: qsTr("Burgundy"),
+                    color: "#4A1C2A"
+                },
+                {
                     name: qsTr("Plum"),
                     color: "#43233F"
+                },
+                {
+                    name: qsTr("Sand"),
+                    color: "#EFE6D2"
+                },
+                {
+                    name: qsTr("Silver"),
+                    color: "#E4E7EC"
                 },
                 {
                     name: qsTr("White"),
@@ -108,8 +144,20 @@ ColumnLayout {
                     color: "#4C8DFF"
                 },
                 {
+                    name: qsTr("Sky"),
+                    color: "#38BDF8"
+                },
+                {
+                    name: qsTr("Teal"),
+                    color: "#2DD4BF"
+                },
+                {
                     name: qsTr("Green"),
                     color: "#3FB97F"
+                },
+                {
+                    name: qsTr("Lime"),
+                    color: "#A3E635"
                 },
                 {
                     name: qsTr("Yellow"),
@@ -120,8 +168,24 @@ ColumnLayout {
                     color: "#F08A3C"
                 },
                 {
+                    name: qsTr("Coral"),
+                    color: "#FF6F61"
+                },
+                {
+                    name: qsTr("Red"),
+                    color: "#E5484D"
+                },
+                {
                     name: qsTr("Pink"),
                     color: "#E85D9E"
+                },
+                {
+                    name: qsTr("Purple"),
+                    color: "#A970F0"
+                },
+                {
+                    name: qsTr("Indigo"),
+                    color: "#7C83FF"
                 }
             ]
             onPicked: color => page.settings.accentColor = color

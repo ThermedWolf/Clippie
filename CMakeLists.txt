@@ -64,6 +64,7 @@ qt_add_qml_module(clippie_core
         src/qml/CopyArrival.qml
         src/qml/ChoiceButton.qml
         src/qml/ColorChoice.qml
+        src/qml/ColorDropdown.qml
         src/qml/AppearanceSettings.qml
         src/qml/DevicePicture.qml
         src/qml/DeviceRequest.qml
