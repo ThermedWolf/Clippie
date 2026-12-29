@@ -90,9 +90,9 @@ class Input:
         self.move_to(900, 700)
         self.tap(SHIFT)
 
-    def _send(self, method, arguments=None):
+    def _send(self, method, arguments=None, pause=0.02):
         call(self.NAME, self.path, self.NAME + ".Session", method, arguments)
-        time.sleep(0.02)
+        time.sleep(pause)
 
     def down(self, *keys):
         for key in keys:
@@ -105,6 +105,10 @@ class Input:
     def tap(self, *keys):
         self.down(*keys)
         self.up(*reversed(keys))
+
+    def tap_at_once(self, key):
+        for down in (True, False):
+            self._send("NotifyKeyboardKeycode", GLib.Variant("(ub)", (key, down)), pause=0)
 
     def move_by(self, x, y):
         self._send("NotifyPointerMotionRelative", GLib.Variant("(dd)", (x, y)))
@@ -303,11 +307,12 @@ def holding_the_keys_shows_the_hints():
     keys.up(ALT, CTRL)
     until("the hints close", lambda: not clippie.shows("Clippie keys"), 2)
     # Another shortcut, or a moving pointer, means the user knows what to do.
-    keys.down(CTRL, ALT)
-    keys.tap(B)
-    time.sleep(HOLD_SECONDS + 0.15)
-    assert not clippie.shows("Clippie keys"), "They show after another key"
-    keys.up(ALT, CTRL)
+    for tap in (keys.tap, keys.tap_at_once):
+        keys.down(CTRL, ALT)
+        tap(B)
+        time.sleep(HOLD_SECONDS + 0.15)
+        assert not clippie.shows("Clippie keys"), "They show after another key"
+        keys.up(ALT, CTRL)
     keys.down(CTRL, ALT)
     keys.move_to(600, 500)
     time.sleep(HOLD_SECONDS + 0.15)

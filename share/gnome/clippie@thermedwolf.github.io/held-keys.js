@@ -16,13 +16,17 @@ const ANY_MASK = Object.values(MASKS).reduce((all, mask) => all | mask, Clutter.
 // Pixels before a press counts as a drag. A click selects nothing.
 const SHORTEST_DRAG = 8;
 const BUTTON_CHECK_MS = 25;
-// Another key resets the idle time. This leaves room for timers that run early.
-const IDLE_SLACK_MS = 40;
+// GNOME may count the press of the last shortcut key itself this much later.
+const OWN_PRESS_MS = 15;
 // Clippie reads the selection this long after a drag at most.
 const SELECTION_SETTLE_MS = 400;
 
 function distance(from, to) {
     return Math.max(Math.abs(from.x - to.x), Math.abs(from.y - to.y));
+}
+
+function milliseconds() {
+    return GLib.get_monotonic_time() / 1000;
 }
 
 function pointer() {
@@ -69,8 +73,8 @@ export class HeldKeys {
         this._hold = {spent: true};
     }
 
-    _after(milliseconds, run) {
-        const timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, milliseconds, () => {
+    _after(delay, run) {
+        const timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
             this._timers.delete(timer);
             run();
             return GLib.SOURCE_REMOVE;
@@ -89,7 +93,7 @@ export class HeldKeys {
     }
 
     _startHold(from) {
-        const hold = {from, announced: false};
+        const hold = {from, since: milliseconds(), announced: false};
         this._hold = hold;
         if (!this._drag) {
             this._free = from;
@@ -100,9 +104,9 @@ export class HeldKeys {
             if (this._hold !== hold || this._drag || hold.spent)
                 return;
             const now = pointer();
-            const idle = global.backend.get_core_idle_monitor().get_idletime();
+            const lastInput = milliseconds() - global.backend.get_core_idle_monitor().get_idletime();
             // Another key means the user knows what to press, or uses another shortcut.
-            const pressedMore = distance(from, now) === 0 && idle < this._holdMs - IDLE_SLACK_MS;
+            const pressedMore = distance(from, now) === 0 && lastInput > hold.since + OWN_PRESS_MS;
             if (now.button || pressedMore || distance(from, now) > this._slack)
                 return;
             hold.announced = true;
@@ -144,7 +148,7 @@ export class HeldKeys {
     _pointerFree(now) {
         this._free = now;
         // What was selected without dragging must not count for the next drag.
-        const settled = GLib.get_monotonic_time() / 1000 > (this._lastDrag ?? 0) + SELECTION_SETTLE_MS;
+        const settled = milliseconds() > (this._lastDrag ?? 0) + SELECTION_SETTLE_MS;
         if (this._selected && settled) {
             this._selected = false;
             this._send('drag-start');
@@ -183,7 +187,7 @@ export class HeldKeys {
         const {from, counts, withKeys} = this._drag;
         this._drag = null;
         this._free = now;
-        this._lastDrag = GLib.get_monotonic_time() / 1000;
+        this._lastDrag = milliseconds();
         if (counts && distance(from, now) >= (withKeys ? 1 : SHORTEST_DRAG))
             this._send('drag-end', withKeys ? 'keys' : '', this._desktop.draggedArea(from, now));
         else if (counts)
