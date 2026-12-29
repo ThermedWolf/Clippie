@@ -145,4 +145,5 @@
     <string name="color_pink">Roze</string>
     <string name="color_purple">Paars</string>
     <string name="color_indigo">Indigo</string>
+    <string name="installed_version">Versie %1$s</string>
 </resources>

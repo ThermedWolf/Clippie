@@ -77,7 +77,7 @@ class Updates(private val context: Context, private val preferences: Preferences
         return false
     }
 
-    private fun installedVersion() = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+    fun installedVersion() = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
 
     private fun askGitHub(): String? {
         val connection = URL(LATEST_RELEASE).openConnection() as HttpURLConnection

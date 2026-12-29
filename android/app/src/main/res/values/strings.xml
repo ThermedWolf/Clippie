@@ -147,4 +147,5 @@
     <string name="color_pink">Pink</string>
     <string name="color_purple">Purple</string>
     <string name="color_indigo">Indigo</string>
+    <string name="installed_version">Version %1$s</string>
 </resources>

@@ -21,7 +21,7 @@ Everything below works on Hyprland and Windows. The [Android app](#on-your-phone
 - What you copy on one of your devices appears on the others by itself. On a computer, a small picture of the sending device drops out of the bar when a copy arrives, or slides into the side of the history when that is open. The picture shows the bar where that device has it, in the highlight color of that device.
 - The bar follows the colors of your Omarchy theme or of Windows, or uses colors you pick.
 - The bar sits at the top, left, right or bottom of the screen. At the left and right it is a little thicker, and its buttons are icons without text. Elsewhere only History has an icon, in front of its text.
-- In the settings you can also turn off each animation, pick its style from moving examples, change the shortcuts, choose Dutch or English, start Clippie when you log in, and quit it.
+- In the settings you can also turn off each animation, pick its style from moving examples, change the shortcuts, choose Dutch or English, start Clippie when you log in, see which version is installed, and quit it.
 
 These are the default shortcuts. The keys you hold and the keys that open the bar and the history can be changed.
 
@@ -61,6 +61,8 @@ A phone has no bar and no shortcuts, and Android only lets the app on screen or 
 - **Clippie history** in Quick Settings: shows your copies over the app you are in. A tap copies one, and you paste it yourself.
 - **Handle at the edge of the screen**: a thin strip. Tap it to open Clippie, or pull it for your copies over the app you are in. Hold it to move it, also to the other side. When a copy arrives, a small picture of the sending device slides out of it.
 - Or open Clippie itself.
+
+The settings show which version is installed.
 
 The app follows the colors of your phone, or uses a background and highlights you pick in the settings, under **Appearance**.
 

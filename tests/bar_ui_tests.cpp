@@ -966,6 +966,17 @@ private slots:
         QCOMPARE(bar.warnings, QStringList());
     }
 
+    void theSettingsShowTheInstalledVersion() {
+        QCoreApplication::setApplicationVersion(QStringLiteral("9.8.7"));
+        Bar bar(1);
+        bar.controller.openSettings();
+        QQuickWindow *window = bar.settingsWindow();
+        QVERIFY(window);
+        QCOMPARE(findVisual(window->contentItem(), "versionText")->property("text").toString(),
+                 QStringLiteral("Version 9.8.7"));
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
     void theSettingsCanQuitClippie() {
         Bar bar(1);
         // Clippie itself ends on this signal, and the test must not.

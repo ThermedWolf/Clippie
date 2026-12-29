@@ -109,4 +109,13 @@ SettingsSection {
         font.pixelSize: page.tokens.fontMeta
         color: page.tokens.textMuted
     }
+    SettingsText {
+        objectName: "versionText"
+        tokens: page.tokens
+        Layout.fillWidth: true
+        Layout.topMargin: page.tokens.spaceExtraLarge
+        text: qsTr("Version %1").arg(Qt.application.version)
+        font.pixelSize: page.tokens.fontMeta
+        color: page.tokens.textMuted
+    }
 }

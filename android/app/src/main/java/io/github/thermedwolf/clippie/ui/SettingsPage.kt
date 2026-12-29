@@ -49,6 +49,7 @@ fun SettingsPage(clippie: Clippie, modifier: Modifier) {
                     Group.PASTING -> PastingSettings(clippie, choices)
                     Group.APPEARANCE -> AppearanceSettings(clippie.preferences, choices)
                 }
+                Explanation(stringResource(R.string.installed_version, clippie.updates.installedVersion()))
             }
         }
     }
