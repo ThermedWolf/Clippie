@@ -13,7 +13,7 @@ A clipboard manager for Linux, Windows and Android: a thin bar at the edge of yo
 - Browse your copies in one row or a larger grid, and paste one into the app you were using.
 - Hold `Ctrl+Alt` and drag over text to copy it. A light in your highlight color moves over the bar until you let go, and then the letters fly up from the text and the bar eats them one by one. The settings can make every drag over text copy, without holding the keys; that is off by default.
 - Hold `Ctrl+Alt` for a quarter of a second and a pop-up shows your five latest copies with their numbers, and what else you can press. It stays away when you move the pointer, so it is never in the way of a drag. You can turn it off in the settings.
-- A paste flies in letter by letter, from its card in the pop-up or from the bar, to the middle of the window. A private copy shows only its number.
+- A paste flies in letter by letter while it is typed, from its card in the pop-up or from the bar, to the middle of the window. A private copy shows only its number.
 - Instead of letters, a copy or a paste can fly as one card. On Windows, a pasted card goes to the text cursor or the input field if the app tells where that is.
 - Short single lines are typed out letter by letter. Multi-line or long text, and anything going into a terminal, is pasted at once.
 - Copies that an app marks as private, as password managers do, are never saved to disk. On a computer they stay in the history until Clippie closes, up to 50, shown as dots with their length and time. Pasting one works as usual, and clears it from the clipboard after 30 seconds. In the settings you can hide the length, or not keep private copies at all.

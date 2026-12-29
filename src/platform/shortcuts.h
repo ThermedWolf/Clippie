@@ -57,7 +57,7 @@ signals:
     void keysHeld(const QRect &target);
     // After keysHeld(): they were let go, or the pointer moved.
     void keysReleased();
-    // A digit went down. pasteRequested() follows once the keys are let go. The text
+    // A digit went down. pasteRequested() always follows, once the keys are let go. The text
     // goes to the middle of `target`: a window, or the place in it where the user types.
     void copyPicked(int index, const QRect &target);
     void leftPressed();

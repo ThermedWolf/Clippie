@@ -18,7 +18,9 @@ Item {
         tokens: copy.tokens
         letters: LetterPlaces.over(copy.text, copy.area, copy.tokens.mostLetters)
         to: Qt.point(copy.strip.x + copy.strip.width / 2, copy.strip.y + copy.strip.height / 2)
-        upright: copy.dock.upright
+        // First along the bar, then faster and faster into it.
+        easingX: copy.dock.upright ? Easing.InCubic : Easing.InOutSine
+        easingY: copy.dock.upright ? Easing.InOutSine : Easing.InCubic
         endScale: copy.tokens.scaleEatenLetter
         onLetterLanded: {
             mouth.visible = true;

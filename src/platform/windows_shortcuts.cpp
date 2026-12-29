@@ -233,7 +233,10 @@ private:
         m_chordHeld = chordHeld;
         watchMouse(modifiers);
         for (const int index : m_tracker.modifiersChanged(modifiers, now()))
-            tellOwner([index](WindowsShortcuts &owner) { emit owner.pasteRequested(index); });
+            tellOwner([index](WindowsShortcuts &owner) {
+                owner.announcePicks(); // The paste must not come before its copyPicked().
+                emit owner.pasteRequested(index);
+            });
         return swallow;
     }
 

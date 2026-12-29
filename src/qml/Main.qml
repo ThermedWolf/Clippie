@@ -412,12 +412,17 @@ OverlayWindow {
             keyHints.close();
         }
         function onCopyPicked(index, target) {
-            if (window.settings.animatePaste && index < window.history.count) {
-                if (!keyHints.opened)
-                    flash.show();
-                keyHints.sendToWindow(index, target);
-            }
-            keyHints.close();
+            if (index >= window.history.count)
+                return;
+            if (!keyHints.opened)
+                flash.show();
+            keyHints.pick(index, target);
+        }
+        // Together with the paste itself, which main.cpp starts.
+        function onPasteRequested(index) {
+            if (window.settings.animatePaste && index < window.history.count)
+                keyHints.sendToWindow(index);
+            keyHints.finishPick(index);
         }
     }
 

@@ -14,6 +14,11 @@ Rectangle {
     property int privateLength: 0
 
     readonly property bool numberOnly: preview === "" && !isPrivate
+    // The part of the preview that fits, about, and where it is on this card: from the
+    // middle of the first row to that of the last one.
+    readonly property string shownText: label.truncated ? preview.slice(0, label.lineCount * Math.round(2 * label.width / label.font.pixelSize)) : preview
+    readonly property real rowHeight: label.contentHeight / Math.max(1, label.lineCount)
+    readonly property rect textArea: Qt.rect(label.x, label.y + rowHeight / 2, label.contentWidth, label.contentHeight - rowHeight)
 
     radius: Math.min(tokens.radiusCard, height / 2)
     color: tokens.card
@@ -55,6 +60,7 @@ Rectangle {
         length: card.privateLength
     }
     Text {
+        id: label
         anchors {
             left: cap.right
             right: parent.right

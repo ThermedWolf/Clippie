@@ -167,7 +167,6 @@ T.AbstractButton {
             tokens: tile.tokens
             letters: LetterPlaces.at(tile.example, Qt.point(screen.strip.x + screen.strip.width / 2, screen.strip.y + screen.strip.height / 2), tokens.mostLetters)
             to: Qt.point(screen.width / 2, screen.height / 2)
-            upright: tile.dock.upright
         }
     }
     Component {

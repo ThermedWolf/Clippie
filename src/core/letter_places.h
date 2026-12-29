@@ -32,11 +32,17 @@ class LetterPlaces : public QObject {
     QML_SINGLETON
 
 public:
+    // On most screens. A drag along one row is never quite level, and counts as two
+    // rows from half of this.
+    static constexpr double UsualRowHeight = 24;
+
     using QObject::QObject;
 
     // The letters of `text`, without its spaces, spread over `area`. Of a long text
     // that is `most` of them, evenly taken from all of it.
-    Q_INVOKABLE static QList<FlyingLetter> over(const QString &text, const QRectF &area, int most);
+    // `area` goes from the middle of the first row to that of the last one. How high a
+    // row is matters only for a text that an app wrapped.
+    Q_INVOKABLE static QList<FlyingLetter> over(const QString &text, const QRectF &area, int most, double rowHeight = UsualRowHeight);
     // The same letters, all starting at one place.
     Q_INVOKABLE static QList<FlyingLetter> at(const QString &text, const QPointF &place, int most);
 };

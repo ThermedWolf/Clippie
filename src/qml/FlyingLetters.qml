@@ -9,8 +9,9 @@ Item {
     required property Tokens tokens
     required property list<flyingLetter> letters
     required property point to
-    // On the way to a bar on the left or right they first go up or down.
-    property bool upright: false
+    // Equal ones make a straight path, different ones bend it.
+    property int easingX: Easing.InOutSine
+    property int easingY: Easing.InOutSine
     property real endScale: 1
 
     // A long text goes faster, so it does not take longer.
@@ -18,6 +19,8 @@ Item {
 
     // One of them is there,
     signal letterLanded
+    // the last one has left,
+    signal departed
     // and all of them are gone.
     signal landed
 
@@ -26,7 +29,13 @@ Item {
         onFinished: flock.landed()
 
         PauseAnimation {
-            duration: Math.max(0, flock.letters.length - 1) * flock.step + flock.tokens.durationFlight + flock.tokens.durationLanding
+            duration: Math.max(0, flock.letters.length - 1) * flock.step
+        }
+        ScriptAction {
+            script: flock.departed()
+        }
+        PauseAnimation {
+            duration: flock.tokens.durationFlight + flock.tokens.durationLanding
         }
     }
 
@@ -66,21 +75,20 @@ Item {
                     property: "opacity"
                     value: 1
                 }
-                // The different easings along the bar and towards it are what bend the path.
                 ParallelAnimation {
                     NumberAnimation {
                         target: letter
                         property: "middleX"
                         to: flock.to.x
                         duration: flock.tokens.durationFlight
-                        easing.type: flock.upright ? Easing.InCubic : Easing.InOutSine
+                        easing.type: flock.easingX
                     }
                     NumberAnimation {
                         target: letter
                         property: "middleY"
                         to: flock.to.y
                         duration: flock.tokens.durationFlight
-                        easing.type: flock.upright ? Easing.InOutSine : Easing.InCubic
+                        easing.type: flock.easingY
                     }
                     NumberAnimation {
                         target: letter

@@ -20,7 +20,14 @@ OverlayWindow {
 
     readonly property int cardsShown: 5
     readonly property int digits: 9
-    property bool opened: false
+    // The keys are held, or a paste is still leaving its card.
+    readonly property bool opened: held || leaving > 0
+    property bool held: false
+    // How many pastes still have letters on their card.
+    property int leaving: 0
+    // The numbers of the copies to paste once the keys are let go, and where to.
+    property var picked: []
+    property rect target
     // { number, preview, isPrivate, privateLength, copiedAt } for each copy in the pop-up.
     property var copies: []
     // The digits after those, as the user reads them: "6–9".
@@ -35,41 +42,58 @@ OverlayWindow {
         if (!moveToScreenOf(target))
             return;
         refresh();
-        opened = true;
+        held = true;
     }
 
     function close(): void {
-        opened = false;
+        held = false;
+        picked = [];
     }
 
-    // From its card in the pop-up when that is open, and otherwise from the bar, to the
-    // middle of `target`.
-    function sendToWindow(index: int, target: rect): void {
+    function pick(index: int, window: rect): void {
+        picked = picked.concat(index + 1);
+        target = window;
+    }
+
+    // The pop-up stays for the others that were picked with the same keys.
+    function finishPick(index: int): void {
+        const place = picked.indexOf(index + 1);
+        picked = picked.filter((number, i) => i !== place);
+        if (picked.length === 0)
+            close();
+    }
+
+    // The paste happens now. Its text flies from its card in the pop-up when that is open,
+    // and otherwise from the bar, to the middle of the window that was picked for.
+    function sendToWindow(index: int): void {
         if (target.width <= 0 || !moveToScreenOf(target))
             return;
         const number = index + 1;
         const place = opened ? copies.findIndex(copy => copy.number === number) : -1;
         const card = place >= 0 ? cards.itemAt(place) as HintCard : null;
         // The scene has no size yet when the window shows for the first time.
-        const from = card ? scene.mapFromItem(card, 0, 0, card.width, card.height) : dock.litStrip(width, height);
-        if (card)
-            card.opacity = 0; // It is the one that flies now.
+        const start = card ? scene.mapFromItem(card, 0, 0, card.width, card.height) : dock.litStrip(width, height);
         const middle = Qt.point(target.x + target.width / 2 - scene.Screen.virtualX, target.y + target.height / 2 - scene.Screen.virtualY);
         const copy = history.index(index, 0);
         // Nobody may read a private copy, so it always flies as a card.
         if (pasteStyle === Settings.Letters && !history.data(copy, HistoryModel.IsPrivateRole)) {
+            const area = card ? scene.mapFromItem(card, card.textArea) : Qt.rect(start.x + start.width / 2, start.y + start.height / 2, 0, 0);
+            if (card)
+                ++leaving;
             letterFlights.append({
-                text: history.data(copy, HistoryModel.PreviewRole),
-                from: from,
-                to: middle,
-                fromCard: card !== null
+                text: card ? card.shownText : history.data(copy, HistoryModel.PreviewRole),
+                area: area,
+                rowHeight: card ? card.rowHeight : 0,
+                to: middle
             });
             return;
         }
+        if (card)
+            card.opacity = 0; // It is the one that flies now.
         flights.append({
             number: number,
             preview: card ? card.preview : "",
-            from: from,
+            from: start,
             target: middle
         });
     }
@@ -111,6 +135,12 @@ OverlayWindow {
     onVisibleChanged: if (!visible)
         copies = []
 
+    // The keys can go up without Clippie hearing of it, for example on the lock screen.
+    Timer {
+        running: hints.picked.length > 0
+        interval: hints.tokens.durationLongestPick
+        onTriggered: hints.close()
+    }
     Connections {
         target: hints.history
         enabled: hints.opened
@@ -192,6 +222,9 @@ OverlayWindow {
                             copiedAt: modelData.copiedAt
                             width: panel.cardWidth
                             height: panel.cardHeight
+                            // Letting go of the keys pastes this one.
+                            border.width: hints.picked.includes(number) ? 2 : 1
+                            border.color: hints.picked.includes(number) ? hints.tokens.accent : hints.tokens.border
                         }
                     }
                 }
@@ -265,13 +298,16 @@ OverlayWindow {
             delegate: FlyingLetters {
                 required property int index
                 required property string text
-                required property rect from
-                required property bool fromCard
+                required property rect area
+                // 0 for one that leaves from the bar, all from the same place.
+                required property real rowHeight
 
                 objectName: "pasteLetters"
                 tokens: hints.tokens
-                letters: fromCard ? LetterPlaces.over(text, from, tokens.mostLetters) : LetterPlaces.at(text, Qt.point(from.x + from.width / 2, from.y + from.height / 2), tokens.mostLetters)
-                upright: hints.dock.upright
+                letters: rowHeight > 0 ? LetterPlaces.over(text, area, tokens.mostLetters, rowHeight) : LetterPlaces.at(text, Qt.point(area.x, area.y), tokens.mostLetters)
+                // The pop-up stays until then, or the rest would come out of nowhere.
+                onDeparted: if (rowHeight > 0)
+                    --hints.leaving
                 // A short text can overtake a long one, so it looks up its own place.
                 onLanded: Qt.callLater(() => letterFlights.remove(index))
             }

@@ -116,6 +116,7 @@ QtObject {
     readonly property int durationPulse: 650
     // The end of a drag can be missed, for example on the lock screen.
     readonly property int durationLongestDrag: 60000
+    readonly property int durationLongestPick: 10000
     readonly property int durationQuestionDelay: 600
     // Before the example of an animation plays again.
     readonly property int durationPreviewRest: 900

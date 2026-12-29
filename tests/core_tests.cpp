@@ -326,6 +326,10 @@ private slots:
         QCOMPARE(LetterPlaces::over(QString(1024 * 1024, 'x'), area, 60).size(), 60);
         QCOMPARE(LetterPlaces::over(QString(5000, '\n') + "end", area, 60).size(), 3);
 
+        // A long text in a small area does not start all over the screen.
+        for (const FlyingLetter &letter : LetterPlaces::over(QString(4000, 'x'), QRectF(500, 100, 50, 100), 60))
+            QVERIFY(QRectF(225, 100, 600, 101).contains(letter.place));
+
         const auto gathered = LetterPlaces::at("a b", {7, 8}, 60);
         QCOMPARE(gathered.size(), 2);
         QCOMPARE(gathered.at(1).place, QPointF(7, 8));

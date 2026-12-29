@@ -7,11 +7,10 @@ namespace {
 
 // Of a longer text the rest is left out: nobody can follow that many letters.
 constexpr qsizetype LongestText = 4000;
-// The usual height of a row of text. A drag along one row is never quite level, and
-// counts as two rows from half of this.
-constexpr double UsualRowHeight = 24;
 constexpr double NarrowestLetter = 5;
 constexpr double WidestLetter = 40;
+// A long text in a small area, such as after scrolling, may stick out this far.
+constexpr double WidestSpill = 600;
 // How large a font is, compared with the average width of its letters.
 constexpr double FontSizePerWidth = 2;
 constexpr int SmallestFont = 12;
@@ -85,20 +84,20 @@ QList<Cell> evenly(const QList<Cell> &cells, int most) {
 
 } // namespace
 
-QList<FlyingLetter> LetterPlaces::over(const QString &text, const QRectF &area, int most) {
+QList<FlyingLetter> LetterPlaces::over(const QString &text, const QRectF &area, int most, double rowHeight) {
     const QList<QStringList> lines = linesOf(text);
-    const int rows = std::max(int(lines.size()), 1 + qRound(area.height() / UsualRowHeight));
+    const int rows = std::max(int(lines.size()), 1 + qRound(area.height() / rowHeight));
     const int columns = columnsFor(lines, rows);
-    const double letterWidth = std::clamp(area.width() / columns, NarrowestLetter, WidestLetter);
-    // The drag went from the middle of the first row to that of the last one.
-    const double rowHeight = rows > 1 ? area.height() / (rows - 1) : 0;
+    const double letterWidth = std::min(std::clamp(area.width() / columns, NarrowestLetter, WidestLetter),
+                                        std::max(area.width(), WidestSpill) / columns);
+    const double rowStep = rows > 1 ? area.height() / (rows - 1) : 0;
     const double top = rows > 1 ? area.top() : area.center().y();
     const double left = area.center().x() - columns * letterWidth / 2;
     const int fontSize = std::clamp(qRound(letterWidth * FontSizePerWidth), SmallestFont, LargestFont);
 
     QList<FlyingLetter> letters;
     for (const Cell &cell : evenly(visibleCells(lines, columns), most))
-        letters << FlyingLetter{cell.text, QPointF(left + (cell.column + 0.5) * letterWidth, top + cell.row * rowHeight), fontSize};
+        letters << FlyingLetter{cell.text, QPointF(left + (cell.column + 0.5) * letterWidth, top + cell.row * rowStep), fontSize};
     return letters;
 }
 
