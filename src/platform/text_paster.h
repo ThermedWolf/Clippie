@@ -28,6 +28,8 @@ public:
     // Without the animation, short text is pasted at once as well.
     void setTypingAnimated(bool animated) { m_typingAnimated = animated; }
     void paste(const QString &text);
+    // Never typed, and marked as private on the clipboard, which it leaves by itself.
+    void pastePrivate(const QString &text);
 
     static bool isOneShortLine(const QString &text);
     // Milliseconds between letters; long texts go faster so none takes over a second.
@@ -43,14 +45,20 @@ protected:
     // `problem` is English text marked with QT_TR_NOOP, or null when it worked.
     void finish(const char *problem = nullptr);
 
-    ClipboardMonitor &clipboard() const { return m_clipboard; }
-    bool typingAnimated() const { return m_typingAnimated; }
+    void placeOnClipboard(const QString &text);
+    bool typingAnimated() const { return m_typingAnimated && !m_current.isPrivate; }
 
 private:
+    struct Paste {
+        QString text;
+        bool isPrivate = false;
+    };
+    void enqueue(const Paste &paste);
     void startNext();
 
     ClipboardMonitor &m_clipboard;
-    QQueue<QString> m_queue;
+    QQueue<Paste> m_queue;
+    Paste m_current;
     // Kept in English and translated when shown, so it follows a language switch.
     const char *m_problem = nullptr;
     bool m_typingAnimated = true;

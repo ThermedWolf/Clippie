@@ -6,6 +6,9 @@
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QtQml/qqmlextensionplugin.h>
+#ifdef Q_OS_LINUX
+#include <sys/resource.h>
+#endif
 
 #include "core/bar_controller.h"
 #include "core/history_model.h"
@@ -42,6 +45,18 @@ constexpr auto SettingsCommand = "settings";
 constexpr auto QuitCommand = "quit";
 // The app below needs a moment to get the keyboard back after the bar closes.
 constexpr int FocusReturnMs = 150;
+
+// A crash report holds the memory of the program, with the private copies in it, and
+// Linux may save it to disk.
+void leaveNoCrashReports() {
+#ifdef Q_OS_LINUX
+    // At 1, the kernel does not even start the program that collects crashes; at 0 it does.
+    // PR_SET_DUMPABLE would work too, but then the desktop portal refuses Clippie.
+    constexpr rlimit nothing{1, 1};
+    if (setrlimit(RLIMIT_CORE, &nothing) != 0)
+        qWarning("crash reports could not be turned off");
+#endif
+}
 
 QString socketName() {
 #ifdef Q_OS_WIN
@@ -94,6 +109,7 @@ QByteArray commandFromArguments(const QCoreApplication &app) {
 } // namespace
 
 int main(int argc, char *argv[]) {
+    leaveNoCrashReports();
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("clippie"));
     app.setApplicationVersion(QStringLiteral(CLIPPIE_VERSION));
@@ -156,7 +172,8 @@ int main(int argc, char *argv[]) {
         // As Tokens.qml picks it.
         devices.setAccent(settings.accentColor().isEmpty() ? theme.accent().name().toUpper() : settings.accentColor());
         devices.setDiscoverable(settings.discoverable());
-        clipboard.setReportsPrivate(settings.sharePrivate());
+        history.setKeepsPrivate(settings.keepPrivate());
+        clipboard.setReportsPrivate(settings.keepPrivate() || settings.sharePrivate());
         if (!settings.sharePrivate())
             devices.forgetPrivateCopy();
     };
@@ -177,7 +194,12 @@ int main(int argc, char *argv[]) {
         if (!late)
             clipboard.setTextWithoutSaving(text);
     });
-    QObject::connect(&clipboard, &ClipboardMonitor::privateTextCopied, &devices, &DeviceSync::sharePrivate);
+    QObject::connect(&clipboard, &ClipboardMonitor::privateTextCopied, &history, &HistoryModel::addPrivate);
+    QObject::connect(&clipboard, &ClipboardMonitor::privateTextCopied, &devices, [&](const QString &text) {
+        // Keeping them here is no permission to send them.
+        if (settings.sharePrivate())
+            devices.sharePrivate(text);
+    });
     QObject::connect(&devices, &DeviceSync::privateCopyReceived, &clipboard, [&](const QString &text) {
         if (!clipboard.paused())
             clipboard.setPrivateText(text);
@@ -202,18 +224,32 @@ int main(int argc, char *argv[]) {
         firewall.ask();
     QObject::connect(&shortcuts, &Shortcuts::barRequested, &bar, &BarController::toggleButtons);
     QObject::connect(&shortcuts, &Shortcuts::historyRequested, &bar, &BarController::toggleHistory);
+    const auto pasteAfter = [&paster](int delay, const QString &text, bool isPrivate) {
+        QTimer::singleShot(delay, &paster, [&paster, text, isPrivate] {
+            if (isPrivate)
+                paster.pastePrivate(text);
+            else
+                paster.paste(text);
+        });
+    };
     QObject::connect(&bar, &BarController::chosen, &clipboard, [&](int index) {
         const QString text = history.textAt(index);
+        const bool isPrivate = history.isPrivateAt(index);
         if (text.isEmpty())
             return;
-        clipboard.setText(text);
-        QTimer::singleShot(FocusReturnMs, &paster, [&paster, text] { paster.paste(text); });
+        // Either way it moves to the front.
+        if (isPrivate)
+            history.addPrivate(text);
+        else
+            clipboard.setText(text);
+        pasteAfter(FocusReturnMs, text, isPrivate);
     });
     QObject::connect(&shortcuts, &Shortcuts::pasteRequested, &paster, [&](int index) {
         const QString text = history.textAt(index);
+        const bool isPrivate = history.isPrivateAt(index);
         const int delay = bar.browsing() ? FocusReturnMs : 0;
         bar.close();
-        QTimer::singleShot(delay, &paster, [&paster, text] { paster.paste(text); });
+        pasteAfter(delay, text, isPrivate);
     });
     QObject::connect(&bar, &BarController::modeChanged, &shortcuts,
                      [&] { shortcuts.setCaughtArrows(bar.mode() == BarController::Buttons ? bar.usedArrows() : Qt::Edges()); });

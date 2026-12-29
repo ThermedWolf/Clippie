@@ -25,7 +25,9 @@ Commands and architecture are in `CLAUDE.md`.
 - Sync is automatic between devices the user added; there is no share button. A device is added only after someone accepts it on that device and then confirms the code on the asking one. Without that second step a stranger can pose as the device and accept itself.
 - A received copy is never passed on to a third device, and clearing the history stays on that device.
 - The firewall is only opened after the user agrees, in the bar at the first start or later in the settings. `Firewall` reads the rules of `ufw`, so it does not ask when the port is open already.
-- Private copies (marked by a password manager) are shared only when the user turns that on, and each device can be left out. They are never saved, never wait for a device that is away, and leave the receiving clipboard after 30 seconds. A connection can look alive while the other device sleeps, so Clippie sends an `offer` first and the text (`private`) only after a quick `want`. The receiver refuses a text that comes long after its `want`, in case it slept in between.
+- Private copies (marked by a password manager) are shared only when the user turns that on, and each device can be left out. They never wait for a device that is away, and leave the receiving clipboard after 30 seconds. A connection can look alive while the other device sleeps, so Clippie sends an `offer` first and the text (`private`) only after a quick `want`. The receiver refuses a text that comes long after its `want`, in case it slept in between.
+- Private copies made on a computer stay in its history until Clippie ends, unless the user turns that off. They exist only in memory (`PrivateCopies`): never write them to a file, also not encrypted. The history and the pop-up never get their text, only the length, which the user can hide. Received ones are not kept, and Android keeps none.
+- A private copy is pasted, never typed, and leaves the clipboard after 30 seconds. Choosing one in the history does not send it to other devices.
 - Copies a device missed go into its history only, never on its clipboard.
 - Copying every drag is off by default, since it replaces the clipboard with each selection. It rests while Clippie is paused.
 - Windows: accept only the left Alt key for Ctrl+Alt. AltGr is also delivered as Ctrl+Alt, and AltGr+5 types € on US-International. That is why shortcuts use a hook and not `RegisterHotKey`, which only probes for taken keys.
@@ -42,6 +44,7 @@ Commands and architecture are in `CLAUDE.md`.
 ## Traps
 
 - No answer from the running Clippie does not mean that none runs: on Windows a command only arrives once its main thread reads it. Only the lock file (`SingleInstance::becomeFirst`) decides whether a launch may start.
+- A crash report contains the private copies, so on Linux `main.cpp` sets `RLIMIT_CORE` to 1. To debug a crash, take that out of your own build. `PR_SET_DUMPABLE` is no replacement: the desktop portal then refuses Clippie.
 - Hyprland keeps the release of a mouse button from the app after a binding took the press. Whoever takes it must also send the release, or the drag never ends.
 - Windows: `setMask` also cuts off what is drawn, so `OverlayWindow` shrinks it only after the panel has closed.
 - Windows: a hook that answers slowly delays every key in every app, and Windows then drops it. Do nothing in it but decide and post to the main thread.

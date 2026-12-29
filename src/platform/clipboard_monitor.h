@@ -28,8 +28,8 @@ public:
     void setText(const QString &text);
     // For pasting: the text is already in the history and keeps its place there.
     void setTextWithoutSaving(const QString &text);
-    // A password from another device. It stays marked as private, and leaves the
-    // clipboard by itself, since the password manager cannot clear it here.
+    // A password from another device or from the history. It stays marked as private, and
+    // leaves the clipboard by itself, since no password manager clears it.
     void setPrivateText(const QString &text);
     // Copies marked as private are not even read unless this is on.
     void setReportsPrivate(bool reports) { m_reportsPrivate = reports; }
@@ -51,7 +51,7 @@ public:
 signals:
     void pausedChanged();
     void textCopied(const QString &text);
-    // Never to be saved.
+    // Never to be written to disk.
     void privateTextCopied(const QString &text);
     // `area` is where on the desktop the user dragged.
     void selectionCopied(const QString &text, const QRect &area);

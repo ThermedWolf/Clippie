@@ -162,7 +162,7 @@ SettingsSection {
         tokens: section.tokens
         Layout.fillWidth: true
         visible: section.devices.yours.count > 0
-        text: qsTr("Passwords and other copies that an app marks as private. They are never saved, and leave the other device's clipboard after %1 seconds.").arg(30)
+        text: qsTr("Passwords and other copies that an app marks as private. The other device never saves them, and clears them from its clipboard after %1 seconds.").arg(30)
         color: section.tokens.textMuted
         font.pixelSize: section.tokens.fontMeta
     }

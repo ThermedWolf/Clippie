@@ -23,6 +23,8 @@ Settings::Settings(const QString &path, QObject *parent) : QObject(parent), m_fi
     }
     setDiscoverable(m_file.value("discoverable", m_discoverable).toBool());
     setSharePrivate(m_file.value("sharePrivate", m_sharePrivate).toBool());
+    setKeepPrivate(m_file.value("keepPrivate", m_keepPrivate).toBool());
+    setShowPrivateLength(m_file.value("showPrivateLength", m_showPrivateLength).toBool());
     setCopyEveryDrag(m_file.value("copyEveryDrag", m_copyEveryDrag).toBool());
 }
 
@@ -91,6 +93,14 @@ void Settings::setHistoryKey(const QString &key) {
 
 void Settings::setSharePrivate(bool share) {
     store(m_sharePrivate, share, "sharePrivate");
+}
+
+void Settings::setKeepPrivate(bool keep) {
+    store(m_keepPrivate, keep, "keepPrivate");
+}
+
+void Settings::setShowPrivateLength(bool show) {
+    store(m_showPrivateLength, show, "showPrivateLength");
 }
 
 void Settings::setCopyEveryDrag(bool copy) {

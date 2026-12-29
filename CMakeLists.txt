@@ -25,6 +25,7 @@ qt_add_qml_module(clippie_core
         src/core/chord_tracker.h src/core/chord_tracker.cpp
         src/core/history_model.h src/core/history_model.cpp
         src/core/history_store.h src/core/history_store.cpp
+        src/core/private_copies.h src/core/private_copies.cpp
         src/core/private_file.h src/core/private_file.cpp
         src/core/release.h src/core/release.cpp
         src/core/settings.h src/core/settings.cpp
@@ -54,6 +55,7 @@ qt_add_qml_module(clippie_core
         src/qml/BarQuestion.qml
         src/qml/ButtonRow.qml
         src/qml/ClipCard.qml
+        src/qml/CopyDetails.qml
         src/qml/CopyFlight.qml
         src/qml/CopyPulse.qml
         src/qml/CopyArrival.qml
@@ -66,6 +68,7 @@ qt_add_qml_module(clippie_core
         src/qml/Dock.qml
         src/qml/FirewallQuestion.qml
         src/qml/GeneralSettings.qml
+        src/qml/HiddenText.qml
         src/qml/HintCard.qml
         src/qml/HistoryView.qml
         src/qml/KeyCap.qml

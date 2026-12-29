@@ -33,6 +33,10 @@ class Settings : public QObject {
     Q_PROPERTY(bool discoverable READ discoverable WRITE setDiscoverable NOTIFY changed)
     // Whether passwords and other private copies go to the user's devices.
     Q_PROPERTY(bool sharePrivate READ sharePrivate WRITE setSharePrivate NOTIFY changed)
+    // Whether private copies made here stay in the history until Clippie ends.
+    Q_PROPERTY(bool keepPrivate READ keepPrivate WRITE setKeepPrivate NOTIFY changed)
+    // Whether the history tells how many characters a private copy has.
+    Q_PROPERTY(bool showPrivateLength READ showPrivateLength WRITE setShowPrivateLength NOTIFY changed)
     // Whether dragging over text copies it without the keys held.
     Q_PROPERTY(bool copyEveryDrag READ copyEveryDrag WRITE setCopyEveryDrag NOTIFY changed)
     // The key that opens the bar and the one that opens the history, together with the
@@ -73,6 +77,10 @@ public:
     void setDiscoverable(bool discoverable);
     bool sharePrivate() const { return m_sharePrivate; }
     void setSharePrivate(bool share);
+    bool keepPrivate() const { return m_keepPrivate; }
+    void setKeepPrivate(bool keep);
+    bool showPrivateLength() const { return m_showPrivateLength; }
+    void setShowPrivateLength(bool show);
     bool copyEveryDrag() const { return m_copyEveryDrag; }
     void setCopyEveryDrag(bool copy);
 
@@ -103,5 +111,7 @@ private:
     QString m_historyKey = QStringLiteral("V");
     bool m_discoverable = true;
     bool m_sharePrivate = false;
+    bool m_keepPrivate = true;
+    bool m_showPrivateLength = true;
     bool m_copyEveryDrag = false;
 };

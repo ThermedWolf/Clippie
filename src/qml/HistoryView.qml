@@ -13,6 +13,7 @@ Item {
     required property Dock dock
     // What the window can hold.
     required property size room
+    required property bool showsPrivateLength
 
     readonly property bool grid: controller.mode === BarController.Grid
     readonly property bool upright: dock.upright
@@ -92,6 +93,7 @@ Item {
             tokens: view.tokens
             width: view.cardWidth
             height: view.cardHeight
+            showsLength: view.showsPrivateLength
             selected: ListView.isCurrentItem
             onClicked: view.controller.choose(index)
         }
@@ -129,6 +131,8 @@ Item {
             required property int index
             required property string preview
             required property date copiedAt
+            required property bool isPrivate
+            required property int privateLength
 
             width: gridList.cellWidth
             height: gridList.cellHeight
@@ -142,6 +146,9 @@ Item {
                 height: view.cardHeight
                 preview: cell.preview
                 copiedAt: cell.copiedAt
+                isPrivate: cell.isPrivate
+                privateLength: cell.privateLength
+                showsLength: view.showsPrivateLength
                 selected: cell.GridView.isCurrentItem
                 onClicked: view.controller.choose(cell.index)
             }

@@ -58,6 +58,8 @@ QtObject {
     // A button that shows only its icon.
     readonly property int iconButtonSize: 40
     readonly property int iconSize: 20
+    // The lock of a private copy, in line with body text.
+    readonly property int lockSize: 16
     // How wide a problem may be below those buttons.
     readonly property int uprightTextWidth: 160
     readonly property int settingHeight: 44

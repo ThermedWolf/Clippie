@@ -1,14 +1,13 @@
 import QtQuick
 
 // Shows where a paste goes: its card flies from `from` into the middle of the
-// window, and disappears there.
+// window, and disappears there. A private copy flies as its number.
 HintCard {
     id: flight
 
     required property rect from
     required property point target
 
-    readonly property bool numberOnly: preview === ""
     readonly property int endWidth: numberOnly ? tokens.numberCardSize : tokens.flightMinWidth
     readonly property int endHeight: numberOnly ? tokens.numberCardSize : tokens.flightMinHeight
 

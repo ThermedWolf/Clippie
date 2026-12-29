@@ -14,11 +14,12 @@ OverlayWindow {
     required property Shortcuts shortcuts
     required property string barKey
     required property string historyKey
+    required property bool showsPrivateLength
 
     readonly property int cardsShown: 5
     readonly property int digits: 9
     property bool opened: false
-    // { number, preview } for each copy in the pop-up.
+    // { number, preview, isPrivate, privateLength, copiedAt } for each copy in the pop-up.
     property var copies: []
     // The digits after those, as the user reads them: "6–9".
     property string olderDigits: ""
@@ -63,13 +64,18 @@ OverlayWindow {
         for (let number = 1; number <= Math.min(digits, history.count); ++number) {
             if (shortcuts.isTaken(String(number)))
                 continue;
-            if (number > cardsShown)
+            if (number > cardsShown) {
                 older.push(number);
-            else
-                shown.push({
-                    number: number,
-                    preview: history.data(history.index(number - 1, 0), HistoryModel.PreviewRole)
-                });
+                continue;
+            }
+            const copy = history.index(number - 1, 0);
+            shown.push({
+                number: number,
+                preview: history.data(copy, HistoryModel.PreviewRole),
+                isPrivate: history.data(copy, HistoryModel.IsPrivateRole),
+                privateLength: history.data(copy, HistoryModel.PrivateLengthRole),
+                copiedAt: history.data(copy, HistoryModel.CopiedAtRole)
+            });
         }
         copies = shown;
         olderDigits = older.length > 1 ? older[0] + "–" + older[older.length - 1] : older.join("");
@@ -165,6 +171,9 @@ OverlayWindow {
                             tokens: hints.tokens
                             number: modelData.number
                             preview: modelData.preview
+                            isPrivate: modelData.isPrivate
+                            privateLength: hints.showsPrivateLength ? modelData.privateLength : 0
+                            copiedAt: modelData.copiedAt
                             width: panel.cardWidth
                             height: panel.cardHeight
                         }

@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 
-// How Clippie starts and stops, and which language it speaks.
+// How Clippie starts and stops, which language it speaks and what it does with private copies.
 SettingsSection {
     id: page
 
@@ -57,6 +57,39 @@ SettingsSection {
         Layout.fillWidth: true
         visible: text !== ""
         text: page.autostart.failed ? qsTr("⚠ This could not be changed. Check your system's settings for startup apps.") : ""
+        font.pixelSize: page.tokens.fontMeta
+        color: page.tokens.textMuted
+    }
+    SettingSwitch {
+        objectName: "keepPrivateSwitch"
+        tokens: page.tokens
+        text: qsTr("Keep private copies until Clippie closes")
+        checked: page.settings.keepPrivate
+        Accessible.description: keepPrivateText.text
+        onToggled: page.settings.keepPrivate = checked
+    }
+    SettingsText {
+        id: keepPrivateText
+        tokens: page.tokens
+        Layout.fillWidth: true
+        text: qsTr("Passwords and other copies that an app marks as private. Your history shows them as dots. They are never saved to disk, and turning this off removes them.")
+        font.pixelSize: page.tokens.fontMeta
+        color: page.tokens.textMuted
+    }
+    SettingSwitch {
+        objectName: "showPrivateLengthSwitch"
+        tokens: page.tokens
+        enabled: page.settings.keepPrivate
+        text: qsTr("Show the length of private copies")
+        checked: page.settings.showPrivateLength
+        Accessible.description: showPrivateLengthText.text
+        onToggled: page.settings.showPrivateLength = checked
+    }
+    SettingsText {
+        id: showPrivateLengthText
+        tokens: page.tokens
+        Layout.fillWidth: true
+        text: qsTr("Helps you tell them apart. Turn it off if nobody should see how long a password is.")
         font.pixelSize: page.tokens.fontMeta
         color: page.tokens.textMuted
     }

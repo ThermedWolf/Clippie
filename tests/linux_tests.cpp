@@ -384,6 +384,27 @@ private slots:
         QVERIFY(logOf(directory).contains("send_key_state"));
     }
 
+    void pastesAPasswordWithoutTypingIt() {
+        QTemporaryDir directory;
+        ClipboardMonitor clipboard(nullptr, 300);
+        clipboard.setReportsPrivate(true);
+        QSignalSpy copied(&clipboard, &ClipboardMonitor::textCopied);
+        QSignalSpy secret(&clipboard, &ClipboardMonitor::privateTextCopied);
+        HyprlandPaster paster(clipboard, fakeHyprctl(directory, R"({"address":"0x1","class":"firefox"})"), "/bin/false");
+        paster.pastePrivate("hunter2");
+        QTRY_VERIFY(!paster.busy());
+        QCOMPARE(paster.problem(), QString()); // /bin/false would have failed.
+        QVERIFY(logOf(directory).contains("send_key_state") && !logOf(directory).contains("hunter2"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("hunter2"));
+        QVERIFY(!ClipboardMonitor::textToKeep(QGuiApplication::clipboard()->mimeData())); // Still marked.
+        QTRY_COMPARE(QGuiApplication::clipboard()->text(), QString());
+        QCOMPARE(copied.count() + secret.count(), 0);
+
+        paster.paste("short"); // The next one is typed again.
+        QTRY_VERIFY(!paster.busy());
+        QVERIFY(!paster.problem().isEmpty());
+    }
+
     void autostartWritesAndRemovesItsEntry() {
         QTemporaryDir directory;
         const QString folder = directory.filePath("new/autostart");

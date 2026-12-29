@@ -1,4 +1,5 @@
 #include <QClipboard>
+#include <QFile>
 #include <QGuiApplication>
 #include <QMimeData>
 #include <QProcess>
@@ -521,7 +522,7 @@ private slots:
         QTRY_COMPARE(editorText(), QStringLiteral("still works"));
     }
 
-    void privateCopiesAreNotSaved() {
+    void privateCopiesArePastedButNotSaved() {
         copy("public");
         copyPassword(L"hunter2");
         QTest::qWait(300);
@@ -531,8 +532,15 @@ private slots:
         receiver.setPrivateText("hunter4");
         QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("hunter4"));
         QTRY_COMPARE(QGuiApplication::clipboard()->text(), QString());
+        copyPassword(L"hunter5");
+        QTest::qWait(400);
         chord('1');
-        QTRY_COMPARE(editorText(), QStringLiteral("public"));
+        QTRY_COMPARE(editorText(), QStringLiteral("hunter5"));
+        QFile saved(m_profile.filePath("history.db"));
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        const QByteArray content = saved.readAll();
+        QVERIFY(content.contains("public") && !content.contains("hunter"));
+        copy("public"); // In front again, for the tests that follow.
     }
 
     void hoveringOpensTheBar() {

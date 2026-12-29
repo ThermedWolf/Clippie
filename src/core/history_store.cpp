@@ -71,11 +71,13 @@ bool HistoryStore::createSchema() {
     return true;
 }
 
-bool HistoryStore::add(const QString &text) {
-    // Strictly increasing, so two copies within one millisecond keep their order.
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    const QDateTime newest = newestCopy();
-    const qint64 copiedAt = newest.isValid() ? std::max(now, newest.toMSecsSinceEpoch() + 1) : now;
+QDateTime HistoryStore::momentAfter(const QDateTime &newest) {
+    const QDateTime now = QDateTime::currentDateTime();
+    return newest.isValid() ? std::max(now, newest.addMSecs(1)) : now;
+}
+
+bool HistoryStore::add(const QString &text, const QDateTime &after) {
+    const QDateTime copiedAt = momentAfter(std::max(newestCopy(), after));
 
     QSqlQuery insert(m_database);
     insert.prepare(QStringLiteral("INSERT INTO clips (id, text, hash, copied_at) VALUES (?, ?, ?, ?)"
@@ -83,7 +85,7 @@ bool HistoryStore::add(const QString &text) {
     insert.addBindValue(QUuid::createUuidV7().toString(QUuid::WithoutBraces));
     insert.addBindValue(text);
     insert.addBindValue(QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256));
-    insert.addBindValue(copiedAt);
+    insert.addBindValue(copiedAt.toMSecsSinceEpoch());
     if (!run(insert, "save copy"))
         return false;
 

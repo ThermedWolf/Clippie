@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "clipboard_monitor.h"
+
 namespace {
 constexpr int SlowestDelayMs = 12;
 constexpr int LongestTypingMs = 700;
@@ -10,9 +12,24 @@ constexpr int LongestTypingMs = 700;
 TextPaster::TextPaster(ClipboardMonitor &clipboard, QObject *parent) : QObject(parent), m_clipboard(clipboard) {}
 
 void TextPaster::paste(const QString &text) {
-    if (text.isEmpty())
+    enqueue({.text = text});
+}
+
+void TextPaster::pastePrivate(const QString &text) {
+    enqueue({.text = text, .isPrivate = true});
+}
+
+void TextPaster::placeOnClipboard(const QString &text) {
+    if (m_current.isPrivate)
+        m_clipboard.setPrivateText(text);
+    else
+        m_clipboard.setTextWithoutSaving(text);
+}
+
+void TextPaster::enqueue(const Paste &paste) {
+    if (paste.text.isEmpty())
         return;
-    m_queue.enqueue(text);
+    m_queue.enqueue(paste);
     if (!m_busy)
         startNext();
 }
@@ -28,10 +45,10 @@ int TextPaster::typingDelay(qsizetype length) {
 }
 
 void TextPaster::startNext() {
-    const QString text = m_queue.dequeue();
+    m_current = m_queue.dequeue();
     m_busy = true;
     emit busyChanged();
-    deliver(text);
+    deliver(m_current.text);
 }
 
 void TextPaster::finish(const char *problem) {
@@ -43,6 +60,7 @@ void TextPaster::finish(const char *problem) {
         startNext();
         return;
     }
+    m_current = {}; // No password stays behind here.
     m_busy = false;
     emit busyChanged();
 }

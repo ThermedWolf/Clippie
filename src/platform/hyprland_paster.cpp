@@ -6,7 +6,6 @@
 #include <QStandardPaths>
 #include <algorithm>
 
-#include "clipboard_monitor.h"
 #include "hyprctl.h"
 
 namespace {
@@ -83,7 +82,7 @@ void HyprlandPaster::deliverBy(Method method, const QString &text) {
     switch (method) {
     case Method::None:
         // Nowhere to paste: leave it on the clipboard for the user.
-        clipboard().setTextWithoutSaving(text);
+        placeOnClipboard(text);
         finish();
         return;
     case Method::Type:
@@ -110,7 +109,7 @@ void HyprlandPaster::type(const QString &text) {
 }
 
 void HyprlandPaster::pasteThroughClipboard(const QString &text, bool terminal) {
-    clipboard().setTextWithoutSaving(text);
+    placeOnClipboard(text);
     QTimer::singleShot(ClipboardSettleMs, this, [this, terminal] {
         const QString script = QString::fromLatin1(PasteScript).arg(terminal ? QStringLiteral("CTRL SHIFT") : QStringLiteral("CTRL"));
         Hyprctl::run(this, m_hyprctl, {"eval", script}, [this](bool pasted, const QByteArray &) {

@@ -241,6 +241,7 @@ OverlayWindow {
                 tokens: designTokens
                 history: window.history
                 controller: window.controller
+                showsPrivateLength: window.settings.showPrivateLength
 
                 Behavior on opacity {
                     NumberAnimation {
@@ -395,6 +396,7 @@ OverlayWindow {
         shortcuts: window.shortcuts
         barKey: window.settings.barKey
         historyKey: window.settings.historyKey
+        showsPrivateLength: window.settings.showPrivateLength
     }
     Connections {
         target: window.shortcuts

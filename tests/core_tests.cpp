@@ -141,6 +141,78 @@ private slots:
         QVERIFY(store.recent().isEmpty());
     }
 
+    void privateCopiesStayInMemoryOnly() {
+        const QString path = newPath();
+        const QString secret = "hunter2 😀";
+        {
+            HistoryStore store;
+            QVERIFY(store.open(path));
+            HistoryModel model(store);
+            QAbstractItemModelTester tester(&model);
+            QSignalSpy added(&model, &HistoryModel::added);
+            model.add("one");
+            model.addPrivate(secret);
+            model.add("two");
+            QCOMPARE(added.count(), 3);
+            QCOMPARE(model.count(), 3);
+            QCOMPARE(model.textAt(1), secret);
+            QVERIFY(model.isPrivateAt(1) && !model.isPrivateAt(0) && !model.isPrivateAt(3));
+            const QModelIndex row = model.index(1);
+            QCOMPARE(row.data(HistoryModel::PreviewRole).toString(), QString());
+            QCOMPARE(row.data(Qt::DisplayRole).toString(), QString());
+            QCOMPARE(row.data(HistoryModel::PrivateLengthRole).toInt(), 9); // The emoji is one.
+
+            model.addPrivate(secret);
+            QCOMPARE(model.count(), 3);
+            QCOMPARE(model.textAt(0), secret);
+            QCOMPARE(previews(store), QStringList({"two", "one"}));
+
+            QDirIterator files(m_directory.path(), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+            while (files.hasNext()) {
+                QFile file(files.next());
+                QVERIFY(file.open(QIODevice::ReadOnly));
+                QVERIFY2(!file.readAll().contains("hunter2"), qPrintable(file.fileName()));
+            }
+        }
+        HistoryStore reopened;
+        QVERIFY(reopened.open(path));
+        QCOMPARE(HistoryModel(reopened).count(), 2);
+    }
+
+    void clearingAndTurningOffRemovePrivateCopies() {
+        HistoryStore store;
+        QVERIFY(store.open(newPath()));
+        HistoryModel model(store, 20);
+        model.add("old");
+        model.addPrivate("hunter2");
+        model.clear();
+        QCOMPARE(model.count(), 0);
+        model.undoClear();
+        QCOMPARE(model.textAt(0), QStringLiteral("hunter2"));
+        model.clear();
+        model.addPrivate("hunter3");
+        model.add("new");
+        QTRY_VERIFY(!model.canUndoClear());
+        QCOMPARE(model.count(), 2);
+        QCOMPARE(model.textAt(1), QStringLiteral("hunter3"));
+
+        model.setKeepsPrivate(false);
+        model.addPrivate("hunter4");
+        model.setKeepsPrivate(true);
+        QCOMPARE(model.count(), 1);
+        QCOMPARE(model.textAt(0), QStringLiteral("new"));
+    }
+
+    void onlySoManyPrivateCopiesAreKept() {
+        HistoryStore store;
+        QVERIFY(store.open(newPath()));
+        HistoryModel model(store);
+        for (int i = 0; i <= PrivateCopies::MaxCopies; ++i)
+            model.addPrivate(QString::number(i));
+        QCOMPARE(model.count(), PrivateCopies::MaxCopies);
+        QCOMPARE(model.textAt(model.count() - 1), QStringLiteral("1"));
+    }
+
     void settingsSurviveARestart() {
         const QString path = m_directory.filePath("settings.ini");
         {
@@ -160,6 +232,9 @@ private slots:
             settings.setHistoryKey("down"); // The default of the other key.
             QVERIFY(!settings.sharePrivate()); // Passwords stay here until the user decides otherwise.
             settings.setSharePrivate(true);
+            QVERIFY(settings.keepPrivate() && settings.showPrivateLength());
+            settings.setKeepPrivate(false);
+            settings.setShowPrivateLength(false);
             QVERIFY(!settings.copyEveryDrag());
             settings.setCopyEveryDrag(true);
         }
@@ -174,6 +249,7 @@ private slots:
         QCOMPARE(reopened.barKey(), QStringLiteral("Space"));
         QCOMPARE(reopened.historyKey(), QStringLiteral("Down"));
         QVERIFY(reopened.sharePrivate() && reopened.copyEveryDrag());
+        QVERIFY(!reopened.keepPrivate() && !reopened.showPrivateLength());
     }
 
     void aRequestWaitsForTheHistoryToClose() {

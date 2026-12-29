@@ -4,6 +4,7 @@
 #include <QTemporaryDir>
 #include <QtQml/qqmlextensionplugin.h>
 #include <QtTest>
+#include <functional>
 #include <memory>
 
 #include "bar_controller.h"
@@ -607,6 +608,49 @@ private slots:
         QCOMPARE(bar.warnings, QStringList());
     }
 
+    void privateCopiesStayHiddenEverywhere() {
+        Bar bar(1);
+        QVERIFY(QTest::qWaitForWindowExposed(bar.window));
+        bar.history->addPrivate("hunter2");
+        auto *hints = bar.window->findChild<OverlayWindow *>("keyHints");
+        const auto hint = [&] { return findVisual(hints->contentItem(), "hint-1"); };
+        const auto details = [](QQuickItem *card) { return findVisual(card, "copyDetails")->property("text").toString(); };
+        // Everything written on a card, whether it shows or not.
+        const std::function<QString(QQuickItem *)> textsOf = [&](QQuickItem *item) {
+            QString texts = item->property("text").toString() + item->property("preview").toString();
+            for (QQuickItem *child : item->childItems())
+                texts += u'|' + textsOf(child);
+            return texts;
+        };
+
+        emit bar.shortcuts.keysHeld({});
+        QVERIFY(findVisual(hint(), "hiddenText")->isVisible());
+        QVERIFY(details(hint()).startsWith("7 characters · "));
+        QVERIFY(!textsOf(hints->contentItem()).contains("hunter2"));
+        emit bar.shortcuts.copyPicked(0, QRect(100, 200, 400, 300));
+        QVERIFY(findVisual(hints->contentItem(), "pasteFlight")->property("numberOnly").toBool());
+        QTRY_VERIFY(!hints->isVisible());
+
+        const auto firstCard = [&](const char *list) {
+            QQuickItem *card = nullptr;
+            QMetaObject::invokeMethod(bar.item(list), "itemAtIndex", Q_RETURN_ARG(QQuickItem *, card), Q_ARG(int, 0));
+            return card;
+        };
+        bar.controller.toggleHistory();
+        QTRY_VERIFY(firstCard("rowList") && findVisual(firstCard("rowList"), "hiddenText")->isVisible());
+        QVERIFY(details(firstCard("rowList")).startsWith("7 characters · "));
+        bar.settings.setShowPrivateLength(false);
+        QVERIFY(!details(firstCard("rowList")).contains("character") && !details(firstCard("rowList")).isEmpty());
+        QVERIFY(!textsOf(bar.window->contentItem()).contains("hunter2"));
+        bar.controller.moveDown();
+        QTRY_VERIFY(firstCard("gridList") && findVisual(firstCard("gridList"), "hiddenText")->isVisible());
+        QVERIFY(!details(firstCard("gridList")).contains("character"));
+        bar.controller.close();
+        emit bar.shortcuts.keysHeld({});
+        QVERIFY(!details(hint()).contains("character") && !details(hint()).isEmpty());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
     void withoutCopiesTheHeldKeysStillExplainThemselves() {
         Bar bar(0);
         emit bar.shortcuts.keysHeld({});
@@ -683,6 +727,10 @@ private slots:
         QCOMPARE(bar.settings.language(), QStringLiteral("nl"));
         Bar::click(window, find("autostartSwitch"));
         QVERIFY(bar.autostart.enabled());
+        Bar::click(window, find("showPrivateLengthSwitch"));
+        QVERIFY(!bar.settings.showPrivateLength());
+        Bar::click(window, find("keepPrivateSwitch"));
+        QVERIFY(!bar.settings.keepPrivate() && !find("showPrivateLengthSwitch")->isEnabled());
         openTab(window, "tab-appearance");
         Bar::click(window, find("barSide-right"));
         QCOMPARE(bar.settings.barSide(), Qt::RightEdge);

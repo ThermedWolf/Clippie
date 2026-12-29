@@ -1,6 +1,5 @@
 #include "windows_paster.h"
 
-#include "clipboard_monitor.h"
 
 namespace {
 // The app has to see the shortcut keys go up before any letter arrives.
@@ -22,7 +21,7 @@ void WindowsPaster::deliverTo(const WindowsInput::ActiveApp &app, const QString 
     using Kind = WindowsInput::ActiveApp::Kind;
     if (app.kind == Kind::None) {
         // Nowhere to paste: leave it on the clipboard for the user.
-        clipboard().setTextWithoutSaving(text);
+        placeOnClipboard(text);
         finish();
     } else if (app.kind == Kind::Ordinary && !app.outOfReach && typingAnimated() && isOneShortLine(text)) {
         m_target = app.window;
@@ -54,7 +53,7 @@ void WindowsPaster::typeNext() {
 }
 
 void WindowsPaster::pasteThroughClipboard(const WindowsInput::ActiveApp &app, const QString &text) {
-    clipboard().setTextWithoutSaving(text);
+    placeOnClipboard(text);
     QTimer::singleShot(ClipboardSettleMs, this, [this, app] {
         const bool pasted = GetForegroundWindow() == app.window && WindowsInput::pasteClipboard(app);
         finish(pasted ? nullptr : QT_TR_NOOP("The text could not be pasted. It is on your clipboard."));
