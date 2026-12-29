@@ -13,6 +13,8 @@
 
 #include "autostart.h"
 #include "clipboard_monitor.h"
+#include "history_key.h"
+#include "history_store.h"
 #include "theme.h"
 #include "windows_field.h"
 #include "windows_shortcuts.h"
@@ -542,7 +544,15 @@ private slots:
         QFile saved(m_profile.filePath("history.db"));
         QVERIFY(saved.open(QIODevice::ReadOnly));
         const QByteArray content = saved.readAll();
-        QVERIFY(content.contains("public") && !content.contains("hunter"));
+        QVERIFY(!content.contains("public") && !content.contains("hunter")); // Encrypted.
+        HistoryStore history;
+        QVERIFY(history.open(saved.fileName(), [this](bool) { return historyKey(m_profile.path(), false); }));
+        QVERIFY(history.isEncrypted());
+        QStringList copies;
+        for (const ClipSummary &clip : history.recent())
+            copies.append(clip.preview);
+        QVERIFY(copies.contains("public"));
+        QVERIFY(copies.filter("hunter").isEmpty());
         copy("public"); // In front again, for the tests that follow.
     }
 
