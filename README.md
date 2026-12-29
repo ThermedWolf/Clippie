@@ -29,7 +29,7 @@ These are the default shortcuts. The keys you hold and the keys that open the ba
 |---|---|
 | Hold `Ctrl+Alt` and drag | Copy the selected text on release |
 | Hold `Ctrl+Alt` | Show the latest copies and what to press |
-| `Ctrl+Alt+1` … `9` | Paste the most recent copy, the second most recent, and so on, once you let go of the keys |
+| `Ctrl+Alt+1` … `9` | Paste the most recent copy, the second most recent, and so on. You can keep the keys held for the next one |
 | `Ctrl+Alt+↓` | Open or close the bar |
 | `Ctrl+Alt+V` | Open or close the history |
 | `←` / `→` | Select a newer or older copy |
@@ -122,7 +122,7 @@ Changing the key means removing the app from the phone first, which also removes
 
 ### Other Linux
 
-Needs CMake, Ninja, a C++20 compiler, Qt 6.9 or newer, OpenSSL 3 or newer, `layer-shell-qt` and `kguiaddons`. The typing animation uses `wtype`; without it, text is pasted at once.
+Needs CMake, Ninja, a C++20 compiler, Qt 6.9 or newer, OpenSSL 3 or newer, `layer-shell-qt`, `kguiaddons`, `libxkbcommon` and `wayland`.
 
 ```bash
 bin/install    # builds, then installs into ~/.local with an app menu entry

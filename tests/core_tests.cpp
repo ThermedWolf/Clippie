@@ -411,36 +411,32 @@ private slots:
         using Action = ChordTracker::Action;
         const auto chord = ChordTracker::Ctrl | ChordTracker::Alt;
         ChordTracker tracker;
-        QCOMPARE(tracker.press('V', {}, 0).action, Action::None); // No keys set yet.
+        QCOMPARE(tracker.press('V', {}).action, Action::None); // No keys set yet.
         tracker.setKeys(chord, 'V', ChordTracker::DownKey, {'3'});
 
-        QCOMPARE(tracker.press('V', ChordTracker::Ctrl, 0).action, Action::None);
-        QVERIFY(!tracker.press('V', chord | ChordTracker::Shift, 0).swallow);
-        QVERIFY(!tracker.press('1', chord | ChordTracker::AltGr, 0).swallow);
-        QVERIFY(!tracker.press('3', chord, 0).swallow); // Belongs to another program.
-        QVERIFY(!tracker.press('X', chord, 0).swallow);
-        QCOMPARE(tracker.press(ChordTracker::DragKey, chord, 0).action, Action::StartDrag);
-        QCOMPARE(tracker.press(ChordTracker::DownKey, chord, 0).action, Action::OpenBar);
-        QCOMPARE(tracker.press('V', chord, 0).action, Action::OpenHistory);
-        const auto repeat = tracker.press('V', {}, 0);
+        QCOMPARE(tracker.press('V', ChordTracker::Ctrl).action, Action::None);
+        QVERIFY(!tracker.press('V', chord | ChordTracker::Shift).swallow);
+        QVERIFY(!tracker.press('1', chord | ChordTracker::AltGr).swallow);
+        QVERIFY(!tracker.press('3', chord).swallow); // Belongs to another program.
+        QVERIFY(!tracker.press('X', chord).swallow);
+        QCOMPARE(tracker.press(ChordTracker::DragKey, chord).action, Action::StartDrag);
+        QCOMPARE(tracker.press(ChordTracker::DownKey, chord).action, Action::OpenBar);
+        QCOMPARE(tracker.press('V', chord).action, Action::OpenHistory);
+        const auto repeat = tracker.press('V', {});
         QVERIFY(repeat.swallow && repeat.action == Action::None);
         QVERIFY(tracker.release('V') && !tracker.release('V'));
     }
 
-    void pastesWaitForTheKeysToGoUp() {
+    void eachDigitPastesOnce() {
+        using Action = ChordTracker::Action;
         const auto chord = ChordTracker::Ctrl | ChordTracker::Alt;
         ChordTracker tracker;
         tracker.setKeys(chord, 'V', ChordTracker::DownKey, {});
-        tracker.press('2', chord, 0);
-        tracker.release('2');
-        tracker.press('1', chord, 0);
-        QCOMPARE(tracker.modifiersChanged(ChordTracker::Ctrl, 50), QList<int>());
-        QCOMPARE(tracker.modifiersChanged({}, 60), QList<int>({1, 0}));
-        QCOMPARE(tracker.modifiersChanged({}, 70), QList<int>());
-
-        tracker.release('1');
-        tracker.press('1', chord, 0);
-        QCOMPARE(tracker.modifiersChanged({}, ChordTracker::LongestWaitMs + 1), QList<int>());
+        QCOMPARE(tracker.press('2', chord).action, Action::Paste);
+        QCOMPARE(tracker.press('2', chord).action, Action::None); // A repeat.
+        QCOMPARE(tracker.press('1', chord).action, Action::Paste); // Without letting go.
+        QVERIFY(tracker.release('2'));
+        QCOMPARE(tracker.press('2', chord).action, Action::Paste);
     }
 
     void hoverOpensAndLeavingCloses() {
@@ -602,21 +598,21 @@ private slots:
         using Action = ChordTracker::Action;
         ChordTracker tracker;
         tracker.setKeys(ChordTracker::Ctrl | ChordTracker::Alt, 'V', ChordTracker::DownKey, {});
-        QVERIFY(!tracker.press(ChordTracker::DownKey, {}, 0).swallow);
+        QVERIFY(!tracker.press(ChordTracker::DownKey, {}).swallow);
         tracker.setCaughtArrows(Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge);
         for (int repeat = 0; repeat < 2; ++repeat)
-            QCOMPARE(tracker.press(ChordTracker::LeftKey, {}, 0).action, Action::MoveInBar);
-        QVERIFY(!tracker.press(ChordTracker::RightKey, ChordTracker::Shift, 0).swallow);
-        QVERIFY(!tracker.press(ChordTracker::UpKey, {}, 0).swallow); // Not one of those asked for.
-        QVERIFY(!tracker.press('A', {}, 0).swallow);
+            QCOMPARE(tracker.press(ChordTracker::LeftKey, {}).action, Action::MoveInBar);
+        QVERIFY(!tracker.press(ChordTracker::RightKey, ChordTracker::Shift).swallow);
+        QVERIFY(!tracker.press(ChordTracker::UpKey, {}).swallow); // Not one of those asked for.
+        QVERIFY(!tracker.press('A', {}).swallow);
         tracker.setCaughtArrows({});
         QVERIFY(tracker.release(ChordTracker::LeftKey)); // The app never saw it go down.
-        QVERIFY(!tracker.press(ChordTracker::LeftKey, {}, 0).swallow);
+        QVERIFY(!tracker.press(ChordTracker::LeftKey, {}).swallow);
 
         tracker.setCaughtArrows(Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge); // While the user holds the key to scroll.
-        QVERIFY(!tracker.press(ChordTracker::DownKey, {}, 0, true).swallow);
+        QVERIFY(!tracker.press(ChordTracker::DownKey, {}, true).swallow);
         QVERIFY(!tracker.release(ChordTracker::DownKey));
-        QVERIFY(tracker.press(ChordTracker::DownKey, {}, 0).swallow);
+        QVERIFY(tracker.press(ChordTracker::DownKey, {}).swallow);
     }
 
     void selectionStaysInRange() {

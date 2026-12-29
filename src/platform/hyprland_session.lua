@@ -23,8 +23,6 @@ local function place_of(modifier, key)
   return modifier .. key:sub(-2)
 end
 
-local waiting = {}
-local held = {}
 local drag_start
 -- The modifiers told to a terminal for the drag that is going on now.
 local drag_modifiers
@@ -237,14 +235,10 @@ function clippie.start(options)
   chord(options.history.name, options.history.key, "clipboard history", function() send("history") end)
   chord(options.bar.name, options.bar.key, "open the bar", function() send("bar") end)
 
-  -- Letters typed while the modifiers are down would act as shortcuts, so a
-  -- paste is only announced once all of them are up. Digits go by key position:
-  -- with Shift held, the "1" key no longer types a 1.
+  -- Digits go by key position: with Shift held, the "1" key no longer types a 1.
   for number = 1, 9 do
     chord(tostring(number), "code:" .. (number + 9), "paste copy " .. number, function()
-      table.insert(waiting, number)
-      for _, modifier in ipairs(options.modifiers) do held[modifier] = true end
-      send("pick " .. number .. active_area())
+      send("paste " .. number .. active_area())
       -- The pop-up closes itself for this, so it needs no release.
       if hold then hold.announced = false end
       end_hold()
@@ -262,16 +256,6 @@ function clippie.start(options)
         pressed[place] = nil
         modifiers_changed(options)
       end, { release = true, locked = true, submap_universal = true })
-    end
-  end
-  for _, modifier in ipairs(options.modifiers) do
-    for _, key in ipairs(key_names[modifier]) do
-      on_release(key, function()
-        held[modifier] = nil
-        if next(held) then return end
-        for _, number in ipairs(waiting) do send("paste " .. number) end
-        waiting = {}
-      end)
     end
   end
 

@@ -107,8 +107,7 @@ HyprlandShortcuts::HyprlandShortcuts(const QString &hyprctl, const QString &even
     : Shortcuts(parent), m_hyprctl(hyprctl), m_eventSocket(eventSocket) {
     if (m_hyprctl.isEmpty()) {
         m_hyprctl = Hyprctl::executable();
-        m_eventSocket = qEnvironmentVariable("XDG_RUNTIME_DIR") + "/hypr/"
-                      + qEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE") + "/.socket2.sock";
+        m_eventSocket = Hyprctl::socket(QStringLiteral(".socket2.sock"));
     }
     if (m_hyprctl.isEmpty())
         return;
@@ -210,18 +209,14 @@ void HyprlandShortcuts::handleMessage(const QByteArray &message) {
         emit historyRequested();
     } else if (name == "bar") {
         emit barRequested();
-    } else if (name == "paste" && words.size() == 2) {
-        const int number = words.at(1).toInt();
-        if (number >= 1 && number <= PasteShortcuts)
-            emit pasteRequested(number - 1);
     } else if (name == "hold" && words.size() == 5) {
         emit keysHeld(areaIn(words));
     } else if (name == "release") {
         emit keysReleased();
-    } else if (name == "pick" && words.size() == 6) {
+    } else if (name == "paste" && words.size() == 6) {
         const int number = words.at(1).toInt();
         if (number >= 1 && number <= PasteShortcuts)
-            emit copyPicked(number - 1, areaIn(words));
+            emit pasteRequested(number - 1, areaIn(words));
     } else if (name == "arrow" && words.size() == 2) {
         for (const Arrow &arrow : Arrows)
             if (words.at(1) == arrow.name)

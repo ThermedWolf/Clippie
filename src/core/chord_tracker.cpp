@@ -1,7 +1,5 @@
 #include "chord_tracker.h"
 
-#include <utility>
-
 namespace {
 
 Qt::Edges directionOf(int key) {
@@ -26,10 +24,9 @@ void ChordTracker::setKeys(Modifiers chord, int historyKey, int barKey, const QS
     m_historyKey = historyKey;
     m_barKey = barKey;
     m_taken = taken;
-    m_waiting.clear();
 }
 
-ChordTracker::Outcome ChordTracker::press(int key, Modifiers held, qint64 now, bool wasDown) {
+ChordTracker::Outcome ChordTracker::press(int key, Modifiers held, bool wasDown) {
     if (!held && !wasDown && (m_caughtArrows & directionOf(key))) {
         m_swallowed << key;
         return {Action::MoveInBar, true};
@@ -48,19 +45,10 @@ ChordTracker::Outcome ChordTracker::press(int key, Modifiers held, qint64 now, b
     } else if (key == m_barKey) {
         action = Action::OpenBar;
     } else if (key >= '1' && key <= '9') {
-        action = Action::QueuePaste;
-        m_waiting << key - '1';
-        m_waitingSince = now;
+        action = Action::Paste;
     } else {
         return {};
     }
     m_swallowed << key;
     return {action, true};
-}
-
-QList<int> ChordTracker::modifiersChanged(Modifiers held, qint64 now) {
-    if (held & m_chord)
-        return {};
-    const QList<int> pastes = std::exchange(m_waiting, {});
-    return now - m_waitingSince <= LongestWaitMs ? pastes : QList<int>();
 }

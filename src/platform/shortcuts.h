@@ -35,7 +35,7 @@ public:
     // keyboard. Only for as long as the hovered bar can use them. Each is named by
     // the edge it points to.
     void setCaughtArrows(Qt::Edges arrows);
-    // Whether copyPicked() aims at the text cursor or input field instead of the
+    // Whether pasteRequested() aims at the text cursor or input field instead of the
     // whole window, on desktops where apps tell where that is.
     void setAimsAtField(bool aims) { m_aimsAtField = aims; }
     // What a key is called on the user's keyboard: a modifier such as "CTRL", or one
@@ -51,15 +51,14 @@ signals:
     void problemChanged();
     void barRequested();
     void historyRequested();
-    void pasteRequested(int index);
+    // The text goes to the middle of `target`, on the desktop: a window, or the place in
+    // it where the user types. It is empty when there is none.
+    void pasteRequested(int index, const QRect &target);
     // The keys have been held for a while without anything else. `target` is the
     // window the user works in, on the desktop, or empty when there is none.
     void keysHeld(const QRect &target);
     // After keysHeld(): they were let go, or the pointer moved.
     void keysReleased();
-    // A digit went down. pasteRequested() always follows, once the keys are let go. The text
-    // goes to the middle of `target`: a window, or the place in it where the user types.
-    void copyPicked(int index, const QRect &target);
     void leftPressed();
     void rightPressed();
     void upPressed();

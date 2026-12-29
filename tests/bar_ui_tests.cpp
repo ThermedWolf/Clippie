@@ -105,11 +105,6 @@ struct Bar {
         auto *loader = item("settingsLoader");
         return loader ? qobject_cast<QQuickWindow *>(loader->property("item").value<QObject *>()) : nullptr;
     }
-    // A digit goes down, and then the keys go up.
-    void paste(int index, const QRect &target) {
-        emit shortcuts.copyPicked(index, target);
-        emit shortcuts.pasteRequested(index);
-    }
     void click(const char *name) const { click(window, item(name)); }
     static void click(QQuickWindow *window, QQuickItem *target) {
         const QPointF centre = target->mapToScene({target->width() / 2, target->height() / 2});
@@ -684,7 +679,7 @@ private slots:
         QVERIFY(findVisual(hint(), "hiddenText")->isVisible());
         QVERIFY(details(hint()).startsWith("7 characters · "));
         QVERIFY(!textsOf(hints->contentItem()).contains("hunter2"));
-        bar.paste(0, QRect(100, 200, 400, 300));
+        emit bar.shortcuts.pasteRequested(0, QRect(100, 200, 400, 300));
         QVERIFY(!findVisual(hints->contentItem(), "pasteLetters")); // Its letters are for nobody to see.
         QVERIFY(findVisual(hints->contentItem(), "pasteFlight")->property("numberOnly").toBool());
         QTRY_VERIFY(!hints->isVisible());
@@ -725,7 +720,7 @@ private slots:
         const auto letters = [&] { return allVisual(hints->contentItem(), "flyingLetter"); };
         const auto middle = [](QQuickItem *letter) { return letter->mapToScene({letter->width() / 2, letter->height() / 2}); };
         // Out of the bar, to the middle of the window.
-        bar.paste(1, target);
+        emit bar.shortcuts.pasteRequested(1, target);
         QVERIFY(hints->isVisible() && !findVisual(hints->contentItem(), "pasteFlight"));
         QCOMPARE(letters().size(), 5); // "clip 2"
         QCOMPARE(letters().constLast()->property("text").toString(), QStringLiteral("2"));
@@ -738,17 +733,11 @@ private slots:
         QTRY_COMPARE(findVisual(hints->contentItem(), "hintsPanel")->opacity(), 1.0);
         QQuickItem *card = findVisual(hints->contentItem(), "hint-1");
         const QRectF place = card->mapRectToScene(card->property("textArea").toRectF());
-        emit bar.shortcuts.copyPicked(0, target);
-        emit bar.shortcuts.copyPicked(1, target); // A second one, without letting go.
-        // Nothing is pasted before the keys go up, so nothing flies either.
-        QTest::qWait(200);
-        QVERIFY(letters().isEmpty());
-        QCOMPARE(findVisual(hints->contentItem(), "hintsPanel")->opacity(), 1.0);
-        emit bar.shortcuts.pasteRequested(0);
+        emit bar.shortcuts.pasteRequested(0, target);
         QCOMPARE(letters().size(), 5);
         for (QQuickItem *letter : letters())
             QVERIFY(place.adjusted(-1, -1, 1, 1).contains(middle(letter)));
-        emit bar.shortcuts.pasteRequested(1);
+        emit bar.shortcuts.pasteRequested(1, target); // A second one, without letting go.
         QCOMPARE(letters().size(), 10);
         QTRY_VERIFY(!hints->isVisible());
         QVERIFY(letters().isEmpty());
@@ -760,7 +749,7 @@ private slots:
         QTRY_COMPARE(findVisual(hints->contentItem(), "hintsPanel")->opacity(), 1.0);
         card = findVisual(hints->contentItem(), "hint-1");
         const QRectF cardPlace(card->mapToScene({0, 0}), card->size());
-        bar.paste(0, target);
+        emit bar.shortcuts.pasteRequested(0, target);
         // Only what the card shows of it flies.
         QVERIFY(letters().size() > 30 && letters().size() <= 60);
         for (QQuickItem *letter : letters())
@@ -772,8 +761,8 @@ private slots:
         QTRY_VERIFY(!hints->isVisible());
 
         // A short text is done before a long one that left earlier.
-        bar.paste(0, target);
-        bar.paste(1, target);
+        emit bar.shortcuts.pasteRequested(0, target);
+        emit bar.shortcuts.pasteRequested(1, target);
         QCOMPARE(letters().size(), 61);
         QTRY_COMPARE(letters().size(), 60);
         QTRY_VERIFY(!hints->isVisible());
@@ -788,7 +777,7 @@ private slots:
         const auto flight = [&] { return findVisual(hints->contentItem(), "pasteFlight"); };
         const auto middle = [&] { return flight()->mapToScene({flight()->width() / 2, flight()->height() / 2}); };
         // Before the pop-up: only the number, out of the bar.
-        bar.paste(1, target);
+        emit bar.shortcuts.pasteRequested(1, target);
         QVERIFY(hints->isVisible() && flight());
         QCOMPARE(flight()->property("number").toInt(), 2);
         QCOMPARE(flight()->property("preview").toString(), QString());
@@ -804,18 +793,18 @@ private slots:
         QTRY_COMPARE(findVisual(hints->contentItem(), "hintsPanel")->opacity(), 1.0);
         QQuickItem *card = findVisual(hints->contentItem(), "hint-1");
         const QPointF place = card->mapToScene({0, 0});
-        bar.paste(0, target);
+        emit bar.shortcuts.pasteRequested(0, target);
         QCOMPARE(flight()->property("preview").toString(), QStringLiteral("clip 3"));
         QCOMPARE(flight()->property("from").toRectF().topLeft(), place);
         QCOMPARE(card->opacity(), 0.0);
-        bar.paste(1, target);
+        emit bar.shortcuts.pasteRequested(1, target);
         QTRY_VERIFY(!hints->isVisible());
         QVERIFY(!flight());
 
-        bar.paste(5, target); // There is no sixth copy.
-        bar.paste(0, {}); // No window to fly to.
+        emit bar.shortcuts.pasteRequested(5, target); // There is no sixth copy.
+        emit bar.shortcuts.pasteRequested(0, {}); // No window to fly to.
         bar.settings.setAnimatePaste(false);
-        bar.paste(0, target);
+        emit bar.shortcuts.pasteRequested(0, target);
         QVERIFY(!hints->isVisible());
         QCOMPARE(bar.warnings, QStringList());
     }

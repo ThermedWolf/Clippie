@@ -3,14 +3,13 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QStandardPaths>
 #include <algorithm>
 
 #include "hyprctl.h"
 
 namespace {
 
-constexpr int TypingLimitMs = 5000;
+constexpr int ReplyLimitMs = 1000;
 // Lets the compositor see the new clipboard before the app is told to paste it.
 constexpr int ClipboardSettleMs = 40;
 
@@ -21,6 +20,13 @@ hl.timer(function()
   key.state = "up"
   hl.dispatch(hl.dsp.send_key_state(key))
 end, { timeout = 50, type = "oneshot" }))";
+
+// Presses one key, unless the user has gone to another window meanwhile.
+constexpr auto TypeScript = R"(/eval local window = hl.get_active_window()
+if not window or window.address ~= "%1" then error("another window") end
+for _, state in ipairs({ "down", "up" }) do
+  hl.dispatch(hl.dsp.send_key_state({ mods = "%2", key = "code:%3", state = state }))
+end)";
 
 bool isTerminal(const QJsonObject &window) {
     // Omarchy tags every terminal; tags added by a rule end in "*".
@@ -36,27 +42,24 @@ bool isTerminal(const QJsonObject &window) {
 
 } // namespace
 
-HyprlandPaster::HyprlandPaster(ClipboardMonitor &clipboard, const QString &hyprctl, const QString &wtype, QObject *parent)
-    : TextPaster(clipboard, parent), m_hyprctl(hyprctl.isEmpty() ? Hyprctl::executable() : hyprctl),
-      m_wtype(wtype.isEmpty() ? QStandardPaths::findExecutable(QStringLiteral("wtype")) : wtype) {
-    m_typingLimit.setSingleShot(true);
-    m_typingLimit.setInterval(TypingLimitMs);
-    connect(&m_typingLimit, &QTimer::timeout, &m_typing, &QProcess::kill);
-    connect(&m_typing, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
-        m_typingLimit.stop();
-        const bool typed = code == 0 && status == QProcess::NormalExit;
-        finish(typed ? nullptr : QT_TR_NOOP("The text could not be typed completely."));
-    });
-    connect(&m_typing, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error != QProcess::FailedToStart)
-            return;
-        m_typingLimit.stop();
-        finish(QT_TR_NOOP("The text could not be typed."));
-    });
+HyprlandPaster::Session HyprlandPaster::runningSession() {
+    return {Hyprctl::executable(), Hyprctl::socket(QStringLiteral(".socket.sock")), &HyprlandKeys::currentKeymap};
 }
 
-HyprlandPaster::~HyprlandPaster() {
-    m_typing.disconnect(this);
+HyprlandPaster::HyprlandPaster(ClipboardMonitor &clipboard, const Session &session, QObject *parent)
+    : TextPaster(clipboard, parent), m_session(session) {
+    m_nextStroke.setSingleShot(true);
+    m_nextStroke.setTimerType(Qt::PreciseTimer);
+    connect(&m_nextStroke, &QTimer::timeout, this, &HyprlandPaster::typeNext);
+    m_replyLimit.setSingleShot(true);
+    m_replyLimit.setInterval(ReplyLimitMs);
+    connect(&m_replyLimit, &QTimer::timeout, this, [this] { finishTyping(false); });
+    // Hyprland answers each command and then hangs up.
+    connect(&m_commands, &QLocalSocket::disconnected, this, &HyprlandPaster::readReply);
+    connect(&m_commands, &QLocalSocket::errorOccurred, this, [this](QLocalSocket::LocalSocketError error) {
+        if (error != QLocalSocket::PeerClosedError)
+            finishTyping(false);
+    });
 }
 
 HyprlandPaster::Method HyprlandPaster::methodFor(const QString &text, const QByteArray &activeWindowJson) {
@@ -69,11 +72,12 @@ HyprlandPaster::Method HyprlandPaster::methodFor(const QString &text, const QByt
 }
 
 void HyprlandPaster::deliver(const QString &text) {
-    if (m_hyprctl.isEmpty()) {
+    if (m_session.hyprctl.isEmpty()) {
         deliverBy(Method::None, text);
         return;
     }
-    Hyprctl::run(this, m_hyprctl, {"-j", "activewindow"}, [this, text](bool, const QByteArray &window) {
+    Hyprctl::run(this, m_session.hyprctl, {"-j", "activewindow"}, [this, text](bool, const QByteArray &window) {
+        m_window = QJsonDocument::fromJson(window).object().value("address").toString().toLatin1();
         deliverBy(methodFor(text, window), text);
     });
 }
@@ -86,10 +90,8 @@ void HyprlandPaster::deliverBy(Method method, const QString &text) {
         finish();
         return;
     case Method::Type:
-        if (typingAnimated() && !m_wtype.isEmpty()) {
-            type(text);
+        if (typingAnimated() && type(text))
             return;
-        }
         [[fallthrough]];
     case Method::Paste:
         pasteThroughClipboard(text, false);
@@ -100,19 +102,55 @@ void HyprlandPaster::deliverBy(Method method, const QString &text) {
     }
 }
 
-void HyprlandPaster::type(const QString &text) {
-    // Sent over stdin: other users can read a program's arguments.
-    m_typing.start(m_wtype, {"-d", QString::number(typingDelay(text.size())), "-"});
-    m_typing.write(text.toUtf8());
-    m_typing.closeWriteChannel();
-    m_typingLimit.start();
+bool HyprlandPaster::type(const QString &text) {
+    const auto strokes = HyprlandKeys::strokesFor(text, m_session.keymap());
+    if (!strokes)
+        return false;
+    m_strokes = *strokes;
+    m_typed = 0;
+    typeNext();
+    return true;
+}
+
+// Over the socket and not through hyprctl: other users can read a program's arguments.
+void HyprlandPaster::typeNext() {
+    const HyprlandKeys::Stroke &stroke = m_strokes.at(m_typed);
+    m_replyLimit.start();
+    m_commands.connectToServer(m_session.commandSocket);
+    if (!m_commands.isOpen()) // It failed right away.
+        return;
+    m_commands.write(QByteArray(TypeScript)
+                         .replace("%1", m_window)
+                         .replace("%2", stroke.modifiers)
+                         .replace("%3", QByteArray::number(stroke.keycode)));
+}
+
+void HyprlandPaster::readReply() {
+    if (m_strokes.isEmpty()) // Given up already.
+        return;
+    m_replyLimit.stop();
+    if (m_commands.readAll().trimmed() != "ok")
+        finishTyping(false);
+    else if (++m_typed == m_strokes.size())
+        finishTyping(true);
+    else
+        m_nextStroke.start(typingDelay(m_strokes.size()));
+}
+
+void HyprlandPaster::finishTyping(bool complete) {
+    if (m_strokes.isEmpty())
+        return;
+    m_strokes.clear();
+    m_replyLimit.stop();
+    m_commands.abort();
+    finish(complete ? nullptr : QT_TR_NOOP("The text could not be typed completely."));
 }
 
 void HyprlandPaster::pasteThroughClipboard(const QString &text, bool terminal) {
     placeOnClipboard(text);
     QTimer::singleShot(ClipboardSettleMs, this, [this, terminal] {
         const QString script = QString::fromLatin1(PasteScript).arg(terminal ? QStringLiteral("CTRL SHIFT") : QStringLiteral("CTRL"));
-        Hyprctl::run(this, m_hyprctl, {"eval", script}, [this](bool pasted, const QByteArray &) {
+        Hyprctl::run(this, m_session.hyprctl, {"eval", script}, [this](bool pasted, const QByteArray &) {
             finish(pasted ? nullptr : QT_TR_NOOP("The text could not be pasted. It is on your clipboard."));
         });
     });

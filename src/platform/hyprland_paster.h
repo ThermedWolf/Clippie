@@ -1,21 +1,29 @@
 #pragma once
 
-#include <QProcess>
+#include <QLocalSocket>
 #include <QTimer>
+#include <functional>
 
+#include "hyprland_keys.h"
 #include "text_paster.h"
 
-// Pastes on Hyprland: types through wtype, and has the compositor press Ctrl+V.
+// Pastes on Hyprland, which presses the keys: those of the text, or Ctrl+V. It names
+// the modifiers of each, so the shortcut keys can still be held meanwhile.
 class HyprlandPaster : public TextPaster {
     Q_OBJECT
 
 public:
     enum class Method { None, Type, Paste, PasteInTerminal };
 
-    // Tests pass fake executables; empty means the running session's.
-    explicit HyprlandPaster(ClipboardMonitor &clipboard, const QString &hyprctl = {}, const QString &wtype = {},
-                            QObject *parent = nullptr);
-    ~HyprlandPaster() override;
+    // How to reach Hyprland. Tests use stand-ins.
+    struct Session {
+        QString hyprctl;
+        QString commandSocket;
+        std::function<QByteArray()> keymap;
+    };
+    static Session runningSession();
+
+    explicit HyprlandPaster(ClipboardMonitor &clipboard, const Session &session = runningSession(), QObject *parent = nullptr);
 
     static Method methodFor(const QString &text, const QByteArray &activeWindowJson);
 
@@ -24,11 +32,18 @@ protected:
 
 private:
     void deliverBy(Method method, const QString &text);
-    void type(const QString &text);
+    // False when a letter is not on the keyboard.
+    bool type(const QString &text);
+    void typeNext();
+    void readReply();
+    void finishTyping(bool complete);
     void pasteThroughClipboard(const QString &text, bool terminal);
 
-    QString m_hyprctl;
-    QString m_wtype;
-    QProcess m_typing;
-    QTimer m_typingLimit;
+    Session m_session;
+    QByteArray m_window; // The address of the active one.
+    QList<HyprlandKeys::Stroke> m_strokes;
+    qsizetype m_typed = 0;
+    QLocalSocket m_commands;
+    QTimer m_nextStroke;
+    QTimer m_replyLimit;
 };

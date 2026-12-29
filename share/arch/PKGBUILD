@@ -8,11 +8,10 @@ pkgdesc='Clipboard history in a bar at the edge of your screen, shared between y
 arch=(x86_64)
 url=https://github.com/ThermedWolf/Clippie
 license=('GPL-3.0-only AND MIT')
-depends=(glibc hicolor-icon-theme kguiaddons layer-shell-qt libgcc libstdc++ openssl qt6-base qt6-declarative)
+depends=(glibc hicolor-icon-theme kguiaddons layer-shell-qt libgcc libstdc++ libxkbcommon openssl qt6-base qt6-declarative wayland)
 makedepends=(cmake ninja)
 optdepends=(
   'hyprland: global shortcuts'
-  'wtype: type short texts out letter by letter'
   'polkit: open the firewall for your other devices, and install updates'
 )
 options=(!debug)

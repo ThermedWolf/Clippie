@@ -79,7 +79,7 @@ bool isPointerOverText() {
     return GetCursorInfo(&pointer) && pointer.hCursor == LoadCursorW(nullptr, IDC_IBEAM);
 }
 
-// How long the animation of a paste may wait to hear where the user types.
+// How long a paste may wait to hear where the user types.
 constexpr int FieldLimitMs = 100;
 
 // From real pixels to Qt's coordinates. Those start at the same corner of each
@@ -142,6 +142,9 @@ private:
     static constexpr UINT EveryDragMessage = WM_APP;
     // In real pixels. Below it, a press still looks like a click.
     static constexpr int ShortestDrag = 8;
+    // When a hidden modifier never seems to go up, such as after locking the screen,
+    // it is forgotten.
+    static constexpr qint64 LongestHiddenMs = 10000;
 
     void run(std::promise<DWORD> &started) {
         // Creates this thread's message queue, so a quit message always arrives.
@@ -189,20 +192,25 @@ private:
         if (!down)
             return m_tracker.release(key);
         // This still tells how the key was before this event.
-        const auto outcome = m_tracker.press(key, held(), now(), isDown(key));
+        const auto outcome = m_tracker.press(key, held(), isDown(key));
         const bool chordHeld = m_chordHeld;
+        // The text comes at once, and with these keys down its letters would be shortcuts.
+        const bool pastes = outcome.action == ChordTracker::Action::Paste;
+        WindowsInput::Sequence sequence = pastes ? hideModifiers() : WindowsInput::Sequence();
         locker.unlock(); // See hideModifiers.
         if (outcome.action == ChordTracker::Action::MoveInBar) {
             tellOwner([key](WindowsShortcuts &owner) { owner.reportArrow(key); });
             return true;
         }
-        if (outcome.action != ChordTracker::Action::None)
-            WindowsInput::Sequence().tapUnusedKey().send();
+        if (pastes)
+            sequence.send();
+        else if (outcome.action != ChordTracker::Action::None)
+            sequence.tapUnusedKey().send();
         if (outcome.action == ChordTracker::Action::OpenBar)
             tellOwner([](WindowsShortcuts &owner) { emit owner.barRequested(); });
         if (outcome.action == ChordTracker::Action::OpenHistory)
             tellOwner([](WindowsShortcuts &owner) { emit owner.historyRequested(); });
-        if (outcome.action == ChordTracker::Action::QueuePaste)
+        if (pastes)
             tellOwner([index = key - '1'](WindowsShortcuts &owner) { owner.pick(index); });
         else if (chordHeld) // The user knows what to press, or uses another shortcut.
             tellOwner([](WindowsShortcuts &owner) {
@@ -232,11 +240,6 @@ private:
         }
         m_chordHeld = chordHeld;
         watchMouse(modifiers);
-        for (const int index : m_tracker.modifiersChanged(modifiers, now()))
-            tellOwner([index](WindowsShortcuts &owner) {
-                owner.announcePicks(); // The paste must not come before its copyPicked().
-                emit owner.pasteRequested(index);
-            });
         return swallow;
     }
 
@@ -271,7 +274,7 @@ private:
             m_hidden.clear();
         }
         const ChordTracker::Modifiers modifiers = held();
-        const auto outcome = m_tracker.press(ChordTracker::DragKey, modifiers, now());
+        const auto outcome = m_tracker.press(ChordTracker::DragKey, modifiers);
         m_plainDrag = m_everyDrag && !modifiers;
         m_dragMoved = false;
         if (m_plainDrag) {
@@ -301,8 +304,9 @@ private:
     }
 
     // Apps give Ctrl or Alt with a drag a meaning of their own, such as selecting
-    // a column. So the app is told that the keys went up. The click itself waits for
-    // the hook to answer and comes right after, where and when the user made it.
+    // a column, and to letters typed with them. So the app is told that the keys went
+    // up. A click itself waits for the hook to answer and comes right after, where and
+    // when the user made it. The user can go on with the next shortcut meanwhile.
     // Send this without the lock: when the user moves the mouse meanwhile, Windows
     // calls the hook again from within SendInput.
     WindowsInput::Sequence hideModifiers() {
@@ -338,7 +342,7 @@ private:
     // The state comes from Windows on every key, so a release missed on the lock
     // screen cannot leave a modifier stuck.
     ChordTracker::Modifiers held(int except = 0) {
-        if (!m_dragging && now() - m_hiddenSince > ChordTracker::LongestWaitMs)
+        if (!m_dragging && now() - m_hiddenSince > LongestHiddenMs)
             m_hidden.clear();
         ChordTracker::Modifiers modifiers;
         for (const ModifierKey &key : ModifierKeys)
@@ -378,12 +382,12 @@ WindowsShortcuts::WindowsShortcuts(QObject *parent) : Shortcuts(parent), m_hooks
     connect(&m_hold, &QTimer::timeout, this, &WindowsShortcuts::checkHold);
     m_fieldLimit.setSingleShot(true);
     m_fieldLimit.setInterval(FieldLimitMs);
-    connect(&m_fieldLimit, &QTimer::timeout, this, &WindowsShortcuts::announcePicks);
+    connect(&m_fieldLimit, &QTimer::timeout, this, &WindowsShortcuts::sendPicks);
     connect(&m_finder, &WindowsField::Finder::found, this, [this](int search, const QRect &area) {
         if (search != m_search)
             return;
         m_field = area;
-        announcePicks();
+        sendPicks();
     });
 }
 
@@ -438,7 +442,7 @@ void WindowsShortcuts::watchHold(bool chordHeld) {
 }
 
 void WindowsShortcuts::lookForField() {
-    announcePicks(); // Those of the previous time belong to the place found then.
+    sendPicks(); // Those of the previous time belong to the place found then.
     m_field = {};
     m_search = 0; // An answer still to come is about another window.
     m_searchedWindow = GetForegroundWindow();
@@ -476,14 +480,14 @@ void WindowsShortcuts::pick(int index) {
     m_holdAnnounced = false; // The pop-up closes itself for this.
     m_waitingPicks << index;
     if (!m_searching)
-        announcePicks();
+        sendPicks();
     else if (!m_fieldLimit.isActive())
         m_fieldLimit.start();
 }
 
 // With the place where the user types, or the whole window when that is not known. A
 // window can span two screens, and the pop-up covers only the one with its middle.
-void WindowsShortcuts::announcePicks() {
+void WindowsShortcuts::sendPicks() {
     m_fieldLimit.stop();
     m_searching = false;
     const QList<int> picks = std::exchange(m_waitingPicks, {});
@@ -495,7 +499,7 @@ void WindowsShortcuts::announcePicks() {
     const bool sameScreen = QGuiApplication::screenAt(field.center()) == QGuiApplication::screenAt(window.center());
     const QRect target = field.isEmpty() || !sameScreen ? window : field;
     for (const int index : picks)
-        emit copyPicked(index, target);
+        emit pasteRequested(index, target);
 }
 
 void WindowsShortcuts::startDrag() {

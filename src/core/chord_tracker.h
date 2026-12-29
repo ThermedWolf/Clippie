@@ -1,7 +1,6 @@
 #pragma once
 
 #include <QFlags>
-#include <QList>
 #include <QSet>
 #include <Qt>
 
@@ -14,13 +13,10 @@ public:
 
     // Keys are numbered as Windows does, with this one for the left mouse button.
     static constexpr int DragKey = 1;
-    // A paste waits for the keys to be let go. When that never arrives, such as
-    // after locking the screen, it must not go off much later.
-    static constexpr qint64 LongestWaitMs = 10000;
 
     enum Arrow { LeftKey = 0x25, UpKey = 0x26, RightKey = 0x27, DownKey = 0x28 };
 
-    enum class Action { None, OpenBar, OpenHistory, QueuePaste, StartDrag, MoveInBar };
+    enum class Action { None, OpenBar, OpenHistory, Paste, StartDrag, MoveInBar };
     struct Outcome {
         Action action = Action::None;
         bool swallow = false; // The app must not see this key.
@@ -35,11 +31,9 @@ public:
 
     // `wasDown` is whether the app already saw this key go down. It keeps such an
     // arrow key until it goes up, or the app would never hear of that.
-    Outcome press(int key, Modifiers held, qint64 now, bool wasDown = false);
+    Outcome press(int key, Modifiers held, bool wasDown = false);
     // True when the app never saw the key go down.
     bool release(int key) { return m_swallowed.remove(key); }
-    // Which copies to paste, counted from 0, now that only `held` is still down.
-    QList<int> modifiersChanged(Modifiers held, qint64 now);
 
 private:
     Modifiers m_chord;
@@ -48,8 +42,6 @@ private:
     Qt::Edges m_caughtArrows;
     QSet<int> m_taken;
     QSet<int> m_swallowed;
-    QList<int> m_waiting;
-    qint64 m_waitingSince = 0;
 };
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(ChordTracker::Modifiers)

@@ -25,9 +25,6 @@ OverlayWindow {
     property bool held: false
     // How many pastes still have letters on their card.
     property int leaving: 0
-    // The numbers of the copies to paste once the keys are let go, and where to.
-    property var picked: []
-    property rect target
     // { number, preview, isPrivate, privateLength, copiedAt } for each copy in the pop-up.
     property var copies: []
     // The digits after those, as the user reads them: "6–9".
@@ -47,25 +44,11 @@ OverlayWindow {
 
     function close(): void {
         held = false;
-        picked = [];
     }
 
-    function pick(index: int, window: rect): void {
-        picked = picked.concat(index + 1);
-        target = window;
-    }
-
-    // The pop-up stays for the others that were picked with the same keys.
-    function finishPick(index: int): void {
-        const place = picked.indexOf(index + 1);
-        picked = picked.filter((number, i) => i !== place);
-        if (picked.length === 0)
-            close();
-    }
-
-    // The paste happens now. Its text flies from its card in the pop-up when that is open,
-    // and otherwise from the bar, to the middle of the window that was picked for.
-    function sendToWindow(index: int): void {
+    // The text flies from its card in the pop-up when that is open, and otherwise from
+    // the bar, to the middle of `target`, the window it is pasted in.
+    function sendToWindow(index: int, target: rect): void {
         if (target.width <= 0 || !moveToScreenOf(target))
             return;
         const number = index + 1;
@@ -135,12 +118,6 @@ OverlayWindow {
     onVisibleChanged: if (!visible)
         copies = []
 
-    // The keys can go up without Clippie hearing of it, for example on the lock screen.
-    Timer {
-        running: hints.picked.length > 0
-        interval: hints.tokens.durationLongestPick
-        onTriggered: hints.close()
-    }
     Connections {
         target: hints.history
         enabled: hints.opened
@@ -222,9 +199,6 @@ OverlayWindow {
                             copiedAt: modelData.copiedAt
                             width: panel.cardWidth
                             height: panel.cardHeight
-                            // Letting go of the keys pastes this one.
-                            border.width: hints.picked.includes(number) ? 2 : 1
-                            border.color: hints.picked.includes(number) ? hints.tokens.accent : hints.tokens.border
                         }
                     }
                 }

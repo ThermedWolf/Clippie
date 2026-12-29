@@ -225,16 +225,20 @@ private slots:
         QTRY_COMPARE(editorText(), QStringLiteral("firstsecond é😀"));
     }
 
-    void nothingArrivesWhileTheKeysAreHeld() {
-        copy("held");
+    void pastesWhileTheKeysAreHeld() {
+        copy("second");
+        copy("first");
         key(VK_LCONTROL, true);
         key(VK_LMENU, true);
         tap('1');
-        QTest::qWait(300);
-        QCOMPARE(editorText(), QString());
+        QTRY_COMPARE(editorText(), QStringLiteral("first"));
+        tap('2'); // The app was told the keys are up, but they still count for Clippie.
+        QTRY_COMPARE(editorText(), QStringLiteral("firstsecond"));
         key(VK_LMENU, false);
         key(VK_LCONTROL, false);
-        QTRY_COMPARE(editorText(), QStringLiteral("held"));
+        QTest::qWait(200);
+        QCOMPARE(editorText(), QStringLiteral("firstsecond"));
+        QVERIFY(targetIsActive()); // No menu opened.
     }
 
     void holdingTheKeysShowsThePopUp() {
@@ -251,16 +255,15 @@ private slots:
         key(VK_LCONTROL, false);
         QTRY_VERIFY(!popUp());
 
-        // A digit closes it at once, and the text follows when the keys are let go.
+        // A digit pastes at once, and closes it.
         key(VK_LCONTROL, true);
         key(VK_LMENU, true);
         QTRY_VERIFY(popUp());
         tap('1');
+        QTRY_COMPARE(editorText(), QStringLiteral("held"));
         QTRY_VERIFY(!popUp());
-        QCOMPARE(editorText(), QString());
         key(VK_LMENU, false);
         key(VK_LCONTROL, false);
-        QTRY_COMPARE(editorText(), QStringLiteral("held"));
         setEditorText(L"");
 
         // Another key: the user knows what to press.

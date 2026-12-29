@@ -18,7 +18,7 @@ Commands and architecture are in `CLAUDE.md`.
 - Dates and times follow the system region, not the chosen language.
 - The pop-up for held keys never takes the pointer or the keyboard, and closes when the pointer moves, so dragging to copy keeps working. As a card, a paste that starts from the bar shows its number and never the text.
 - Copies and pastes fly as letters by default, or as one card; each has its own switch and style. Letters of a paste go to the middle of the window, also on Windows, so no app is asked for its text cursor. A private copy never flies as letters, since those can be read.
-- The animation of a paste starts together with the paste itself, when the keys go up, and never at the digit. The pop-up stays until the last letter has left its card, or the letters would come out of nowhere.
+- A paste and its animation start together, as soon as the digit goes down. They never wait for the keys to go up. The pop-up stays until the last letter has left its card, or the letters would come out of nowhere.
 - Where the letters of a copy start is a guess from the dragged area (`LetterPlaces`), the same on every system. Asking the app would be exact, but only possible on Windows, and has the cost described below.
 - The animation of a paste may ask an app only where the text cursor or field is, never what it contains. Hyprland aims at the middle of the window: finding the field there means turning on the accessibility of every app, which can slow them down. On Windows, asking may turn it on in Chromium apps only, and `WindowsField` first tries the text cursor of Windows itself, which asks the app nothing.
 - Digits 1 to 9 and the function keys cannot open the bar or the history: the digits paste, and Ctrl+Alt with a function key switches away from a Linux desktop.
@@ -57,7 +57,9 @@ Commands and architecture are in `CLAUDE.md`.
 - Windows: Alt or Win released on its own opens a menu. When a key in between is held back from the app, send `tapUnusedKey()`.
 - Shortcut digits are bound by key position (`code:10`…): with Shift held, the 1 key no longer produces "1". Alt likewise turns into `Meta_L` under Shift.
 - Inside a component with a `tokens` property, `tokens: tokens` binds to itself. The shared object has the id `designTokens`.
-- Hyprland sends `input.keyboard.key` before it runs the binding of that key, and finds key names such as `Control_L` through the keymap of the config. Keys typed by `wtype` use a keymap of their own, so they do not trigger those bindings.
+- Hyprland sends `input.keyboard.key` before it runs the binding of that key, and finds key names such as `Control_L` through the keymap of the config.
+- Hyprland adds the modifiers the user holds to every keyboard, also to a virtual one such as that of `wtype`, and matches bindings by keycode with them. Letters typed that way while Ctrl+Alt is held act as shortcuts, and no setting prevents it. Keys sent with `send_key_state` go straight to the app.
+- `hyprctl eval` puts the script in its arguments, which other users can read. Send anything about a copied text over `.socket.sock`, as `HyprlandPaster` does.
 - While a text field has the focus, an input method such as `fcitx5` (Omarchy runs it) sends every key a second time through a virtual keyboard, so Hyprland reports it twice. Test shortcuts with it running and a text field focused as well.
 - Hyprland fires no release binding for keys that were down when their keyboard goes away, such as the virtual one of `fcitx5`. Before trusting a remembered key, ask `hl.is_key_down`. It still says yes inside the release binding of that key.
 - `hyprland_session.lua` must not start with a comment: hyprctl reads `--` as a flag.

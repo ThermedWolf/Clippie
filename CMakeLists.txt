@@ -120,6 +120,7 @@ if(WIN32)
 else()
     target_sources(clippie_core PRIVATE
         src/platform/hyprctl.h src/platform/hyprctl.cpp
+        src/platform/hyprland_keys.h src/platform/hyprland_keys.cpp
         src/platform/hyprland_paster.h src/platform/hyprland_paster.cpp
         src/platform/hyprland_shortcuts.h src/platform/hyprland_shortcuts.cpp
     )
@@ -134,7 +135,9 @@ endif()
 if(UNIX AND NOT APPLE)
     find_package(LayerShellQt REQUIRED)
     find_package(KF6GuiAddons REQUIRED)
-    target_link_libraries(clippie_core PUBLIC LayerShellQt::Interface KF6::GuiAddons)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(KeyboardLibraries REQUIRED IMPORTED_TARGET wayland-client xkbcommon)
+    target_link_libraries(clippie_core PUBLIC LayerShellQt::Interface KF6::GuiAddons PkgConfig::KeyboardLibraries)
     target_compile_definitions(clippie_core PUBLIC CLIPPIE_LINUX_DESKTOP)
 endif()
 
