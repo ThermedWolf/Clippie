@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -14,6 +15,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
+import io.github.thermedwolf.clippie.MainActivity
 import io.github.thermedwolf.clippie.Preferences
 import io.github.thermedwolf.clippie.R
 import io.github.thermedwolf.clippie.sync.DeviceLook
@@ -21,7 +24,8 @@ import kotlin.math.abs
 
 /**
  * The phone version of the bar: a thin strip on the left or right edge, over other apps.
- * Tap it or pull it inwards for the history; hold it to move it up, down or to the other side.
+ * Tap it to open Clippie, pull it inwards for the history, or hold it to move it up, down or to
+ * the other side.
  */
 class EdgeHandle(private val context: Context, private val preferences: Preferences) {
     private val windows = context.getSystemService(WindowManager::class.java)
@@ -90,8 +94,12 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
         place()
     }
 
-    private fun openHistory() =
-        context.startActivity(Intent(context, HistorySheetActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    private fun openClippie() = open(MainActivity::class.java)
+
+    private fun openHistory() = open(HistorySheetActivity::class.java)
+
+    private fun open(activity: Class<*>) =
+        context.startActivity(Intent(context, activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     private inner class HandleView(context: Context) : View(context) {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colors.accent }
@@ -110,8 +118,22 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
             private set
 
         init {
-            contentDescription = context.getString(R.string.open_history)
-            setOnClickListener { openHistory() }
+            contentDescription = context.getString(R.string.open_clippie)
+            setOnClickListener { openClippie() }
+        }
+
+        // A screen reader cannot pull, so it gets the history as an action of its own.
+        override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(info)
+            val label = context.getString(R.string.open_history)
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_open_history, label))
+        }
+
+        override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+            if (action != R.id.action_open_history)
+                return super.performAccessibilityAction(action, arguments)
+            openHistory()
+            return true
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -153,7 +175,9 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
                     val isTap = abs(event.rawX - startX) <= touchSlop && abs(event.rawY - startY) <= touchSlop
                     if (isMoving)
                         settle(event.rawX)
-                    else if (isPull || isTap)
+                    else if (isPull)
+                        openHistory()
+                    else if (isTap)
                         performClick()
                     isMoving = false
                 }

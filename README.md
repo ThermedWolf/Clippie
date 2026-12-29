@@ -59,7 +59,7 @@ A phone has no bar and no shortcuts, and Android only lets the app on screen or 
 
 - **Clippie keyboard**: shows your copies instead of letters, and a tap types one into the app. It also saves what you copy while it is open. **Letters** brings back your own keyboard.
 - **Clippie history** in Quick Settings: shows your copies over the app you are in. A tap copies one, and you paste it yourself.
-- **Handle at the edge of the screen**: the same, by tapping or pulling a thin strip. Hold it to move it, also to the other side. When a copy arrives, a small picture of the sending device slides out of it.
+- **Handle at the edge of the screen**: a thin strip. Tap it to open Clippie, or pull it for your copies over the app you are in. Hold it to move it, also to the other side. When a copy arrives, a small picture of the sending device slides out of it.
 - Or open Clippie itself.
 
 The app follows the colors of your phone, or uses a background and highlights you pick in the settings, under **Appearance**.

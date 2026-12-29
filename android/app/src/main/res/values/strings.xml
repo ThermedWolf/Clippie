@@ -22,6 +22,7 @@
     <string name="too_long">This text is too long for Clippie</string>
     <string name="nothing_to_save">There is no text to save</string>
     <string name="save_clipboard">Save what I copied</string>
+    <string name="open_clippie">Open Clippie</string>
     <string name="open_history">Open Clippie’s history</string>
     <string name="channel_background">Running in the background</string>
     <string name="channel_requests">Devices that want to be added</string>
@@ -97,7 +98,7 @@
     <string name="add_tile">Add button</string>
     <string name="add_tile_yourself">Swipe down twice, tap the pencil and drag it there.</string>
     <string name="edge_handle">Handle at the edge of the screen</string>
-    <string name="handle_explained">Tap or pull it to see your copies in any app. Hold it to move it up, down or to the other side. It does not show in Clippie itself.</string>
+    <string name="handle_explained">Tap it to open Clippie, or pull it to see your copies in any app. Hold it to move it up, down or to the other side. It does not show in Clippie itself.</string>
     <string name="handle_not_allowed">⚠ Android does not allow Clippie to show it yet.</string>
     <string name="handle_permission_title">Allow Clippie over other apps</string>
     <string name="handle_permission_explained">The handle stays in view while you use other apps. Android asks your permission for that on the next screen: choose Clippie there and turn it on.</string>
