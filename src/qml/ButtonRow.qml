@@ -1,7 +1,7 @@
 import QtQuick
 
 // What hovering the bar shows: its actions, and a line of text when something needs attention.
-// An upright bar has no room for words, so there each action is an icon.
+// An upright bar has no room for words, so there each action is only an icon.
 Item {
     id: row
 
@@ -46,7 +46,8 @@ Item {
                 tokens: row.tokens
                 primary: true
                 text: qsTr("History")
-                symbol: row.dock.upright ? row.historyIcon : ""
+                symbol: row.historyIcon
+                showsText: !row.dock.upright
                 onClicked: row.controller.toggleHistory()
             }
             BarButton {

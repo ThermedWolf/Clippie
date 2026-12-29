@@ -41,7 +41,7 @@ Build output goes to `~/.cache/clippie-build` (override with `CLIPPIE_BUILD_DIR`
 
 **Shortcuts on Windows** come from a keyboard hook on its own thread (`WindowsShortcuts::Hooks`). `ChordTracker` in `src/core/` decides what a key means and has no Windows code, so it is tested everywhere. The mouse hook exists only while the shortcut keys are held.
 
-**The bar's side** is `Settings::barSide`, a `Qt::Edge`. `BarController::setSide` decides what each arrow means there, and `Dock.qml` where things go in QML: ask it (`upright`, `placeX`, `placeY`) instead of comparing edges. On the left and right the buttons show only their `Symbol.qml`.
+**The bar's side** is `Settings::barSide`, a `Qt::Edge`. `BarController::setSide` decides what each arrow means there, and `Dock.qml` where things go in QML: ask it (`upright`, `placeX`, `placeY`) instead of comparing edges. On the left and right the buttons show only their `Symbol.qml`; elsewhere only History has one, in front of its text.
 
 **Arrow keys on the hovered bar:** hovering does not take the keyboard, or it would swallow what the user types when the pointer rests at the edge. `Shortcuts::setCaughtArrows` catches only `BarController::usedArrows()` while the buttons show: all but the one towards the bar's own edge (disabled bindings on Hyprland, the hook on Windows). After moving along the buttons the bar takes the keyboard, for Enter and Esc.
 

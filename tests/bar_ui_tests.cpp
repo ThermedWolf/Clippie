@@ -233,7 +233,17 @@ private slots:
         QVERIFY(upright ? first.bottom() < last.top() && first.left() == last.left() : first.right() < last.left());
         QVERIFY(bar.item("panel")->boundingRect().height() >= first.height());
         // Only an icon on the sides, but it still has a name for a screen reader.
-        QCOMPARE(bar.item("historyButton")->property("symbol").toString().isEmpty(), !upright);
+        const auto part = [&bar](const char *button, const char *name) { return bar.item(button)->findChild<QQuickItem *>(name); };
+        QCOMPARE(part("historyButton", "buttonText")->isVisible(), !upright);
+        QCOMPARE(part("pauseButton", "buttonText")->isVisible(), !upright);
+        QCOMPARE(part("pauseButton", "buttonIcon")->isVisible(), upright);
+        // The history has its icon on every side, in front of the text.
+        QVERIFY(part("historyButton", "buttonIcon")->isVisible());
+        QTRY_VERIFY(first.contains(placeOf(part("historyButton", "buttonIcon")))); // Laid out with the next frame.
+        if (!upright) {
+            const QRectF text = placeOf(part("historyButton", "buttonText"));
+            QVERIFY(first.contains(text) && placeOf(part("historyButton", "buttonIcon")).right() < text.left());
+        }
         QCOMPARE(bar.item("historyButton")->property("text").toString(), QStringLiteral("History"));
         bar.click("pauseButton");
         QVERIFY(bar.clipboard.paused());
