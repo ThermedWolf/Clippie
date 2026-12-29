@@ -101,6 +101,7 @@ QtObject {
 
     readonly property int durationFast: animated ? 120 : 0
     readonly property int durationPanel: animated ? 220 : 0
+    readonly property int durationTabSlide: animated ? 440 : 0
     readonly property int durationFlight: 380
     readonly property int durationLanding: 140
     // Between two letters, and between the first and the last one at most.

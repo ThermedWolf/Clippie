@@ -843,6 +843,12 @@ private slots:
         Bar::click(window, find("keepPrivateSwitch"));
         QVERIFY(!bar.settings.keepPrivate() && !find("showPrivateLengthSwitch")->isEnabled());
         openTab(window, "tab-appearance");
+        // The line slides along and ends centered under the opened tab.
+        const auto center = [&](const char *name) {
+            QQuickItem *item = findVisual(window->contentItem(), name);
+            return item->mapToScene(QPointF(item->width() / 2, 0)).x();
+        };
+        QTRY_VERIFY(qAbs(center("slidingLine") - center("tab-appearance")) < 1);
         Bar::click(window, find("barSide-right"));
         QCOMPARE(bar.settings.barSide(), Qt::RightEdge);
         QCOMPARE(bar.window->edge(), Qt::RightEdge);

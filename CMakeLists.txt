@@ -83,6 +83,7 @@ qt_add_qml_module(clippie_core
         src/qml/PasteFlight.qml
         src/qml/SettingsSection.qml
         src/qml/SettingsTab.qml
+        src/qml/SlidingLine.qml
         src/qml/SettingsWindow.qml
         src/qml/ShortcutSettings.qml
         src/qml/SettingSwitch.qml

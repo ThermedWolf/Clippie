@@ -54,6 +54,8 @@ Window {
     }
 
     function openTab(index: int): void {
+        if (index !== currentTab)
+            tabLineUnder.leave(tabButtons.itemAt(index));
         currentTab = index;
         if (devicesOpen)
             unseenDeviceProblem = false;
@@ -150,6 +152,20 @@ Window {
                     needsAttention: window.needsAttention(modelData.name)
                     onClicked: window.openTab(index)
                 }
+            }
+        }
+        SlidingLine {
+            id: tabLineUnder
+            objectName: "slidingLine"
+            // The tabs exist only after the first pass of the Repeater.
+            readonly property SettingsTab openTab: tabButtons.count > 0 ? tabButtons.itemAt(window.currentTab) as SettingsTab : null
+            visible: openTab !== null
+            tokens: designTokens
+            target: openTab ?? tabRow
+            targetWidth: openTab?.labelWidth ?? 0
+            transform: Translate {
+                x: tabRow.x
+                y: tabRow.y
             }
         }
         Rectangle {
