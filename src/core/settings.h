@@ -54,7 +54,8 @@ public:
     enum FlightStyle { Letters, Card };
     Q_ENUM(FlightStyle)
 
-    explicit Settings(const QString &path, QObject *parent = nullptr);
+    // `barKey` opens the bar until the user picks another key.
+    explicit Settings(const QString &path, const QString &barKey = QStringLiteral("Down"), QObject *parent = nullptr);
 
     QString barColor() const { return m_barColor; }
     void setBarColor(const QString &color);
@@ -98,6 +99,9 @@ public:
     // Whether the user already answered the question about the firewall.
     bool firewallAnswered() const { return m_file.value("firewallAnswered").toBool(); }
     void setFirewallAnswered() { m_file.setValue("firewallAnswered", true); }
+    // After that, one that is off was turned off by the user.
+    bool gnomeExtensionTurnedOn() const { return m_file.value("gnomeExtensionTurnedOn").toBool(); }
+    void setGnomeExtensionTurnedOn() { m_file.setValue("gnomeExtensionTurnedOn", true); }
     // True once, on the first start: that is when start on boot gets its default.
     bool takeFirstStart();
 
@@ -121,7 +125,7 @@ private:
     bool m_showHints = true;
     QString m_language;
     QStringList m_modifiers{QStringLiteral("CTRL"), QStringLiteral("ALT")};
-    QString m_barKey = QStringLiteral("Down");
+    QString m_barKey;
     QString m_historyKey = QStringLiteral("V");
     bool m_discoverable = true;
     bool m_sharePrivate = false;

@@ -84,6 +84,100 @@ private slots:
         QCOMPARE(previews(reopened), QStringList("kept"));
     }
 
+    static HistoryStore::KeySource keyOf(char filling) {
+        return [filling](bool) { return std::optional(QByteArray(HistoryCipher::KeyLength, filling)); };
+    }
+
+    static QByteArray contentOf(const QString &path) {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    }
+
+    void encryptedHistoryHidesTheText() {
+        const QString path = newPath();
+        {
+            HistoryStore store;
+            QVERIFY(store.open(path, keyOf('a')));
+            QVERIFY(store.isEncrypted());
+            QVERIFY(store.add("secret words"));
+            QVERIFY(store.add("secret words"));
+            QCOMPARE(previews(store), QStringList("secret words"));
+        }
+        QVERIFY(!contentOf(path).contains("secret words"));
+        HistoryStore reopened;
+        QVERIFY(reopened.open(path, keyOf('a')));
+        QCOMPARE(reopened.text(reopened.recent().constFirst().id), QStringLiteral("secret words"));
+    }
+
+    void readableHistoryGetsEncrypted() {
+        const QString path = newPath();
+        {
+            HistoryStore store;
+            QVERIFY(store.open(path));
+            QVERIFY(store.add("written before"));
+        }
+        QVERIFY(contentOf(path).contains("written before"));
+        {
+            HistoryStore store;
+            QVERIFY(store.open(path, keyOf('a')));
+            QCOMPARE(previews(store), QStringList("written before"));
+            QVERIFY(store.add("written before"));
+            QCOMPARE(previews(store), QStringList("written before"));
+        }
+        QVERIFY(!contentOf(path).contains("written before"));
+    }
+
+    void encryptedHistoryStaysClosedWithoutItsKey() {
+        const QString path = newPath();
+        {
+            HistoryStore store;
+            QVERIFY(store.open(path, keyOf('a')));
+            QVERIFY(store.add("kept"));
+        }
+        for (const HistoryStore::KeySource &keys : {HistoryStore::KeySource(), keyOf('b')}) {
+            HistoryStore store;
+            QVERIFY(!store.open(path, keys));
+            QVERIFY(!store.add("lost"));
+        }
+        HistoryStore store;
+        QVERIFY(store.open(path, keyOf('a')));
+        QCOMPARE(previews(store), QStringList("kept"));
+    }
+
+    void historyStaysReadableWithoutAKeyring() {
+        HistoryStore store;
+        QVERIFY(store.open(newPath(), [](bool) { return std::optional<QByteArray>(); }));
+        QVERIFY(!store.isEncrypted());
+        QVERIFY(store.add("kept"));
+        QCOMPARE(previews(store), QStringList("kept"));
+    }
+
+    // A keyring can seem to save the key while it did not, for example after a refused question.
+    void historyStaysReadableWhenTheKeyWasNotReallySaved() {
+        const QString path = newPath();
+        const HistoryStore::KeySource forgets = [](bool mayCreate) {
+            return mayCreate ? std::optional(QByteArray(HistoryCipher::KeyLength, 'a')) : std::nullopt;
+        };
+        for (const char *text : {"first", "second"}) {
+            HistoryStore store;
+            QVERIFY(store.open(path, forgets));
+            QVERIFY(!store.isEncrypted());
+            QVERIFY(store.add(text));
+        }
+        HistoryStore store;
+        QVERIFY(store.open(path, keyOf('b'))); // The keyring works again.
+        QVERIFY(store.isEncrypted());
+        QCOMPARE(previews(store), QStringList({"second", "first"}));
+    }
+
+    void changedCopyDoesNotDecrypt() {
+        const HistoryCipher cipher(QByteArray(HistoryCipher::KeyLength, 'a'));
+        QByteArray sealed = cipher.encrypt("text");
+        QCOMPARE(cipher.decrypt(sealed), std::optional(QByteArray("text")));
+        sealed[sealed.size() - 1] = char(sealed.back() ^ 1);
+        QVERIFY(!cipher.decrypt(sealed));
+    }
+
     void onlyTheOwnerCanReadTheFile() {
 #ifdef Q_OS_WIN
         QSKIP("Windows protects the profile folder with ACLs instead");

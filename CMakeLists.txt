@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(clippie VERSION 1.0.0 LANGUAGES CXX)
+project(clippie VERSION 1.0.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,16 +13,25 @@ find_package(Qt6 6.9 REQUIRED COMPONENTS Core Gui Network Qml Quick Sql Test)
 find_package(OpenSSL 3 REQUIRED)
 qt_standard_project_setup(REQUIRES 6.9)
 
+# QML compiled in advance runs only with exactly the Qt it was built with. Ubuntu's package
+# has to work with later ones too, so there Qt compiles it at the first start.
+option(CLIPPIE_FOR_UBUNTU "Build it for the Ubuntu package" OFF)
+if(CLIPPIE_FOR_UBUNTU)
+    set(qml_compilation NO_CACHEGEN)
+endif()
+
 # Everything but main.cpp, shared by the app and the tests.
 qt_add_library(clippie_core STATIC)
 qt_add_qml_module(clippie_core
     URI Clippie
     VERSION 1.0
+    ${qml_compilation}
     SOURCES
         src/core/bar_controller.h src/core/bar_controller.cpp
         src/core/bar_side.h src/core/bar_side.cpp
         src/core/hex_color.h src/core/hex_color.cpp
         src/core/chord_tracker.h src/core/chord_tracker.cpp
+        src/core/history_cipher.h src/core/history_cipher.cpp
         src/core/history_model.h src/core/history_model.cpp
         src/core/history_store.h src/core/history_store.cpp
         src/core/letter_places.h src/core/letter_places.cpp
@@ -36,6 +45,7 @@ qt_add_qml_module(clippie_core
         src/platform/autostart.h src/platform/autostart.cpp
         src/platform/clipboard_monitor.h src/platform/clipboard_monitor.cpp
         src/platform/firewall.h src/platform/firewall.cpp
+        src/platform/history_key.h
         src/platform/overlay_window.h src/platform/overlay_window.cpp
         src/platform/quit_signals.h src/platform/quit_signals.cpp
         src/platform/shortcuts.h src/platform/shortcuts.cpp
@@ -113,19 +123,26 @@ endif()
 
 if(WIN32)
     target_sources(clippie_core PRIVATE
+        src/platform/windows_history_key.cpp
         src/platform/windows_field.h src/platform/windows_field.cpp
         src/platform/windows_input.h src/platform/windows_input.cpp
         src/platform/windows_paster.h src/platform/windows_paster.cpp
         src/platform/windows_shortcuts.h src/platform/windows_shortcuts.cpp
     )
     target_compile_definitions(clippie_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
-    target_link_libraries(clippie_core PUBLIC user32 shell32 advapi32 ws2_32 powrprof ole32 oleaut32 shcore)
+    target_link_libraries(clippie_core PUBLIC user32 shell32 crypt32 advapi32 ws2_32 powrprof ole32 oleaut32 shcore)
 else()
     target_sources(clippie_core PRIVATE
+        src/platform/gnome_colors.h src/platform/gnome_colors.cpp
+        src/platform/gnome_paster.h src/platform/gnome_paster.cpp
+        src/platform/gnome_shell.h src/platform/gnome_shell.cpp
+        src/platform/gnome_shortcuts.h src/platform/gnome_shortcuts.cpp
         src/platform/hyprctl.h src/platform/hyprctl.cpp
         src/platform/hyprland_keys.h src/platform/hyprland_keys.cpp
         src/platform/hyprland_paster.h src/platform/hyprland_paster.cpp
         src/platform/hyprland_shortcuts.h src/platform/hyprland_shortcuts.cpp
+        src/platform/linux_history_key.cpp
+        src/platform/terminal_names.h src/platform/terminal_names.cpp
     )
     qt_add_resources(clippie_core session_script
         PREFIX /clippie
@@ -139,8 +156,9 @@ if(UNIX AND NOT APPLE)
     find_package(LayerShellQt REQUIRED)
     find_package(KF6GuiAddons REQUIRED)
     find_package(PkgConfig REQUIRED)
-    pkg_check_modules(KeyboardLibraries REQUIRED IMPORTED_TARGET wayland-client xkbcommon)
-    target_link_libraries(clippie_core PUBLIC LayerShellQt::Interface KF6::GuiAddons PkgConfig::KeyboardLibraries)
+    pkg_check_modules(KeyboardLibraries REQUIRED IMPORTED_TARGET wayland-client xkbcommon libsecret-1)
+    find_package(Qt6 6.9 REQUIRED COMPONENTS DBus)
+    target_link_libraries(clippie_core PUBLIC Qt6::DBus LayerShellQt::Interface KF6::GuiAddons PkgConfig::KeyboardLibraries)
     target_compile_definitions(clippie_core PUBLIC CLIPPIE_LINUX_DESKTOP)
 endif()
 
@@ -201,5 +219,29 @@ if(WIN32)
     install(FILES NOTICE DESTINATION licenses RENAME notice.txt)
 elseif(NOT APPLE)
     install(FILES share/clippie.desktop DESTINATION share/applications)
+    # GNOME finds it here, and Clippie turns it on.
+    install(DIRECTORY share/gnome/clippie@thermedwolf.github.io DESTINATION share/gnome-shell/extensions)
     install(FILES share/clippie.svg DESTINATION share/icons/hicolor/scalable/apps)
+
+    # The package for Ubuntu, which bin/ubuntu makes.
+    if(CLIPPIE_FOR_UBUNTU)
+        install(FILES NOTICE DESTINATION share/doc/clippie RENAME copyright)
+        install(FILES LICENSE LICENSE.omacut DESTINATION share/doc/clippie)
+    endif()
+    set(CPACK_GENERATOR DEB)
+    set(CPACK_PACKAGE_NAME clippie)
+    set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+    set(CPACK_PACKAGE_CONTACT "ThermedWolf <ThermedWolf@users.noreply.github.com>")
+    set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Clipboard history in a bar at the edge of your screen")
+    set(CPACK_PACKAGE_DESCRIPTION "Keeps every text you copy within reach, and shares it between your devices.")
+    set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
+    set(CPACK_STRIP_FILES ON)
+    set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+    set(CPACK_DEBIAN_PACKAGE_SECTION utils)
+    set(CPACK_DEBIAN_PACKAGE_HOMEPAGE https://github.com/ThermedWolf/Clippie)
+    # It finds the libraries itself, but not what Clippie loads while it runs.
+    set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+    set(CPACK_DEBIAN_PACKAGE_DEPENDS "libqt6sql6-sqlite, qml6-module-qtquick, qml6-module-qtquick-layouts, qml6-module-qtquick-shapes, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtqml-workerscript, qt6-wayland")
+    set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "gnome-shell (>= 50), libglib2.0-bin, pkexec")
+    include(CPack)
 endif()

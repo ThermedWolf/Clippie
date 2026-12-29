@@ -13,6 +13,8 @@
 #include "fake_github.h"
 #include "firewall.h"
 #include "hyprland_keys.h"
+#include "gnome_paster.h"
+#include "gnome_shell.h"
 #include "hyprland_paster.h"
 #include "hyprland_shortcuts.h"
 #include "updater.h"
@@ -123,6 +125,7 @@ private slots:
         FakeGitHub github("v2.0.0", "clippie-2.0.0-1-x86_64.pkg.tar.zst", "the package");
         const Updater::Options options{.currentVersion = "1.0.0", .folder = directory.filePath("update"),
                                        .latestRelease = github.url("/latest"), .elevate = writeScript(directory.filePath("elevate"), "exec \"$@\"\n"),
+                                       .debian = false,
                                        .pacman = plan("clippie"), .packages = directory.filePath("packages")};
         Updater updater(options);
         QSignalSpy installed(&updater, &Updater::installed);
@@ -144,7 +147,7 @@ private slots:
         // Another program changes the download while the password is asked.
         QFile::remove(directory.filePath("log"));
         auto swapping = options;
-        swapping.elevate = writeScript(directory.filePath("swap"), "echo changed > \"$6\"\nexec \"$@\"\n");
+        swapping.elevate = writeScript(directory.filePath("swap"), "echo changed > \"$5\"\nexec \"$@\"\n");
         Updater swapped(swapping);
         QSignalSpy wrong(&swapped, &Updater::installed);
         swapped.check();
@@ -184,9 +187,60 @@ private slots:
         QVERIFY(!logOf(directory).isEmpty());
     }
 
+    void installsAnUpdateWithApt() {
+        QTemporaryDir directory;
+        const QByteArray log = "'" + directory.filePath("log").toUtf8() + "'";
+        // A stand-in apt-get that would do this, and logs what it gets to install.
+        const auto outcomeOf = [&](const QByteArray &plan) {
+            QFile::remove(directory.filePath("log"));
+            FakeGitHub github("v2.0.0", "clippie_2.0.0_amd64.deb", "the package");
+            Updater updater({.currentVersion = "1.0.0", .folder = directory.filePath("update"), .latestRelease = github.url("/latest"),
+                             .elevate = writeScript(directory.filePath("elevate"), "exec \"$@\"\n"), .debian = true,
+                             .aptGet = writeScript(directory.filePath("apt-get"),
+                                                   "if [ \"$1\" = --simulate ]; then echo '" + plan + "'; exit; fi\n"
+                                                   "echo \"$@\" >> " + log + "; for file; do :; done; cat \"$file\" >> " + log + "\n")});
+            updater.check();
+            if (!QTest::qWaitFor([&] { return updater.state() == Updater::Available; }))
+                return Updater::Failed;
+            updater.accept();
+            const auto settled = [&] { return updater.state() == Updater::SystemTooOld || updater.state() == Updater::Idle; };
+            return QTest::qWaitFor(settled) ? updater.state() : Updater::Failed;
+        };
+        QCOMPARE(outcomeOf("Inst libnew (1.0 Ubuntu)\nInst clippie [1.0.0] (2.0.0 local)\nConf clippie"), Updater::Idle);
+        const QByteArray installed = logOf(directory);
+        QVERIFY(installed.startsWith("install --yes --no-remove "));
+        QVERIFY(installed.contains("_amd64.deb\nthe package"));
+        QVERIFY(!installed.contains(directory.path().toUtf8())); // A copy the user cannot reach.
+        QCOMPARE(outcomeOf("Inst libqt6core6t64 [6.10] (6.11 Ubuntu)\nInst clippie [1.0.0] (2.0.0 local)"), Updater::SystemTooOld);
+        QCOMPARE(outcomeOf("Remv clippie-friend [1.0]\nInst clippie [1.0.0] (2.0.0 local)"), Updater::SystemTooOld);
+        QCOMPARE(logOf(directory), QByteArray()); // So nobody is asked for a password.
+    }
+
+    void turnsOnTheGnomeExtension() {
+        const QString ours = "'clippie@thermedwolf.github.io'";
+        QCOMPARE(GnomeShell::withExtension("@as []"), '[' + ours + ']');
+        QCOMPARE(GnomeShell::withExtension("['a@b', 'c@d']"), "['a@b', 'c@d', " + ours + ']');
+        QCOMPARE(GnomeShell::withExtension("['a@b', " + ours + ']'), "['a@b', " + ours + ']');
+        QCOMPARE(GnomeShell::withExtension(""), QString()); // Something is wrong: change nothing.
+    }
+
+    void choosesHowToPasteOnGnome() {
+        using Method = GnomePaster::Method;
+        const auto method = [](const QString &text, const QString &app, bool takesText = true) { return GnomePaster::methodFor(text, app, takesText); };
+        QCOMPARE(method("hello", ""), Method::None);
+        QCOMPARE(method("hello", "org.gnome.TextEditor"), Method::Type);
+        QCOMPARE(method("hello", "XWaylandApp", false), Method::Paste);
+        QCOMPARE(method("two\nlines", "org.gnome.TextEditor"), Method::Paste);
+        QCOMPARE(method("ls", "org.gnome.Ptyxis"), Method::PasteInTerminal);
+        QCOMPARE(method("ls", "gnome-terminal-server"), Method::PasteInTerminal);
+    }
+
     void opensTheFirewallOnlyWhenNeeded() {
         QTemporaryDir directory;
-        const QString elevate = fakeHyprctl(directory, {});
+        const QByteArray log = "'" + directory.filePath("log").toUtf8() + "'";
+        const QString ufw = writeScript(directory.filePath("ufw"), "echo \"$@\" >> " + log + "\n");
+        // Runs the script it is given, but with that stand-in for ufw.
+        const QString elevate = writeScript(directory.filePath("elevate"), "exec \"$1\" \"$2\" \"$3\" \"$4\" '" + ufw.toUtf8() + "' \"$6\"\n");
         Firewall firewall(47653, directory.path(), elevate);
         QSignalSpy opened(&firewall, &Firewall::opened), answered(&firewall, &Firewall::answered);
         firewall.ask(); // No ufw here.
@@ -207,7 +261,10 @@ private slots:
         QTRY_COMPARE(opened.count(), 1);
         QCOMPARE(answered.count(), 1);
         QVERIFY(!firewall.asking() && !firewall.blocks() && !firewall.failed() && !firewall.working());
-        QVERIFY(logOf(directory).endsWith("allow 47653 comment clippie\n"));
+        QCOMPARE(logOf(directory), QByteArray("allow from 10.0.0.0/8 to any port 47653 comment clippie\n"
+                                              "allow from 172.16.0.0/12 to any port 47653 comment clippie\n"
+                                              "allow from 192.168.0.0/16 to any port 47653 comment clippie\n"
+                                              "allow from 169.254.0.0/16 to any port 47653 comment clippie\n"));
 
         Firewall refused(47653, directory.path(), "false");
         refused.ask();
@@ -442,6 +499,7 @@ private slots:
         QTRY_VERIFY(!paster.busy());
         QCOMPARE(paster.problem(), QString());
         QVERIFY(hyprland.strokes.isEmpty() && logOf(directory).contains("send_key_state"));
+        QVERIFY(logOf(directory).contains("window.address ~= \"0x1\"")); // Hyprland refuses it in another one.
         QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("hi 😀"));
     }
 
@@ -511,6 +569,48 @@ private slots:
         QCOMPARE(copied.count(), 0);
         QGuiApplication::clipboard()->setText("copied by the user");
         QTRY_COMPARE(copied.count(), 1);
+    }
+
+    // Clipboard keepers, such as that of Omarchy, put a text back as if it were copied again.
+    // Sharing it then would send it around between the devices without end.
+    void aPlacedTextIsNotNewWhenReportedAgain() {
+        constexpr int PlacedTextMs = 300;
+        ClipboardMonitor clipboard(nullptr, ClipboardMonitor::PrivateTextMs, PlacedTextMs);
+        QSignalSpy copied(&clipboard, &ClipboardMonitor::textCopied);
+        const auto copyElsewhere = [](const QString &text) { QGuiApplication::clipboard()->setText(text); };
+        clipboard.setTextWithoutSaving("first");
+        clipboard.setTextWithoutSaving("second");
+        for (const char *text : {"second", "first", "second"}) {
+            QGuiApplication::clipboard()->clear();
+            copyElsewhere(text);
+        }
+        QTest::qWait(50);
+        QCOMPARE(copied.count(), 0);
+
+        clipboard.setText("second"); // Chosen in the history.
+        QTRY_COMPARE(copied.count(), 1);
+        copyElsewhere("something else");
+        QTRY_COMPARE(copied.count(), 2);
+
+        clipboard.setTextWithoutSaving("third");
+        QTest::qWait(PlacedTextMs + 100);
+        copyElsewhere("third"); // By the user, who may want it on the other devices.
+        QTRY_COMPARE(copied.count(), 3);
+    }
+
+    void aPlacedTextIsNotNewWhileADraggedCopyIsAwaited() {
+        ClipboardMonitor clipboard;
+        QSignalSpy copied(&clipboard, &ClipboardMonitor::textCopied);
+        QSignalSpy dragged(&clipboard, &ClipboardMonitor::selectionCopied);
+        clipboard.expectCopyByApp();
+        clipboard.setTextWithoutSaving("received");
+        QGuiApplication::clipboard()->clear();
+        QGuiApplication::clipboard()->setText("received"); // Put back by a clipboard keeper.
+        QTest::qWait(50);
+        QCOMPARE(copied.count() + dragged.count(), 0);
+        QGuiApplication::clipboard()->setText("dragged over");
+        QTRY_COMPARE(copied.count(), 1);
+        QCOMPARE(dragged.count(), 1);
     }
 
     static void copyAsPasswordManager(const QString &text) {

@@ -193,7 +193,7 @@ class DeviceSync(
     fun setSync(id: String, sync: Boolean) = loop.run {
         val device = devices[id] ?: return@run
         device.sync = sync
-        device.forgetWaiting()
+        device.forgetCopies() // Also those on their way, or they would go again after a lost connection.
         device.connection?.send(messageOf(Type.SYNC, sync))
         save()
         updateState()
@@ -317,6 +317,7 @@ class DeviceSync(
         val device = devices[found.id]
         if (device != null) {
             if (device.connection == null) {
+                dropStuckAttempt(device, found)
                 device.address = address
                 device.port = found.port
                 device.retries = 0
@@ -342,14 +343,17 @@ class DeviceSync(
                 connection.abort()
                 return
             }
-            connection.send(
-                messageOf(
-                    Type.HELLO, null,
-                    Field.VERSION to PROTOCOL_VERSION, Field.NAME to ownName, Field.KIND to OWN_KIND.savedName,
-                    Field.KNOWN to (peer in devices),
-                ),
-            )
+            val hello = messageOf(Type.HELLO, null, Field.VERSION to PROTOCOL_VERSION, Field.KNOWN to (peer in devices))
+            val about = mapOf(Field.NAME to ownName, Field.KIND to OWN_KIND.savedName)
+            connection.send(if (mayKnowOurName(connection)) hello + about else hello)
         }
+
+        /**
+         * A device that does not want to be listed tells strangers nothing about itself,
+         * unless the user is adding that one.
+         */
+        private fun mayKnowOurName(connection: PeerConnection) =
+            isDiscoverable || connection.peerId in devices || pairing.uses(connection)
 
         override fun received(connection: PeerConnection, message: Message) {
             if (connection in leaving)
@@ -432,6 +436,18 @@ class DeviceSync(
             return
         device.retry?.cancel()
         device.attempt = newStranger { PeerConnection.connect(identity, loop, it, address, device.port) }
+    }
+
+    /**
+     * Packets can be faked, and one that points at a server that never answers would keep
+     * the real device waiting until that attempt ends.
+     */
+    private fun dropStuckAttempt(device: YourDeviceLink, found: FoundDevice) {
+        val attempt = device.attempt ?: return
+        if (attempt.age < STUCK_MS || (attempt.address == found.address && attempt.port == found.port))
+            return
+        device.attempt = null // First, or closing it would plan another try.
+        attempt.abort()
     }
 
     /** After the last one it waits until the device calls out, or until there is a new copy. */
@@ -636,6 +652,8 @@ class DeviceSync(
         private const val MOST_NEARBY = 50
         private const val CONFIRM_LIMIT_MS = 10_000L
         private const val SAME_MOMENT_MS = 5_000L
+        /** On a local network, a device that is really there answers sooner. */
+        private const val STUCK_MS = 1_000L
         private val RETRY_DELAYS_MS = listOf(1_000L, 5_000L, 20_000L)
     }
 }

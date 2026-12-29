@@ -92,7 +92,7 @@ internal class Pairing(private val loop: SyncLoop, private val ownId: String, pr
         }
         val asking = Session(connection, connection.peerId, name, DeviceLook(connection.kind), isAsking = false, commitment)
         session = asking
-        restartLimit()
+        restartLimit(REVEAL_LIMIT_MS)
         connection.send(messageOf(Type.NUMBER, asking.number))
     }
 
@@ -109,6 +109,7 @@ internal class Pairing(private val loop: SyncLoop, private val ownId: String, pr
             return
         }
         current.code = PairingCode.codeFor(PairingCode.Side(current.id, number), PairingCode.Side(ownId, current.number))
+        restartLimit()
         owner.pairingChanged()
     }
 
@@ -171,9 +172,9 @@ internal class Pairing(private val loop: SyncLoop, private val ownId: String, pr
         )
     }
 
-    private fun restartLimit() {
+    private fun restartLimit(milliseconds: Long = LIMIT_MS) {
         limit?.cancel()
-        limit = loop.after(LIMIT_MS) {
+        limit = loop.after(milliseconds) {
             val current = session ?: return@after
             val otherIsSilent = if (current.isAsking) !current.agreedThere else current.agreedHere
             end(SyncProblem.Kind.DID_NOT_ANSWER.takeIf { otherIsSilent })
@@ -196,6 +197,8 @@ internal class Pairing(private val loop: SyncLoop, private val ownId: String, pr
 
     private companion object {
         const val LIMIT_MS = 90_000L
+        /** The first steps go by themselves. Whoever is silent there keeps others from asking. */
+        const val REVEAL_LIMIT_MS = 5_000L
         const val REFUSAL_REST_MS = 30_000L
     }
 }

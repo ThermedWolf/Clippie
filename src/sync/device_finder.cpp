@@ -16,6 +16,10 @@ constexpr int Repeats = 2;
 constexpr int RepeatMs = 1200;
 // One answer serves everyone who asked in this time.
 constexpr int AnswerDelayMs = 150;
+// Anyone on the network can send packets without end. Beyond this many in one go the rest
+// waits, or the interface would stand still for as long as they keep coming.
+constexpr int MostAtOnce = 50;
+constexpr int RestMs = 100;
 // Reaches a Clippie of another user on this same computer.
 const QHostAddress ThisComputer(QStringLiteral("127.255.255.255"));
 } // namespace
@@ -23,6 +27,9 @@ const QHostAddress ThisComputer(QStringLiteral("127.255.255.255"));
 DeviceFinder::DeviceFinder(quint16 port, DeviceKind::Kind kind, QObject *parent)
     : QObject(parent), m_port(port), m_kind(kind) {
     connect(&m_socket, &QUdpSocket::readyRead, this, &DeviceFinder::readPackets);
+    m_rest.setSingleShot(true);
+    m_rest.setInterval(RestMs);
+    connect(&m_rest, &QTimer::timeout, this, &DeviceFinder::readPackets);
     m_repeat.setSingleShot(true);
     m_repeat.setInterval(RepeatMs);
     connect(&m_repeat, &QTimer::timeout, this, [this] {
@@ -45,6 +52,7 @@ bool DeviceFinder::start(const QString &id, quint16 connectionPort) {
 void DeviceFinder::stop() {
     m_repeat.stop();
     m_answer.stop();
+    m_rest.stop();
     m_socket.close();
 }
 
@@ -94,7 +102,13 @@ QString DeviceFinder::cleanName(const QString &name) {
 }
 
 void DeviceFinder::readPackets() {
-    while (m_socket.hasPendingDatagrams()) {
+    if (m_rest.isActive())
+        return;
+    for (int count = 0; m_socket.hasPendingDatagrams(); ++count) {
+        if (count == MostAtOnce) {
+            m_rest.start();
+            return;
+        }
         const QNetworkDatagram datagram = m_socket.receiveDatagram(LargestPacket + 1);
         bool asks = false;
         FoundDevice device = readPacket(datagram.data(), &asks);

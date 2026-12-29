@@ -2,13 +2,13 @@
 # bin/package builds this from the checkout. Without the archive it puts beside
 # this file, makepkg downloads the release of this version from GitHub.
 pkgname=clippie
-pkgver=1.0.0
+pkgver=1.0.1
 pkgrel=1
 pkgdesc='Clipboard history in a bar at the edge of your screen, shared between your devices'
 arch=(x86_64)
 url=https://github.com/ThermedWolf/Clippie
 license=('GPL-3.0-only AND MIT')
-depends=(glibc hicolor-icon-theme kguiaddons layer-shell-qt libgcc libstdc++ libxkbcommon openssl qt6-base qt6-declarative wayland)
+depends=(glibc hicolor-icon-theme kguiaddons layer-shell-qt libgcc libsecret libstdc++ libxkbcommon openssl qt6-base qt6-declarative wayland)
 makedepends=(cmake ninja)
 optdepends=(
   'hyprland: global shortcuts'

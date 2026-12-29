@@ -1,5 +1,6 @@
 {
     "Already used by another shortcut: %1": "Al in gebruik door een andere sneltoets: %1",
+    "Log out and in again to finish setting up Clippie.": "Log uit en weer in om de installatie van Clippie af te ronden.",
     "Animations": "Animaties",
     "%1: select": "%1: kiezen",
     "%1: show more": "%1: meer tonen",
@@ -32,6 +33,8 @@
     "Charcoal": "Antraciet",
     "Clear history": "Geschiedenis wissen",
     "Clippie settings": "Instellingen van Clippie",
+    "Clippie does not support this version of GNOME yet. Look for an update.": "Clippie ondersteunt deze versie van GNOME nog niet. Kijk of er een update is.",
+    "Clippie's extension is turned off. Turn it on in the Extensions app.": "De extensie van Clippie staat uit. Zet hem aan in de app Extensies.",
     "Clippie's shortcuts could not be set up.": "De sneltoetsen van Clippie konden niet worden ingesteld.",
     "Colors": "Kleuren",
     "Custom color": "Eigen kleur",

@@ -13,6 +13,8 @@
 
 #include "autostart.h"
 #include "clipboard_monitor.h"
+#include "history_key.h"
+#include "history_store.h"
 #include "theme.h"
 #include "windows_field.h"
 #include "windows_shortcuts.h"
@@ -351,6 +353,21 @@ private slots:
         QTRY_VERIFY(targetIsActive());
     }
 
+    void theHistoryClosesWithItsAnimation() {
+        chord('V');
+        QTRY_VERIFY(clippieIsActive());
+        QTest::qWait(500);
+        QVERIFY(barHeight() > 30);
+        QElapsedTimer closing;
+        closing.start();
+        tap(VK_ESCAPE);
+        // What the mask leaves out is not drawn, so it may only shrink after the 220 ms of the panel.
+        while (barHeight() > 30 && closing.elapsed() < 5000)
+            QTest::qWait(5);
+        const qint64 took = closing.elapsed();
+        QVERIFY2(took >= 220 && took < 5000, qPrintable(QStringLiteral("took %1 ms").arg(took)));
+    }
+
     void clickingElsewhereClosesTheHistory() {
         chord('V');
         QTRY_VERIFY(clippieIsActive());
@@ -542,7 +559,15 @@ private slots:
         QFile saved(m_profile.filePath("history.db"));
         QVERIFY(saved.open(QIODevice::ReadOnly));
         const QByteArray content = saved.readAll();
-        QVERIFY(content.contains("public") && !content.contains("hunter"));
+        QVERIFY(!content.contains("public") && !content.contains("hunter")); // Encrypted.
+        HistoryStore history;
+        QVERIFY(history.open(saved.fileName(), [this](bool) { return historyKey(m_profile.path(), false); }));
+        QVERIFY(history.isEncrypted());
+        QStringList copies;
+        for (const ClipSummary &clip : history.recent())
+            copies.append(clip.preview);
+        QVERIFY(copies.contains("public"));
+        QVERIFY(copies.filter("hunter").isEmpty());
         copy("public"); // In front again, for the tests that follow.
     }
 

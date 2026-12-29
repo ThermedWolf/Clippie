@@ -21,23 +21,24 @@ QNetworkRequest requestFor(const QUrl &url) {
 }
 
 #ifndef Q_OS_WIN
-// Runs as administrator, with pacman, the package and its SHA-256. Any program of the user can
+// Runs as administrator, with the package, its SHA-256 and the command that installs it. Any program of the user can
 // change the download while the password is asked. So this takes a copy that only the
 // administrator can reach, and installs that if it is still the file GitHub has.
 constexpr auto InstallScript = R"(set -e
 folder=$(mktemp -d)
 trap 'rm -rf "$folder"' EXIT
-package=$folder/clippie-x86_64.pkg.tar.zst
-cp -- "$2" "$package"
-echo "$3  $package" | sha256sum --check --status
-"$1" -U --noconfirm "$package"
+package=$folder/$(basename "$1")
+cp -- "$1" "$package"
+echo "$2  $package" | sha256sum --check --status
+shift 2
+"$@" "$package"
 )";
 #endif
 
 } // namespace
 
 Updater::Updater(const Options &options, QObject *parent)
-    : QObject(parent), m_options(options), m_file(options.folder + QStringLiteral("/clippie-update") + fileSuffix()) {
+    : QObject(parent), m_options(options), m_file(options.folder + QStringLiteral("/clippie-update") + fileSuffix(options.debian)) {
     connect(&m_plan, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         if (status != QProcess::NormalExit || code != 0 || upgradesOthers(m_plan.readAllStandardOutput()))
             setState(SystemTooOld);
@@ -71,6 +72,8 @@ bool Updater::canInstall(const QString &program, const QString &version) {
     Q_UNUSED(version)
     return QFile::exists(QFileInfo(program).absolutePath() + QStringLiteral("/../unins000.exe"));
 #else
+    if (program == QLatin1String("/usr/bin/clippie") && QFile::exists(QStringLiteral("/var/lib/dpkg/info/clippie.list")))
+        return true;
     // pacman keeps a folder here for each installed package.
     const QDir packages(QStringLiteral("/var/lib/pacman/local"));
     return program == QLatin1String("/usr/bin/clippie")
@@ -78,11 +81,16 @@ bool Updater::canInstall(const QString &program, const QString &version) {
 #endif
 }
 
-QString Updater::fileSuffix() {
+bool Updater::usesDebianPackages() {
+    return QFile::exists(QStringLiteral("/var/lib/dpkg/status")) && !QFile::exists(QStringLiteral("/var/lib/pacman/local"));
+}
+
+QString Updater::fileSuffix(bool debian) {
 #ifdef Q_OS_WIN
+    Q_UNUSED(debian)
     return QStringLiteral(".exe");
 #else
-    return QStringLiteral("-x86_64.pkg.tar.zst");
+    return debian ? QStringLiteral("_amd64.deb") : QStringLiteral("-x86_64.pkg.tar.zst");
 #endif
 }
 
@@ -105,7 +113,7 @@ void Updater::readAnswer(QNetworkReply *reply) {
     }
     if (reply->error() != QNetworkReply::NoError)
         return;
-    const auto release = Release::fromGitHub(reply->readAll(), fileSuffix());
+    const auto release = Release::fromGitHub(reply->readAll(), fileSuffix(m_options.debian));
     if (!release || release->version <= QVersionNumber::fromString(m_options.currentVersion))
         return;
     m_release = *release;
@@ -161,22 +169,34 @@ void Updater::install() {
     setState(started ? Idle : Failed);
 #else
     setState(Installing);
-    m_plan.start(m_options.pacman, {"-U", "--print", "--print-format", "%n", m_file.fileName()});
+    if (m_options.debian)
+        m_plan.start(m_options.aptGet, {"--simulate", "install", QFileInfo(m_file).absoluteFilePath()});
+    else
+        m_plan.start(m_options.pacman, {"-U", "--print", "--print-format", "%n", m_file.fileName()});
 #endif
 }
 
 void Updater::installChecked() {
 #ifndef Q_OS_WIN
-    m_process.start(m_options.elevate, {"/bin/sh", "-c", InstallScript, "clippie-update", m_options.pacman,
-                                        m_file.fileName(), QString::fromLatin1(m_release.sha256.toHex())});
+    QStringList arguments{"/bin/sh", "-c", InstallScript, "clippie-update", m_file.fileName(), QString::fromLatin1(m_release.sha256.toHex())};
+    if (m_options.debian) // Ubuntu may be installing its own updates at that moment.
+        arguments << m_options.aptGet << "install" << "--yes" << "--no-remove" << "-o" << "DPkg::Lock::Timeout=120";
+    else
+        arguments << m_options.pacman << "-U" << "--noconfirm";
+    m_process.start(m_options.elevate, arguments);
 #endif
 }
 
-// pacman would also bring newer versions of the packages that Clippie needs. Upgrading Qt or
+// They would also bring newer versions of the packages that Clippie needs. Upgrading Qt or
 // glibc without the rest can break the desktop, so that is left to a full update of the system.
-bool Updater::upgradesOthers(const QByteArray &names) const {
+bool Updater::upgradesOthers(const QByteArray &plan) const {
+    if (m_options.debian) {
+        // apt prints "Inst name [old version] (new version)" for an upgrade, and "Remv name".
+        static const QRegularExpression changed(QStringLiteral("^(Remv |Inst (?!clippie )\\S+ \\[)"), QRegularExpression::MultilineOption);
+        return changed.match(QString::fromUtf8(plan)).hasMatch();
+    }
     const QStringList installed = QDir(m_options.packages).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
-    const QStringList planned = QString::fromUtf8(names).split(u'\n', Qt::SkipEmptyParts);
+    const QStringList planned = QString::fromUtf8(plan).split(u'\n', Qt::SkipEmptyParts);
     return std::ranges::any_of(planned, [&](const QString &name) {
         // The folders are called name-version-release.
         const QRegularExpression folder(QStringLiteral("\\A%1-[^-]+-[^-]+\\z").arg(QRegularExpression::escape(name)));
@@ -185,7 +205,7 @@ bool Updater::upgradesOthers(const QByteArray &names) const {
 }
 
 void Updater::decline() {
-    if (m_state == Installing) // pacman cannot be stopped halfway.
+    if (m_state == Installing) // That cannot be stopped halfway.
         return;
     setState(Idle);
     if (m_download)

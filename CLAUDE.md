@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Clippie is a clipboard manager: a thin bar at an edge of the screen, driven by global shortcuts (`Ctrl+Alt` by default). Qt Quick front end, C++20 core. It works on Hyprland and Windows, and `android/` holds a separate Kotlin app that speaks the same sync protocol. `README.md` has the features, shortcuts and roadmap.
+Clippie is a clipboard manager: a thin bar at an edge of the screen, driven by global shortcuts (`Ctrl+Alt` by default). Qt Quick front end, C++20 core. It works on Hyprland, GNOME (Ubuntu) and Windows, and `android/` holds a separate Kotlin app that speaks the same sync protocol. `README.md` has the features, shortcuts and roadmap.
 
 ## Commands
 
@@ -20,6 +20,9 @@ QT_QPA_PLATFORM=offscreen ~/.cache/clippie-build/platform_tests choosesHowToPast
 bin/install                                      # install into ~/.local, unless pacman has it (or: bin/install <prefix>)
 bin/package                                      # Arch package of the last commit, in ~/.cache/clippie-package
 
+bin/ubuntu                                       # Ubuntu package, built and tested in a container, in ~/.cache/clippie-ubuntu
+bin/ubuntu test                                  # use that package in a GNOME session without a screen
+
 bin/android                                      # build the Android app; also: test, lint, install, key
 
 # Run without the real history, settings and devices:
@@ -32,12 +35,16 @@ Build output goes to `~/.cache/clippie-build` (override with `CLIPPIE_BUILD_DIR`
 
 `src/main.cpp` creates every object, connects them, and hands them to `src/qml/Main.qml` as required properties. The parts don't know about each other, so follow a feature from there.
 
-- `src/core/` has no platform code. `BarController` is the state machine (Strip, Buttons, Question, Row, Grid) behind hover and arrow keys. `HistoryModel` shows what `HistoryStore` (SQLite) and `PrivateCopies` (memory only) hold, by time, and delays a clear so it can be undone.
-- `src/platform/` talks to the desktop. `Shortcuts` and `TextPaster` are the shared parts; the `hyprland_*` and `windows_*` files hold a subclass of each, and CMake builds only the ones for this system. `main.cpp` picks them.
+- `src/core/` has no platform code. `BarController` is the state machine (Strip, Buttons, Question, Row, Grid) behind hover and arrow keys. `HistoryModel` shows what `HistoryStore` (SQLite) and `PrivateCopies` (memory only) hold, by time, and delays a clear so it can be undone. The saved texts are encrypted (`HistoryCipher`); `historyKey` in `src/platform/` keeps the key in the keyring or with DPAPI, and Android wraps its own with the Keystore (`KeyWrapper`).
+- `src/platform/` talks to the desktop. `Shortcuts` and `TextPaster` are the shared parts; the `hyprland_*`, `gnome_*` and `windows_*` files hold a subclass of each. CMake builds the ones for Linux or for Windows, and `main.cpp` picks between Hyprland and GNOME when it starts.
 - `src/sync/` shares copies between devices. `DeviceSync` is the coordinator: pairing, the user's devices and what to send. `DeviceFinder` (UDP broadcast) and `PeerConnection` (TLS) do the networking.
 - `src/qml/` is layout and animation. Every color, size, radius and duration comes from `Tokens.qml`.
 
 **Shortcuts on Hyprland** run inside the compositor. `HyprlandShortcuts` sends `hyprland_session.lua` to Hyprland through `hyprctl eval`. The script adds the bindings and reports back with `hl.dsp.event(...)`, which arrives on Hyprland's `.socket2.sock` as `custom>>clippie:<message>`. A config reload wipes the script, so it is sent again on `configreloaded`.
+
+**On GNOME** an app gets no global shortcuts, cannot type in another app, and on Wayland cannot place its windows or see the clipboard in the background. So Clippie runs on XWayland there (`chooseWindowSystem`), which solves the last two, and `share/gnome` holds an extension for the others. `GnomeShell` talks to it over D-Bus; `extension.js` has the interface. `KeyGrabs` takes keys, `HeldKeys` follows holding and dragging, and `Paster` types through GNOME's input method or presses Ctrl+V.
+
+Clippie's windows are ones GNOME leaves alone (`BypassWindowManagerHint`), and those never get the keyboard. While the bar or history needs keys, the extension takes the arrows, Enter and Esc from the app, and `GnomeShell` hands them to the window as key events. `OverlayWindow` hides itself behind fullscreen apps, which the extension reports.
 
 **Shortcuts on Windows** come from a keyboard hook on its own thread (`WindowsShortcuts::Hooks`). `ChordTracker` in `src/core/` decides what a key means and has no Windows code, so it is tested everywhere. The mouse hook exists only while the shortcut keys are held.
 
@@ -63,7 +70,7 @@ Terminals ignore a drag with Ctrl+Alt held, so on Hyprland the script takes that
 
 **Device sync:** each device has its own key and self-signed certificate (`device.pem`); its id is the certificate's fingerprint. Each device also tells its kind (desktop, laptop or phone), where its bar is and its highlight color, only for its picture. The side and the color are in the discovery packet and in a `bar` and a `color` message, sent after the handshake and at each change. An older Clippie ignores them; one that says nothing gets its bar at the top, in the highlight color of the device that draws it. Discovery packets prove nothing, so `DeviceSync` trusts only the id that the TLS handshake proves. Both sides start with `hello`; the pairing messages are `commit`, `number`, `reveal`, then `accept` from both sides, or `decline`. Only `ClipboardMonitor::textCopied` is shared (and `privateTextCopied` when the user allows it; that signal also feeds the history, so `main.cpp` checks the setting before sharing), and received copies are placed with `setTextWithoutSaving` (private ones with `setPrivateText`), so nothing goes around in circles. `sync_tests` runs several `DeviceSync` objects over real connections in one process.
 
-**Updates:** `Updater` asks GitHub for the latest release at the start, and `UpdateQuestion.qml` shows its question in the bar. `Release` picks the file by the end of its name, so keep the names in `.github/workflows/release.yml` as they are. On Linux `pacman` installs it through `pkexec`, and `main.cpp` starts the new Clippie after everything of the old one is gone. On Windows the installer quits Clippie and starts it again (`/RELAUNCH=yes`). On Android, `update/Updates` only downloads.
+**Updates:** `Updater` asks GitHub for the latest release at the start, and `UpdateQuestion.qml` shows its question in the bar. `Release` picks the file by the end of its name, so keep the names in `.github/workflows/release.yml` as they are. On Linux `pacman` or `apt` installs it through `pkexec`, and `main.cpp` starts the new Clippie after everything of the old one is gone. On Windows the installer quits Clippie and starts it again (`/RELAUNCH=yes`). On Android, `update/Updates` only downloads.
 
 **The Android app** (`android/`, Kotlin and Compose) shares no code with the desktop. `Clippie.kt` creates and connects every part, as `main.cpp` does here.
 

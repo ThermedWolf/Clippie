@@ -4,7 +4,7 @@
 
 A clipboard manager for Linux, Windows and Android: a thin bar at the edge of your screen that keeps every text you copy within reach, on all your devices.
 
-Everything below works on Hyprland and Windows. The [Android app](#on-your-phone) works a little differently.
+Everything below works on Hyprland, Windows and Ubuntu, with a few [differences on Ubuntu](#ubuntu). The [Android app](#on-your-phone) works a little differently.
 
 ## What works now
 
@@ -19,7 +19,7 @@ Everything below works on Hyprland and Windows. The [Android app](#on-your-phone
 - Copies that an app marks as private, as password managers do, are never saved to disk. On a computer they stay in the history until Clippie closes, up to 50, shown as dots with their length and time. Pasting one works as usual, and clears it from the clipboard after 30 seconds. In the settings you can hide the length, or not keep private copies at all.
 - Private copies are not shared, unless you turn that on: for all your devices, or only some. The other device does not keep them, and clears them from its clipboard after 30 seconds. Clippie cannot recognise a password without that mark, such as one copied from a text file.
 - What you copy on one of your devices appears on the others by itself. On a computer, a small picture of the sending device drops out of the bar when a copy arrives, or slides into the side of the history when that is open. The picture shows the bar where that device has it, in the highlight color of that device.
-- The bar follows the colors of your Omarchy theme or of Windows, or uses colors you pick.
+- The bar follows the colors of your Omarchy theme, of Windows or of Ubuntu, or uses colors you pick.
 - The bar sits at the top, left, right or bottom of the screen. At the left and right it is a little thicker, and its buttons are icons without text. Elsewhere only History has an icon, in front of its text.
 - In the settings you can also turn off each animation, pick its style from moving examples, change the shortcuts, choose Dutch or English, start Clippie when you log in, see which version is installed, and quit it.
 
@@ -30,7 +30,7 @@ These are the default shortcuts. The keys you hold and the keys that open the ba
 | Hold `Ctrl+Alt` and drag | Copy the selected text on release |
 | Hold `Ctrl+Alt` | Show the latest copies and what to press |
 | `Ctrl+Alt+1` … `9` | Paste the most recent copy, the second most recent, and so on. You can keep the keys held for the next one |
-| `Ctrl+Alt+↓` | Open or close the bar |
+| `Ctrl+Alt+↓` (Ubuntu: `Ctrl+Alt+Space`) | Open or close the bar |
 | `Ctrl+Alt+V` | Open or close the history |
 | `←` / `→` | Select a newer or older copy |
 | `↓` | Show more copies, then move down |
@@ -80,13 +80,13 @@ Each device has its own switch to stop syncing, in both directions, and **Remove
 
 Finding and connecting uses port 47653 (TCP and UDP) on your local network, so a firewall must allow it on every device. Clippie takes care of that at its first start:
 
-- **Linux with `ufw`**, such as Omarchy: when the port is closed, the bar asks whether to open it. That needs your password. After **Not now**, you can still do it in the settings, under **Devices**.
+- **Linux with `ufw`**, such as Omarchy: when the port is closed, the bar asks whether to open it. That needs your password. It opens only for addresses that home and office networks use: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `169.254.0.0/16`. After **Not now**, you can still do it in the settings, under **Devices**. If Clippie opened the port before this version, that wider rule stays until you remove it.
 - **Windows** asks by itself: allow Clippie on private networks.
 
-With another firewall, open the port yourself. To do it by hand with `ufw`:
+With another firewall, open the port yourself. To do it by hand with `ufw`, run this for the addresses your network uses:
 
 ```bash
-pkexec ufw allow 47653 comment clippie
+pkexec ufw allow from 192.168.0.0/16 to any port 47653 comment clippie
 ```
 
 ## Install
@@ -97,6 +97,37 @@ Run `ClippieSetup` from the latest [release](https://github.com/ThermedWolf/Clip
 
 - Only the left `Alt` key counts, so `AltGr` keeps typing characters such as €.
 - Windows keeps Clippie's shortcuts out of apps that run as administrator.
+
+### Ubuntu
+
+Needs Ubuntu 26.04 or newer, with its usual GNOME desktop.
+
+1. Download the file that ends in `_amd64.deb` from the latest [release](https://github.com/ThermedWolf/Clippie/releases/latest).
+2. Install it from the folder it is in:
+
+   ```bash
+   sudo apt install ./clippie_*_amd64.deb
+   ```
+
+3. Start Clippie from the app menu.
+4. Log out and in again, once. GNOME only then finds the extension that came with Clippie.
+
+GNOME gives an app no global shortcuts, so that extension does it. Clippie turns it on by itself at the first start, and it does nothing while Clippie is not running. Check it with `gnome-extensions info clippie@thermedwolf.github.io`, which must say `State: ACTIVE`.
+
+What is different from the other systems:
+
+- `Ctrl+Alt+Space` opens the bar, because GNOME uses `Ctrl+Alt` with the arrow keys for workspaces. You can pick another key in the settings.
+- Text is typed while you still hold `Ctrl+Alt`. A paste of several lines, into a terminal, or into an older app that runs on XWayland arrives when you let go of the keys.
+- In a terminal, dragging with `Ctrl+Alt` held selects a rectangle, because GNOME's terminals do that with `Ctrl`.
+- The open bar and history take only the arrow keys, `Enter` and `Esc`. Everything else you type goes to your app.
+
+| Problem | Cause and solution |
+|---|---|
+| The bar asks to log out and in again | GNOME has not found the extension yet, or still runs the one from before an update. Log out and in. |
+| Shortcuts stop after you installed a newer Clippie by hand | The old one is still running, and the extension only answers the installed one. Quit Clippie and start it again. |
+| The bar says that the extension is turned off | Clippie turns it on only once. Run `gnome-extensions enable clippie@thermedwolf.github.io`, or use the Extensions app, which is in the package `gnome-shell-extension-prefs`. If that does not help, all extensions may be off: see the last row. |
+| The bar says that this version of GNOME is not supported | The extension may not support that GNOME version yet: `gnome-extensions info clippie@thermedwolf.github.io` says `OUT OF DATE`. Update Clippie. |
+| Shortcuts do nothing, and the extension is `INACTIVE` | Extensions may be turned off as a whole. Run `gsettings set org.gnome.shell disable-user-extensions false`, or use the Extensions app. |
 
 ### Omarchy and Arch Linux
 
@@ -124,7 +155,9 @@ Changing the key means removing the app from the phone first, which also removes
 
 ### Other Linux
 
-Needs CMake, Ninja, a C++20 compiler, Qt 6.9 or newer, OpenSSL 3 or newer, `layer-shell-qt`, `kguiaddons`, `libxkbcommon` and `wayland`.
+The shortcuts and pasting need Hyprland, or GNOME 50 or newer.
+
+Needs CMake, Ninja, a C++20 compiler, Qt 6.9 or newer, OpenSSL 3 or newer, `layer-shell-qt`, `kguiaddons`, `libsecret`, `libxkbcommon` and `wayland`.
 
 ```bash
 bin/install    # builds, then installs into ~/.local with an app menu entry
@@ -141,7 +174,7 @@ Start Clippie from the app menu. From its first start on, it also starts when yo
 At each start, Clippie asks GitHub whether there is a newer release. If so, the bar asks whether to install it. After **Update** it downloads the file, checks that it arrived unchanged, installs it and starts again:
 
 - **Windows**: with Clippie's own installer, which shows its progress.
-- **Omarchy and Arch Linux**: with `pacman`, after your password. If the release needs newer versions of packages you have, such as Qt, Clippie changes nothing and asks you to update your system first.
+- **Omarchy, Arch Linux and Ubuntu**: with `pacman` or `apt`, after your password. If the release needs newer versions of packages you have, such as Qt, Clippie changes nothing and asks you to update your system first.
 
 After **Not now**, it asks again at the next start. A copy you built with `bin/build` or `bin/install` does not look for updates.
 
@@ -149,20 +182,20 @@ The Android app looks when you open it. It only downloads the new version: tap t
 
 ## Your data
 
-Copies go only to the devices you added yourself, directly and encrypted, without a server in between. On each device they are saved unencrypted in `~/.local/share/clippie/history.db`, which only your user account can read. The key that identifies the device is beside it in `device.pem`; don't copy that file to another device.
+Copies go only to the devices you added yourself, directly and encrypted, without a server in between. On each device the history is saved encrypted in `~/.local/share/clippie/history.db`, which only your user account can read. On Linux its key is in your keyring (GNOME Keyring, KWallet or another Secret Service), and on Windows in `history.key` beside it, locked to your Windows account. Without a keyring the history is saved unencrypted. Encryption protects a copy of the file, not against programs that run as you. If the key is lost, the history cannot be read any more, and new copies are not saved: quit Clippie and remove `history.db` to start again, on Windows together with `history.key`. The key that identifies the device is beside it in `device.pem`; don't copy that file to another device.
 
-While **Let other devices find this one** is on, anyone on your network can see the name of your computer, whether it is a laptop or a desktop, where its bar is and its highlight color, in their Clippie. With it off and no devices of your own, Clippie uses the network only while you search for devices in the settings, and to look for [updates](#updates). GitHub then sees your IP address, but nothing about you or your copies.
+While **Let other devices find this one** is on, anyone on your network can see the name of your computer, whether it is a laptop or a desktop, where its bar is and its highlight color, in their Clippie. With it off, only your own devices and one you are adding get that name. With no devices of your own either, Clippie uses the network only while you search for devices in the settings, and to look for [updates](#updates). GitHub then sees your IP address, but nothing about you or your copies.
 
-Your settings are in `~/.config/clippie/settings.ini`. On Windows these files are in `%LOCALAPPDATA%\clippie`; uninstalling leaves them there. Clearing the history overwrites the deleted text.
+Your settings are in `~/.config/clippie/settings.ini`. On Windows these files are in `%LOCALAPPDATA%\clippie`; uninstalling leaves them there. Clearing the history overwrites the deleted text in that file. Some file systems, such as btrfs, write that in another place, so the old text can stay on the disk for a while.
 
-On Android, the history and settings are in the app's own storage, are not part of backups, and disappear when you uninstall it. The key of the phone is in Android's keystore, which it cannot leave.
+On Android, the history and settings are in the app's own storage, are not part of backups, and disappear when you uninstall it. The key of the phone and the one that locks its history are in Android's keystore, which they cannot leave. If that keystore does not work on a phone, the history there is saved unencrypted.
 
 ## Making a release
 
 1. Put the new version in `CMakeLists.txt` and `share/arch/PKGBUILD`, and merge that into `main`.
 2. Push a tag with that version, such as `v0.5.0`.
 
-[GitHub](.github/workflows/release.yml) then builds the Windows installer, the Arch package and the Android app, and publishes the release once all three are there. If a release for the tag exists already, it adds the files to that one.
+[GitHub](.github/workflows/release.yml) then builds the Windows installer, the packages for Arch and Ubuntu and the Android app, and publishes the release once all four are there. If a release for the tag exists already, it adds the files to that one.
 
 The Android app needs your signing key, as two secrets of the repository. Set them once, on the computer that has the key:
 
@@ -182,6 +215,7 @@ gh secret set CLIPPIE_ANDROID_PASSWORD --repo ThermedWolf/Clippie < ~/.local/sha
 4. **Windows** (done)
 5. **Device sync** (done)
 6. **Android** (done)
+7. **Ubuntu** (done)
 
 ## License
 

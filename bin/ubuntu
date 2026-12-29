@@ -1,0 +1,53 @@
+#!/bin/bash
+# Makes the package for Ubuntu in a container, since it has to be built with Ubuntu's own
+# libraries. Needs podman, and about 3 GB the first time. It installs nothing.
+#   bin/ubuntu        builds the package and runs every suite
+#   bin/ubuntu test   installs it in a container with GNOME, and uses it there
+set -euo pipefail
+cd "$(dirname "$0")/.."
+folder="${XDG_CACHE_HOME:-$HOME/.cache}/clippie-ubuntu"
+version=$(sed -n 's/^project(clippie VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+package="clippie_${version}_amd64.deb"
+mkdir -p "$folder"
+
+image() {
+    podman build --quiet --target "$1" --tag "clippie-ubuntu-$1" - <share/ubuntu/Containerfile >/dev/null
+}
+
+# Each compiler takes up to 1 GB, and a computer without memory left stops other programs.
+make_package() {
+    image build
+    podman run --rm --memory=6g --volume "$PWD:/source:ro" --volume "$folder:/output" clippie-ubuntu-build bash -euc '
+        cmake -S /source -B /output/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCLIPPIE_FOR_UBUNTU=ON >/dev/null
+        cmake --build /output/build --parallel 4
+        ctest --test-dir /output/build --parallel 4 --output-on-failure
+        cd /output/build
+        cpack -G DEB
+        if dpkg-deb --field ./*.deb Depends | grep private-abi; then
+            echo "The package would only work with exactly this version of Qt." >&2
+            exit 1
+        fi
+        mv ./*.deb /output/'
+    echo "Made $folder/$package"
+}
+
+test_package() {
+    [ -f "$folder/$package" ] || { echo "Run bin/ubuntu first." >&2; exit 1; }
+    image desktop
+    # GNOME needs logind, so this one starts like a computer. The name is not local, or the
+    # trap could not find it any more.
+    container=$(podman run --detach --systemd=always --memory=4g --pids-limit=8192 \
+        --volume "$PWD/tests/gnome:/tests:ro" --volume "$folder/$package:/tmp/$package:ro" clippie-ubuntu-desktop /sbin/init)
+    trap 'podman rm --force --time 0 "$container" >/dev/null' EXIT
+    podman exec "$container" bash -euc 'until systemctl is-active --quiet systemd-logind dbus; do sleep 0.2; done
+        apt-get update -qq
+        apt-get install -y --no-install-recommends "$1" >/dev/null
+        install -d -o tester -m 700 /run/user/1000' - "/tmp/$package"
+    podman exec --user tester "$container" /tests/session.sh
+}
+
+case "${1:-}" in
+"") make_package ;;
+test) test_package ;;
+*) echo "Usage: bin/ubuntu [test]" >&2; exit 1 ;;
+esac

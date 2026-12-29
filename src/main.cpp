@@ -6,6 +6,7 @@
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QtQml/qqmlextensionplugin.h>
+#include <memory>
 #ifdef Q_OS_LINUX
 #include <sys/resource.h>
 #endif
@@ -19,6 +20,7 @@
 #include "platform/autostart.h"
 #include "platform/clipboard_monitor.h"
 #include "platform/firewall.h"
+#include "platform/history_key.h"
 #include "platform/quit_signals.h"
 #include "platform/single_instance.h"
 #include "platform/this_computer.h"
@@ -27,13 +29,13 @@
 #ifdef Q_OS_WIN
 #include "platform/windows_paster.h"
 #include "platform/windows_shortcuts.h"
-using DesktopShortcuts = WindowsShortcuts;
-using DesktopPaster = WindowsPaster;
 #else
+#include "platform/gnome_colors.h"
+#include "platform/gnome_paster.h"
+#include "platform/gnome_shell.h"
+#include "platform/gnome_shortcuts.h"
 #include "platform/hyprland_paster.h"
 #include "platform/hyprland_shortcuts.h"
-using DesktopShortcuts = HyprlandShortcuts;
-using DesktopPaster = HyprlandPaster;
 #endif
 
 Q_IMPORT_QML_PLUGIN(ClippiePlugin)
@@ -56,6 +58,44 @@ void leaveNoCrashReports() {
     if (setrlimit(RLIMIT_CORE, &nothing) != 0)
         qWarning("crash reports could not be turned off");
 #endif
+}
+
+// GNOME lets a Wayland app neither place its windows nor see the clipboard while another
+// app is active. An app on XWayland can do both.
+void chooseWindowSystem() {
+#ifdef Q_OS_LINUX
+    if (GnomeShell::isDesktop() && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM") && !qEnvironmentVariableIsEmpty("DISPLAY"))
+        qputenv("QT_QPA_PLATFORM", "xcb");
+#endif
+}
+
+std::unique_ptr<Shortcuts> desktopShortcuts() {
+#ifdef Q_OS_WIN
+    return std::make_unique<WindowsShortcuts>();
+#else
+    if (GnomeShell *shell = GnomeShell::instance())
+        return std::make_unique<GnomeShortcuts>(*shell);
+    return std::make_unique<HyprlandShortcuts>();
+#endif
+}
+
+std::unique_ptr<TextPaster> desktopPaster(ClipboardMonitor &clipboard) {
+#ifdef Q_OS_WIN
+    return std::make_unique<WindowsPaster>(clipboard);
+#else
+    if (GnomeShell *shell = GnomeShell::instance())
+        return std::make_unique<GnomePaster>(*shell, clipboard);
+    return std::make_unique<HyprlandPaster>(clipboard);
+#endif
+}
+
+// GNOME switches workspaces with Ctrl+Alt and the arrow keys.
+QString defaultBarKey() {
+#ifdef Q_OS_LINUX
+    if (GnomeShell::isDesktop())
+        return QStringLiteral("Space");
+#endif
+    return QStringLiteral("Down");
 }
 
 QString socketName() {
@@ -110,6 +150,7 @@ QByteArray commandFromArguments(const QCoreApplication &app) {
 
 int main(int argc, char *argv[]) {
     leaveNoCrashReports();
+    chooseWindowSystem();
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("clippie"));
     app.setApplicationVersion(QStringLiteral(CLIPPIE_VERSION));
@@ -134,7 +175,7 @@ int main(int argc, char *argv[]) {
         return 0;
     quitOnTerminationSignals(app);
 
-    Settings settings(settingsPath());
+    Settings settings(settingsPath(), defaultBarKey());
     Translator translator;
     translator.setLanguage(settings.language());
     app.installTranslator(&translator);
@@ -143,7 +184,8 @@ int main(int argc, char *argv[]) {
         autostart.setEnabled(true);
 
     HistoryStore store;
-    const bool storeOpened = store.open(dataFolder() + QStringLiteral("/history.db"));
+    const bool storeOpened = store.open(dataFolder() + QStringLiteral("/history.db"),
+                                        [](bool mayCreate) { return historyKey(dataFolder(), mayCreate); });
     HistoryModel history(store);
     if (!storeOpened) {
         qWarning("history: %s", qPrintable(store.lastError()));
@@ -151,9 +193,17 @@ int main(int argc, char *argv[]) {
     }
     BarController bar;
     ClipboardMonitor clipboard;
-    DesktopShortcuts shortcuts;
-    DesktopPaster paster(clipboard);
+    const auto shortcutsOwner = desktopShortcuts();
+    const auto pasterOwner = desktopPaster(clipboard);
+    Shortcuts &shortcuts = *shortcutsOwner;
+    TextPaster &paster = *pasterOwner;
     Theme theme;
+#ifdef Q_OS_LINUX
+    GnomeColors gnomeColors;
+    QObject::connect(&gnomeColors, &GnomeColors::changed, &theme, &Theme::followGnome);
+    if (GnomeShell::isDesktop())
+        gnomeColors.follow();
+#endif
     DeviceSync devices({.folder = dataFolder(),
                         .name = QSysInfo::machineHostName().section(u'.', 0, 0),
                         .kind = ThisComputer::kind()});
@@ -178,6 +228,16 @@ int main(int argc, char *argv[]) {
         if (!settings.sharePrivate())
             devices.forgetPrivateCopy();
     };
+#ifdef Q_OS_LINUX
+    if (GnomeShell *shell = GnomeShell::instance()) {
+        QObject::connect(&clipboard, &ClipboardMonitor::selectionVanished, shell, [&clipboard, shell] {
+            clipboard.expectCopyByApp();
+            shell->copySelection();
+        });
+        shell->setMayTurnOn(!settings.gnomeExtensionTurnedOn());
+        QObject::connect(shell, &GnomeShell::turnedOn, &settings, &Settings::setGnomeExtensionTurnedOn);
+    }
+#endif
     applySettings();
     QObject::connect(&settings, &Settings::changed, &app, applySettings);
     QObject::connect(&theme, &Theme::changed, &app, applySettings);
@@ -274,8 +334,8 @@ int main(int argc, char *argv[]) {
         {"history", QVariant::fromValue(&history)},
         {"controller", QVariant::fromValue(&bar)},
         {"clipboard", QVariant::fromValue(&clipboard)},
-        {"shortcuts", QVariant::fromValue<Shortcuts *>(&shortcuts)},
-        {"paster", QVariant::fromValue<TextPaster *>(&paster)},
+        {"shortcuts", QVariant::fromValue(&shortcuts)},
+        {"paster", QVariant::fromValue(&paster)},
         {"theme", QVariant::fromValue(&theme)},
         {"settings", QVariant::fromValue(&settings)},
         {"autostart", QVariant::fromValue(&autostart)},

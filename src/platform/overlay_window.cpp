@@ -6,6 +6,8 @@
 
 #ifdef CLIPPIE_LINUX_DESKTOP
 #include <LayerShellQt/window.h>
+
+#include "gnome_shell.h"
 #endif
 #ifdef Q_OS_WIN
 #include "windows_input.h"
@@ -20,6 +22,11 @@ using LayerWindow = LayerShellQt::Window;
 // Null on X11 and in the offscreen tests, which have no layer shell.
 LayerWindow *layerWindow(QWindow *window) {
     return QGuiApplication::platformName().startsWith(QLatin1String("wayland")) ? LayerWindow::get(window) : nullptr;
+}
+
+// Null on other desktops.
+GnomeShell *gnomeShell() {
+    return QGuiApplication::platformName() == QLatin1String("xcb") ? GnomeShell::instance() : nullptr;
 }
 
 LayerWindow::Anchor anchorOf(Qt::Edge edge) {
@@ -37,9 +44,16 @@ LayerWindow::Anchor anchorOf(Qt::Edge edge) {
 }
 #endif
 
-#ifdef Q_OS_WIN
 // A little longer than the panel takes to close.
 constexpr int MaskShrinkMs = 260;
+
+// On Windows and X11 the mask also cuts off what is drawn.
+bool maskCutsDrawing() {
+    const QString platform = QGuiApplication::platformName();
+    return platform == QLatin1String("windows") || platform == QLatin1String("xcb");
+}
+
+#ifdef Q_OS_WIN
 // Long enough for a closing fullscreen app to really be gone.
 constexpr int CheckStackingMs = 500;
 constexpr UINT FullscreenMessage = WM_APP + 1;
@@ -67,6 +81,18 @@ bool isFullscreenAppActive() {
 }
 #endif
 
+// What panels leave free.
+QRect availableArea(const QScreen &screen) {
+#ifdef CLIPPIE_LINUX_DESKTOP
+    if (const GnomeShell *shell = gnomeShell()) {
+        const QRect area = shell->workArea(screen);
+        if (area.isValid())
+            return area;
+    }
+#endif
+    return screen.availableGeometry();
+}
+
 } // namespace
 
 OverlayWindow::OverlayWindow(QWindow *parent) : QQuickWindow(parent) {
@@ -87,12 +113,28 @@ OverlayWindow::OverlayWindow(QWindow *parent) : QQuickWindow(parent) {
     connect(this, &QWindow::screenChanged, this, &OverlayWindow::placeOnScreen);
     connect(this, &OverlayWindow::edgeChanged, this, &OverlayWindow::placeOnScreen);
     connect(this, &OverlayWindow::coversScreenChanged, this, &OverlayWindow::placeOnScreen);
-    if (screen())
+    if (screen()) {
         connect(screen(), &QScreen::availableGeometryChanged, this, &OverlayWindow::placeOnScreen);
-#ifdef Q_OS_WIN
+        // Queued, because the window itself still has the old scale at that moment.
+        connect(screen(), &QScreen::logicalDotsPerInchChanged, this, &OverlayWindow::placeOnScreen, Qt::QueuedConnection);
+    }
     m_maskShrink.setSingleShot(true);
     m_maskShrink.setInterval(MaskShrinkMs);
-    connect(&m_maskShrink, &QTimer::timeout, this, [this] { setMask(m_inputArea); });
+    connect(&m_maskShrink, &QTimer::timeout, this, &OverlayWindow::applyMask);
+#ifdef CLIPPIE_LINUX_DESKTOP
+    if (GnomeShell *shell = gnomeShell()) {
+        // GNOME would show it in the overview, animate it and keep it on one workspace.
+        setFlag(Qt::BypassWindowManagerHint);
+        connect(shell, &GnomeShell::workAreasChanged, this, &OverlayWindow::placeOnScreen);
+        connect(shell, &GnomeShell::fullscreenChanged, this, &OverlayWindow::applyMask);
+        connect(this, &QWindow::screenChanged, this, &OverlayWindow::applyMask);
+        connect(shell, &GnomeShell::focusChanged, this, [this] {
+            if (m_grabsKeyboard)
+                emit keyboardLost();
+        });
+    }
+#endif
+#ifdef Q_OS_WIN
     m_checkStacking.setSingleShot(true);
     m_checkStacking.setInterval(CheckStackingMs);
     connect(&m_checkStacking, &QTimer::timeout, this, &OverlayWindow::updateStacking);
@@ -118,7 +160,12 @@ OverlayWindow::~OverlayWindow() {
 void OverlayWindow::placeOnScreen() {
     if (!screen())
         return;
-    const QRect area = m_coversScreen ? screen()->geometry() : screen()->availableGeometry();
+    const QRect area = m_coversScreen ? screen()->geometry() : availableArea(*screen());
+#ifdef CLIPPIE_LINUX_DESKTOP
+    // GNOME takes a window as large as the screen for a fullscreen app, and hides its panel.
+    if (m_coversScreen && gnomeShell())
+        resize(area.width(), area.height() - 1);
+#endif
     QPoint place = area.topLeft() + QPoint(area.width() - width(), area.height() - height()) / 2;
     if (m_edge == Qt::LeftEdge)
         place.setX(area.x());
@@ -154,20 +201,50 @@ void OverlayWindow::setEdge(Qt::Edge edge) {
 void OverlayWindow::setInputArea(const QRect &area) {
     if (m_inputArea == area)
         return;
-#ifdef Q_OS_WIN
-    // On Windows the mask also cuts off what is drawn, so it only shrinks once
-    // the panel has finished closing.
-    if (!area.isEmpty() && !m_inputArea.isEmpty()) {
-        m_inputArea = area;
+    const bool shrinksLater = maskCutsDrawing() && !area.isEmpty() && !m_inputArea.isEmpty() && !isBehindFullscreen();
+    m_inputArea = area;
+    if (shrinksLater) {
+        // Only once the panel has finished closing.
         setMask(mask().boundingRect().united(area));
         m_maskShrink.start();
-        emit inputAreaChanged();
-        return;
+    } else {
+        applyMask();
     }
-#endif
-    m_inputArea = area;
-    setMask(area.isEmpty() ? QRegion() : QRegion(area));
     emit inputAreaChanged();
+}
+
+bool OverlayWindow::event(QEvent *event) {
+    // Qt turns the mask into real pixels only once, so at another scale it is beside the panel.
+    if (event->type() == QEvent::DevicePixelRatioChange)
+        setMask(mask());
+    return QQuickWindow::event(event);
+}
+
+void OverlayWindow::applyMask() {
+    if (isBehindFullscreen())
+        setMask(QRect(-1, -1, 1, 1)); // Nothing of the window is left to see or to click.
+    else
+        setMask(m_inputArea.isEmpty() ? QRegion() : QRegion(m_inputArea));
+    // Qt sends X the mask only with the next event or frame. After closing there is none, and the
+    // empty area would keep taking clicks.
+    update();
+}
+
+// A panel that is still closing keeps its mask until m_maskShrink ends.
+void OverlayWindow::updateMask() {
+    if (!m_maskShrink.isActive() || isBehindFullscreen())
+        applyMask();
+}
+
+bool OverlayWindow::isBehindFullscreen() const {
+#ifdef CLIPPIE_LINUX_DESKTOP
+    const GnomeShell *shell = gnomeShell();
+    // One that covers the screen for its clicks closes the bar, which is above the app then.
+    const bool catchesClicks = m_coversScreen && !ignoresPointer();
+    return shell && !m_grabsKeyboard && !m_aboveFullscreen && !catchesClicks && screen() && shell->isFullscreen(screen()->name());
+#else
+    return false;
+#endif
 }
 
 void OverlayWindow::setGrabsKeyboard(bool grabs) {
@@ -186,6 +263,7 @@ void OverlayWindow::setGrabsKeyboard(bool grabs) {
                                               : LayerWindow::KeyboardInteractivityNone);
     }
 #endif
+    updateMask();
     // Layer changes are only applied with the next frame, which an idle window never draws.
     update();
     emit grabsKeyboardChanged();
@@ -208,6 +286,7 @@ void OverlayWindow::setAboveFullscreen(bool above) {
     if (auto *layer = layerWindow(this))
         layer->setLayer(above || m_grabsKeyboard ? LayerWindow::LayerOverlay : LayerWindow::LayerTop);
 #endif
+    updateMask();
     emit aboveFullscreenChanged();
 }
 
@@ -295,8 +374,22 @@ bool OverlayWindow::nativeEvent(const QByteArray &type, void *message, qintptr *
     return QQuickWindow::nativeEvent(type, message, result);
 }
 #else
-void OverlayWindow::takeKeyboard() {}
-void OverlayWindow::returnKeyboard() {}
+void OverlayWindow::takeKeyboard() {
+#ifdef CLIPPIE_LINUX_DESKTOP
+    if (GnomeShell *shell = gnomeShell()) {
+        shell->giveKeyboardTo(this);
+        raise();
+    }
+#endif
+}
+
+void OverlayWindow::returnKeyboard() {
+#ifdef CLIPPIE_LINUX_DESKTOP
+    if (GnomeShell *shell = gnomeShell())
+        shell->takeKeyboardFrom(this);
+#endif
+}
+
 void OverlayWindow::watchFullscreenApps() {}
 void OverlayWindow::updateStacking() {}
 bool OverlayWindow::nativeEvent(const QByteArray &type, void *message, qintptr *result) {

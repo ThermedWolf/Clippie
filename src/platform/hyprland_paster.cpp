@@ -3,9 +3,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <algorithm>
 
 #include "hyprctl.h"
+#include "terminal_names.h"
 
 namespace {
 
@@ -13,8 +13,11 @@ constexpr int ReplyLimitMs = 1000;
 // Lets the compositor see the new clipboard before the app is told to paste it.
 constexpr int ClipboardSettleMs = 40;
 
+// Not when the user has gone to another window meanwhile: a password must not end up there.
 // Releasing the key a moment later avoids Hyprland leaving it stuck down.
-constexpr auto PasteScript = R"(local key = { mods = "%1", key = "V", state = "down" }
+constexpr auto PasteScript = R"(local window = hl.get_active_window()
+if not window or window.address ~= "%1" then error("another window") end
+local key = { mods = "%2", key = "V", state = "down" }
 hl.dispatch(hl.dsp.send_key_state(key))
 hl.timer(function()
   key.state = "up"
@@ -33,11 +36,7 @@ bool isTerminal(const QJsonObject &window) {
     const QJsonArray tags = window.value("tags").toArray();
     if (tags.contains(QStringLiteral("terminal")) || tags.contains(QStringLiteral("terminal*")))
         return true;
-    const QStringList &names = Hyprctl::terminalNames();
-    const QString windowClass = window.value("class").toString();
-    return std::any_of(names.begin(), names.end(), [&](const QString &name) {
-        return windowClass.contains(name, Qt::CaseInsensitive);
-    });
+    return TerminalNames::isTerminal(window.value("class").toString());
 }
 
 } // namespace
@@ -149,7 +148,8 @@ void HyprlandPaster::finishTyping(bool complete) {
 void HyprlandPaster::pasteThroughClipboard(const QString &text, bool terminal) {
     placeOnClipboard(text);
     QTimer::singleShot(ClipboardSettleMs, this, [this, terminal] {
-        const QString script = QString::fromLatin1(PasteScript).arg(terminal ? QStringLiteral("CTRL SHIFT") : QStringLiteral("CTRL"));
+        const QString keys = terminal ? QStringLiteral("CTRL SHIFT") : QStringLiteral("CTRL");
+        const QString script = QString::fromLatin1(PasteScript).arg(QString::fromLatin1(m_window), keys);
         Hyprctl::run(this, m_session.hyprctl, {"eval", script}, [this](bool pasted, const QByteArray &) {
             finish(pasted ? nullptr : QT_TR_NOOP("The text could not be pasted. It is on your clipboard."));
         });

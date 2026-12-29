@@ -14,7 +14,8 @@ Settings::FlightStyle styleFrom(const QVariant &saved) {
 
 } // namespace
 
-Settings::Settings(const QString &path, QObject *parent) : QObject(parent), m_file(path, QSettings::IniFormat) {
+Settings::Settings(const QString &path, const QString &barKey, QObject *parent)
+    : QObject(parent), m_file(path, QSettings::IniFormat), m_barKey(barKey) {
     setBarColor(m_file.value("barColor").toString());
     setAccentColor(m_file.value("accentColor").toString());
     setBarSide(BarSide::fromName(m_file.value("barSide").toString()));

@@ -45,6 +45,9 @@ class History(private val store: HistoryStore, private val preferences: Preferen
         } catch (error: SQLiteException) {
             report(error)
             null
+        } catch (error: HistoryKeyException) {
+            report(error)
+            null
         }
     }
 
@@ -80,12 +83,14 @@ class History(private val store: HistoryStore, private val preferences: Preferen
                 current.value = HistoryState(store.recent(cutoff), canUndoClear = cutoff != 0L)
             } catch (error: SQLiteException) {
                 report(error)
+            } catch (error: HistoryKeyException) {
+                report(error)
             }
         }
     }
 
     // The kind of error only: its message could hold copied text.
-    private fun report(error: SQLiteException) {
+    private fun report(error: Exception) {
         Log.w("Clippie", "The history could not be used: ${error.javaClass.simpleName}")
         current.value = current.value.copy(clips = current.value.clips.orEmpty(), hasProblem = true)
     }

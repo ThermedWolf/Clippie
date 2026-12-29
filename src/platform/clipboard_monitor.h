@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QDeadlineTimer>
+#include <QList>
 #include <QMimeData>
 #include <QObject>
 #include <QRect>
@@ -18,15 +20,17 @@ class ClipboardMonitor : public QObject {
 public:
     static constexpr qsizetype MaxTextLength = 1024 * 1024;
     static constexpr int PrivateTextMs = 30000;
+    // How long a text placed here is not taken for a new copy.
+    static constexpr int PlacedTextMs = 5000;
 
-    // Tests let private texts disappear sooner.
-    explicit ClipboardMonitor(QObject *parent = nullptr, int privateTextMs = PrivateTextMs);
+    // Tests use shorter times.
+    explicit ClipboardMonitor(QObject *parent = nullptr, int privateTextMs = PrivateTextMs, int placedTextMs = PlacedTextMs);
     ~ClipboardMonitor() override;
 
     bool paused() const { return m_paused; }
     void setPaused(bool paused);
     void setText(const QString &text);
-    // For pasting: the text is already in the history and keeps its place there.
+    // For pasting and for copies from other devices, which are in the history already.
     void setTextWithoutSaving(const QString &text);
     // A password from another device or from the history. It stays marked as private, and
     // leaves the clipboard by itself, since no password manager clears it.
@@ -42,6 +46,9 @@ public:
     // where the copy keys can do no harm.
     void finishSelection(const QRect &area, bool keysHeld = true);
 
+    // After selectionVanished(), when the app is told to copy: that copy is the dragged one.
+    void expectCopyByApp();
+
     // The text worth keeping, or nothing for blank, oversized, non-text and
     // password-manager copies.
     static std::optional<QString> textToKeep(const QMimeData *data);
@@ -55,15 +62,27 @@ signals:
     void privateTextCopied(const QString &text);
     // `area` is where on the desktop the user dragged.
     void selectionCopied(const QString &text, const QRect &area);
+    // The user did select something by dragging, but the app offers nothing. GTK 4.24 loses
+    // every second change of its selection on GNOME.
+    void selectionVanished();
 
 private:
+    struct PlacedText {
+        QString text;
+        QDeadlineTimer limit;
+    };
+
+    void place(const QString &text);
+    bool wasJustPlaced(const QString &text) const;
     void readClipboard();
     void copySelection();
     void privateTextFound(const QMimeData &data);
     void stopForgetting();
 
     bool m_paused = false;
-    std::optional<QString> m_textNotToSave;
+    int m_placedTextMs;
+    // More than one, since copies can arrive right after each other.
+    QList<PlacedText> m_placedTexts;
     bool m_reportsPrivate = false;
     // The private text placed here, for as long as it may stay.
     QString m_privateText;

@@ -18,6 +18,9 @@ QString fromHyprland(const QString &key, int keycode);
 QString label(const QString &name);
 // How a Hyprland binding names it.
 QString hyprlandKey(const QString &name);
+// How a shortcut on GNOME names it, and one of the digits that paste.
+QString gnomeKey(const QString &name);
+QString gnomeDigit(int digit);
 // Its virtual key on Windows.
 int windowsKey(const QString &name);
 
