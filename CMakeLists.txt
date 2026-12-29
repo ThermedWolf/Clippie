@@ -21,6 +21,7 @@ qt_add_qml_module(clippie_core
     SOURCES
         src/core/bar_controller.h src/core/bar_controller.cpp
         src/core/bar_side.h src/core/bar_side.cpp
+        src/core/hex_color.h src/core/hex_color.cpp
         src/core/chord_tracker.h src/core/chord_tracker.cpp
         src/core/history_model.h src/core/history_model.cpp
         src/core/history_store.h src/core/history_store.cpp

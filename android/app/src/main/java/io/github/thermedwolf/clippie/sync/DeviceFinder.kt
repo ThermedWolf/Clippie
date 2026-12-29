@@ -139,6 +139,7 @@ class DeviceFinder(private val loop: SyncLoop, private val onFound: (FoundDevice
             val packet = JSONObject().put("clippie", PROTOCOL_VERSION).put("id", device.id).put("port", device.port).put("asks", asks)
             if (device.name.isNotEmpty())
                 packet.put("name", device.name).put("kind", device.look.kind.savedName).put("bar", device.look.barSide.savedName)
+                    .put("color", device.look.accent)
             return packet.toString().toByteArray()
         }
 
@@ -155,7 +156,7 @@ class DeviceFinder(private val loop: SyncLoop, private val onFound: (FoundDevice
             if (fields.optInt("clippie") != PROTOCOL_VERSION || !DeviceIdentity.isId(id) || port !in 1..65535)
                 return null
             val name = cleanName(fields.optString("name"))
-            val look = DeviceLook(DeviceKind.fromName(fields.optString("kind")), BarSide.fromName(fields.optString("bar")))
+            val look = DeviceLook.of(fields.optString("kind"), fields.optString("bar"), fields.optString("color"))
             return Call(FoundDevice(id, name, port, look = look), fields.optBoolean("asks"))
         }
 

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import io.github.thermedwolf.clippie.Choices
 import io.github.thermedwolf.clippie.Preferences
 import io.github.thermedwolf.clippie.R
+import io.github.thermedwolf.clippie.normalizedColor
 
 private class Preset(@StringRes val name: Int, val color: String)
 

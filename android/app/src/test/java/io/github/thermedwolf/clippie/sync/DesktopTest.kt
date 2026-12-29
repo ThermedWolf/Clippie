@@ -103,18 +103,25 @@ class DesktopTest {
     }
 
     @Test
-    fun bothTellWhereTheirBarIs() {
-        phone.sync.setBarSide(BarSide.LEFT)
+    fun bothTellWhereTheirBarIsAndItsColor() {
+        phone.sync.setLook(BarSide.LEFT, "#E85D9E")
         desktop.tell("bar", "bottom")
+        desktop.tell("color", "#3FB97F")
         addFromPhone()
-        eventually("both know") { desktop.state.getOrNull(5) == "left" && phone.state.yours.single().look.barSide == BarSide.BOTTOM }
-        phone.sync.setBarSide(BarSide.RIGHT)
+        eventually("both know") { desktop.showsPhone("left", "#E85D9E") && phone.shows(BarSide.BOTTOM, "#3FB97F") }
+        phone.sync.setLook(BarSide.RIGHT, "#F2C230")
         desktop.tell("bar", "right")
-        eventually("both see it move") { desktop.state.getOrNull(5) == "right" && phone.state.yours.single().look.barSide == BarSide.RIGHT }
+        desktop.tell("color", "#4C8DFF")
+        eventually("both see it change") { desktop.showsPhone("right", "#F2C230") && phone.shows(BarSide.RIGHT, "#4C8DFF") }
         desktop.share("share", "hello")
         eventually("the copy arrives") { phone.copies == listOf("hello") }
-        assertEquals(listOf(DeviceLook(DeviceKind.LAPTOP, BarSide.RIGHT)), phone.senders)
+        assertEquals(listOf(DeviceLook(DeviceKind.LAPTOP, BarSide.RIGHT, "#4C8DFF")), phone.senders)
     }
+
+    private fun Desktop.showsPhone(barSide: String, accent: String) = state.drop(5) == listOf(barSide, accent)
+
+    private fun TestPhone.shows(barSide: BarSide, accent: String) =
+        state.yours.single().look == DeviceLook(DeviceKind.LAPTOP, barSide, accent)
 
     @Test
     fun sharesTheLongestCopy() {

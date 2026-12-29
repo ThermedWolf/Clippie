@@ -30,7 +30,8 @@ void reportState(DeviceSync &sync) {
                                                            : QStringLiteral("-");
     const auto kind = yours.count() ? yours.data(yours.index(0), DeviceList::KindRole).value<DeviceKind::Kind>() : DeviceKind::Unknown;
     const auto side = yours.count() ? yours.data(yours.index(0), DeviceList::BarSideRole).value<Qt::Edge>() : Qt::TopEdge;
-    report({"state", question, code, status, DeviceKind::nameOf(kind), BarSide::nameOf(side)});
+    const QString accent = yours.count() ? yours.data(yours.index(0), DeviceList::AccentRole).toString() : QString();
+    report({"state", question, code, status, DeviceKind::nameOf(kind), BarSide::nameOf(side), accent});
 }
 
 void obey(DeviceSync &sync, const QStringList &words) {
@@ -53,6 +54,8 @@ void obey(DeviceSync &sync, const QStringList &words) {
         sync.setSync(first, words.value(2) == "on");
     else if (command == "bar")
         sync.setBarSide(BarSide::fromName(first));
+    else if (command == "color")
+        sync.setAccent(first);
     else if (command == "remove")
         sync.remove(first);
     else

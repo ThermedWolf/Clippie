@@ -32,7 +32,8 @@ Commands and architecture are in `CLAUDE.md`.
 - Windows: never send plain Ctrl+C to a terminal. Without a selection it stops the running program. Windows Terminal passes on Ctrl+Shift+C as well then, so it gets Ctrl+Insert. A copy nobody asked for (`copyEveryDrag`) uses Ctrl+Insert in ordinary apps too, since they can contain a terminal.
 - Android: an accessibility service (`CopyWatcher`) notices copies, off until the user turns it on. The first start asks once, since many would otherwise miss it. It may only look for signs of a copy, and never keeps or sends anything else it can see. It misses some copies, so the selection menu, Share, the button and the Clippie keyboard stay.
 - Android: the app follows the phone's language, so it has no setting for that. It follows the phone's colors too, until the user picks a background or highlights, with the same ready-made colors as the desktop.
-- Android: a phone has no bar, so its picture shows the edge handle, on the side where it is. Without the handle, the bar is drawn at the top.
+- The bar in the picture of a device has the color of its lit bar (the highlights), not of the resting one, which can be nearly the same as the screen it is drawn on. It is grey while one of the user's devices is away.
+- Android: a phone has no bar, so its picture shows the edge handle, on the side where it is and in its color. Without the handle, the bar is drawn at the top.
 - Android: the signing key and its password live in `~/.local/share/clippie-android-key`, never in the project, which Syncthing and GitHub share. GitHub has them only as secrets, for release builds of a tag. Never read or replace them: installed apps can only be updated with that key.
 - Updates: nothing is downloaded before the user agrees. On a computer Clippie then installs it; on Android it only downloads, and the user installs it. Copies somebody built are never checked, since no release can replace them.
 - Updates: a file without a matching SHA-256 from GitHub is never installed. On Linux the administrator's part checks it again on a copy of its own, since any program of the user can change the download while the password is asked.
@@ -58,7 +59,7 @@ Commands and architecture are in `CLAUDE.md`.
 - A hidden layer surface comes back on its old monitor after `setScreen` alone. Tell LayerShellQt the screen too, as `OverlayWindow::moveToScreenOf` does.
 - Pairing: the other side's number counts only after our own commitment went out, or it can pick one that forges the code. When changing the protocol, test it with the `Attacker` in `sync_tests`, not only with two honest devices.
 - Pairing: the rest after a failed request (`RefusalRestMs`) counts for everyone, also when no question was shown. It stops someone in between from trying until two codes are equal, so never make it depend on the address or the message.
-- Ids, names, kinds and bar sides in discovery packets can be faked. Never send anything because of one alone; check `peerId()` after the handshake.
+- Ids, names, kinds, bar sides and colors in discovery packets can be faked. Never send anything because of one alone; check `peerId()` after the handshake.
 - Omarchy's firewall drops broadcasts, also those from this computer itself. `DeviceFinder` therefore also calls on `127.255.255.255`, which the tests rely on.
 - Windows: `windeployqt` leaves out Qt's OpenSSL plugin and DLLs, and a missing one shows no error until the first connection. `installer_test.ps1` checks it.
 - The sync protocol exists twice: `src/sync/` and `android/.../sync/`. Change both, and run `bin/test` and `bin/android test`.

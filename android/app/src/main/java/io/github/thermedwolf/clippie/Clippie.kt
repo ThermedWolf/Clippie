@@ -12,11 +12,13 @@ import io.github.thermedwolf.clippie.clipboard.PhoneClipboard
 import io.github.thermedwolf.clippie.history.Clip
 import io.github.thermedwolf.clippie.history.History
 import io.github.thermedwolf.clippie.history.HistoryStore
+import io.github.thermedwolf.clippie.quick.HandleColors
 import io.github.thermedwolf.clippie.sync.DeviceLook
 import io.github.thermedwolf.clippie.sync.DeviceStatus
 import io.github.thermedwolf.clippie.sync.DeviceStorage
 import io.github.thermedwolf.clippie.sync.DeviceSync
 import io.github.thermedwolf.clippie.update.Updates
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,7 +26,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.io.File
 
 /** What became of a copy the user wanted to save. */
 enum class SaveResult(val message: Int) {
@@ -60,7 +61,7 @@ class Clippie(private val context: Context) {
         Notifications.createChannels(context)
         scope.launch {
             preferences.choices.collect {
-                sync.setBarSide(it.barSide)
+                sync.setLook(it.barSide, hexOf(HandleColors.of(context, it).accent))
                 sync.setDiscoverable(it.isDiscoverable)
                 if (!it.sharesPrivate)
                     sync.forgetPrivateCopy()

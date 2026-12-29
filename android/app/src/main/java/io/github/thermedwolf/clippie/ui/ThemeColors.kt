@@ -4,15 +4,11 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-
-private val COLOR = Regex("#[0-9A-F]{6}")
+import io.github.thermedwolf.clippie.normalizedColor
 
 /** What WCAG asks for normal text. */
 private const val READABLE = 4.5f
 private const val STEPS = 20
-
-/** "#RRGGBB" for a color the user typed, or null when it is not one. */
-fun normalizedColor(text: String) = text.trim().uppercase().takeIf(COLOR::matches)
 
 /** Null for an empty text, which means to follow the phone. */
 fun colorOf(hex: String) = normalizedColor(hex)?.let { Color(0xFF000000 or it.drop(1).toLong(16)) }

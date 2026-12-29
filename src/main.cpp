@@ -153,6 +153,8 @@ int main(int argc, char *argv[]) {
         shortcuts.setAimsAtField(settings.animatePaste());
         paster.setTypingAnimated(settings.animateTyping());
         devices.setBarSide(settings.barSide());
+        // As Tokens.qml picks it.
+        devices.setAccent(settings.accentColor().isEmpty() ? theme.accent().name().toUpper() : settings.accentColor());
         devices.setDiscoverable(settings.discoverable());
         clipboard.setReportsPrivate(settings.sharePrivate());
         if (!settings.sharePrivate())
@@ -160,6 +162,7 @@ int main(int argc, char *argv[]) {
     };
     applySettings();
     QObject::connect(&settings, &Settings::changed, &app, applySettings);
+    QObject::connect(&theme, &Theme::changed, &app, applySettings);
     QObject::connect(&clipboard, &ClipboardMonitor::pausedChanged, &app, applySettings);
 
     bar.setClipCount(history.count());

@@ -1,7 +1,6 @@
 #include "settings.h"
 
-#include <QRegularExpression>
-
+#include "hex_color.h"
 #include "shortcut_keys.h"
 
 Settings::Settings(const QString &path, QObject *parent) : QObject(parent), m_file(path, QSettings::IniFormat) {
@@ -27,19 +26,16 @@ Settings::Settings(const QString &path, QObject *parent) : QObject(parent), m_fi
     setCopyEveryDrag(m_file.value("copyEveryDrag", m_copyEveryDrag).toBool());
 }
 
-bool Settings::isColor(const QString &text) {
-    static const QRegularExpression hex(QStringLiteral("\\A#[0-9a-fA-F]{6}\\z"));
-    return hex.match(text).hasMatch();
-}
-
 void Settings::setBarColor(const QString &color) {
-    if (color.isEmpty() || isColor(color))
-        store(m_barColor, color.toUpper(), "barColor");
+    const QString valid = HexColor::normalized(color);
+    if (color.isEmpty() || !valid.isEmpty())
+        store(m_barColor, valid, "barColor");
 }
 
 void Settings::setAccentColor(const QString &color) {
-    if (color.isEmpty() || isColor(color))
-        store(m_accentColor, color.toUpper(), "accentColor");
+    const QString valid = HexColor::normalized(color);
+    if (color.isEmpty() || !valid.isEmpty())
+        store(m_accentColor, valid, "accentColor");
 }
 
 void Settings::setBarSide(Qt::Edge side) {

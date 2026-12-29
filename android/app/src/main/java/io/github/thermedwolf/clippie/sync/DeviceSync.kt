@@ -1,13 +1,14 @@
 package io.github.thermedwolf.clippie.sync
 
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import io.github.thermedwolf.clippie.normalizedColor
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import kotlin.concurrent.thread
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Shares copies between the user's own devices, directly and encrypted. It speaks
@@ -53,7 +54,7 @@ class DeviceSync(
     private var server: ServerSocket? = null
     private var isActive = false
     private var isDiscoverable = false
-    private var barSide = BarSide.TOP
+    private var ownLook = DeviceLook(OWN_KIND)
     private var searching: SyncLoop.Timer? = null
     private var problem: SyncProblem? = null
     private var isUnsaved = false
@@ -107,13 +108,19 @@ class DeviceSync(
         }
     }
 
-    /** Where this phone has its edge handle, for its picture on the others. */
-    fun setBarSide(side: BarSide) = loop.run {
-        if (barSide == side)
+    /** Where this phone has its edge handle and in which color ("#RRGGBB"), for its picture on the others. */
+    fun setLook(barSide: BarSide, accent: String) = loop.run {
+        val look = DeviceLook(OWN_KIND, barSide, accent)
+        if (ownLook == look)
             return@run
-        barSide = side
-        finder.look = DeviceLook(OWN_KIND, side)
-        devices.values.forEach { it.connection?.send(messageOf(Type.BAR, side.savedName)) }
+        ownLook = look
+        finder.look = look
+        devices.values.forEach { device -> device.connection?.let(::sendLook) }
+    }
+
+    private fun sendLook(connection: PeerConnection) {
+        connection.send(messageOf(Type.BAR, ownLook.barSide.savedName))
+        connection.send(messageOf(Type.COLOR, ownLook.accent))
     }
 
     /** After a change of network, or when the phone wakes up. */
@@ -469,8 +476,16 @@ class DeviceSync(
         strangers -= connection
         strangerNames -= connection
         connection.setTrusted()
-        connection.send(messageOf(Type.BAR, barSide.savedName))
+        sendLook(connection)
         connection.send(messageOf(Type.SYNC, device.sync))
+        save()
+        updateState()
+    }
+
+    private fun changeLook(device: YourDeviceLink, look: DeviceLook) {
+        if (device.look == look)
+            return
+        device.look = look
         save()
         updateState()
     }
@@ -485,14 +500,8 @@ class DeviceSync(
                 device.takeWaiting().forEach { sendCopy(device, it, late = true) }
                 updateState()
             }
-            Type.BAR -> {
-                val look = device.look.copy(barSide = BarSide.fromName(message.text))
-                if (device.look == look)
-                    return
-                device.look = look
-                save()
-                updateState()
-            }
+            Type.BAR -> changeLook(device, device.look.copy(barSide = BarSide.fromName(message.text)))
+            Type.COLOR -> changeLook(device, device.look.copy(accent = normalizedColor(message.text).orEmpty()))
             Type.COPY -> {
                 connection.send(messageOf(Type.CONFIRM, null, Field.SEQUENCE to message.sequence))
                 if (device.sync && isUsable(message.text))

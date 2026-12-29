@@ -81,7 +81,7 @@ class CopyArrival(private val context: Context, private val colors: HandleColors
 
     private inner class CardView(context: Context) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val picture = DeviceDrawing(colors.line, colors.screen, bar = colors.accent)
+        private val picture = DeviceDrawing(colors.line, colors.screen, ownAccent = colors.accent)
         var look = DeviceLook()
         var isOnLeft = false
 
@@ -119,7 +119,7 @@ class CopyArrival(private val context: Context, private val colors: HandleColors
 
         private fun drawPicture(canvas: Canvas, centreX: Float, centreY: Float) = canvas.withSave {
             translate(centreX, centreY)
-            scale(out, out)
+            scale(if (isOnLeft) -out else out, out) // Mirrored back, or its bar would be on the other side.
             translate(-DeviceDrawing.WIDTH / 2f, -DeviceDrawing.HEIGHT / 2f)
             saveLayerAlpha(0f, 0f, DeviceDrawing.WIDTH.toFloat(), DeviceDrawing.HEIGHT.toFloat(), (out * out * 255).toInt())
             picture.draw(this, look)

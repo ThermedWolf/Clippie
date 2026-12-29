@@ -68,6 +68,7 @@ SettingsSection {
             required property bool sharesPrivate
             required property int kind
             required property int barSide
+            required property string accent
 
             objectName: "device-" + name
             Layout.fillWidth: true
@@ -79,6 +80,7 @@ SettingsSection {
                 tokens: section.tokens
                 kind: device.kind
                 barSide: device.barSide
+                accent: device.accent
                 lit: device.sync && device.status === DeviceList.Connected
                 Layout.alignment: Qt.AlignTop
                 Layout.topMargin: (section.tokens.settingHeight - height) / 2
@@ -182,6 +184,7 @@ SettingsSection {
             required property string name
             required property int kind
             required property int barSide
+            required property string accent
             readonly property bool asked: section.devices.askedId === deviceId
 
             objectName: "nearby-" + name
@@ -198,6 +201,8 @@ SettingsSection {
                     tokens: section.tokens
                     kind: found.kind
                     barSide: found.barSide
+                    accent: found.accent
+                    lit: accent !== ""
                 }
                 SettingsText {
                     tokens: section.tokens

@@ -366,7 +366,7 @@ private slots:
 
         auto *arrival = bar.window->findChild<OverlayWindow *>("copyArrival");
         QCOMPARE(arrival->edge(), side);
-        emit bar.devices.copyReceived("from the phone", false, DeviceKind::Phone, side);
+        emit bar.devices.copyReceived("from the phone", false, DeviceKind::Phone, side, QString());
         auto *card = arrival->findChild<QQuickItem *>("arrivalCard");
         QTRY_COMPARE(card->size(), QSizeF(72, 48));
         QVERIFY(QRectF({}, arrival->size()).contains(QRectF(card->position(), card->size())));
@@ -470,13 +470,15 @@ private slots:
         Bar bar(1);
         auto *arrival = bar.window->findChild<OverlayWindow *>("copyArrival");
         QVERIFY(arrival && !arrival->isVisible() && arrival->ignoresPointer());
-        emit bar.devices.copyReceived("from the phone", false, DeviceKind::Phone, Qt::LeftEdge);
+        emit bar.devices.copyReceived("from the phone", false, DeviceKind::Phone, Qt::LeftEdge, "#E85D9E");
         QVERIFY(arrival->isVisible());
         auto *picture = arrival->findChild<QQuickItem *>("arrivalPicture");
         QCOMPARE(picture->property("kind").toInt(), int(DeviceKind::Phone));
         // Its little bar stands where that phone has it.
         auto *pictureBar = arrival->findChild<QQuickItem *>("pictureBar");
         QVERIFY(pictureBar->height() > pictureBar->width() && pictureBar->x() < pictureBar->parentItem()->width() / 3);
+        // And in the color of that phone.
+        QCOMPARE(pictureBar->property("color").value<QColor>(), QColor("#E85D9E"));
         auto *card = arrival->findChild<QQuickItem *>("arrivalCard");
         QTRY_COMPARE(card->y(), 14.0);
         // The bar stays lit all the time, also as the card merges.
@@ -487,9 +489,11 @@ private slots:
         QCOMPARE(resized.count(), 0);
         QTRY_COMPARE(bar.window->inputArea().width(), 120);
 
-        emit bar.devices.privateCopyReceived("secret", DeviceKind::Laptop, Qt::TopEdge);
+        emit bar.devices.privateCopyReceived("secret", DeviceKind::Laptop, Qt::TopEdge, QString());
         QVERIFY(arrival->isVisible());
         QCOMPARE(picture->property("kind").toInt(), int(DeviceKind::Laptop));
+        // An older Clippie tells no color, so it gets the one of this device.
+        QCOMPARE(pictureBar->property("color").value<QColor>(), bar.theme.accent());
         bar.controller.toggleHistory();
         QVERIFY(!arrival->isVisible()); // The bar it came out of is gone.
         QCOMPARE(bar.warnings, QStringList());
@@ -506,7 +510,7 @@ private slots:
         auto *card = arrival->findChild<QQuickItem *>("arrivalCard");
         auto *panel = bar.item("panel");
         QTRY_COMPARE(panel->size(), QSizeF(bar.window->inputArea().size()));
-        emit bar.devices.copyReceived("from the phone", false, DeviceKind::Phone, side);
+        emit bar.devices.copyReceived("from the phone", false, DeviceKind::Phone, side, QString());
         QVERIFY(arrival->isVisible());
 
         // Both windows are docked in the middle of the same edge.
@@ -542,7 +546,7 @@ private slots:
         QTRY_VERIFY(!arrival->isVisible());
         QVERIFY(bar.controller.browsing());
 
-        emit bar.devices.copyReceived("another", false, DeviceKind::Phone, side);
+        emit bar.devices.copyReceived("another", false, DeviceKind::Phone, side, QString());
         QVERIFY(arrival->isVisible());
         bar.controller.close();
         QVERIFY(!arrival->isVisible());
@@ -552,15 +556,15 @@ private slots:
     void onlyACopyThatCanBePastedIsAnnounced() {
         Bar bar(1);
         auto *arrival = bar.window->findChild<OverlayWindow *>("copyArrival");
-        emit bar.devices.copyReceived("missed while away", true, DeviceKind::Phone, Qt::TopEdge);
+        emit bar.devices.copyReceived("missed while away", true, DeviceKind::Phone, Qt::TopEdge, QString());
         bar.clipboard.setPaused(true);
-        emit bar.devices.copyReceived("while paused", false, DeviceKind::Phone, Qt::TopEdge);
+        emit bar.devices.copyReceived("while paused", false, DeviceKind::Phone, Qt::TopEdge, QString());
         bar.clipboard.setPaused(false);
         bar.settings.setAnimateCopy(false);
-        emit bar.devices.copyReceived("without animations", false, DeviceKind::Phone, Qt::TopEdge);
+        emit bar.devices.copyReceived("without animations", false, DeviceKind::Phone, Qt::TopEdge, QString());
         QVERIFY(!arrival->isVisible());
         bar.settings.setAnimateCopy(true);
-        emit bar.devices.copyReceived("from an unknown device", false, DeviceKind::Unknown, Qt::TopEdge);
+        emit bar.devices.copyReceived("from an unknown device", false, DeviceKind::Unknown, Qt::TopEdge, QString());
         QVERIFY(arrival->isVisible());
         QCOMPARE(bar.warnings, QStringList());
     }
@@ -890,6 +894,8 @@ private slots:
         QTRY_COMPARE(text("deviceStatus"), QStringLiteral("Connected"));
         QCOMPARE(find("devicePicture")->property("kind").toInt(), int(DeviceKind::Laptop));
         QVERIFY(find("devicePicture")->property("lit").toBool());
+        wiz.setAccent("#3FB97F");
+        QTRY_COMPARE(find("pictureBar")->property("color").value<QColor>(), QColor("#3FB97F"));
         const auto middle = [&](const char *name) { return find(name)->mapToScene({0, find(name)->height() / 2}).y(); };
         QTRY_COMPARE(middle("deviceRemove"), middle("deviceSync"));
         QCOMPARE(middle("devicePicture"), middle("deviceSync"));

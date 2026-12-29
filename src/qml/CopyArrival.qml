@@ -21,10 +21,11 @@ OverlayWindow {
     signal merged
 
     // A next copy takes over the card where it is.
-    function arrive(kind: int, barSide: int, beside: bool): void {
+    function arrive(kind: int, barSide: int, accent: string, beside: bool): void {
         animation.stop();
         picture.kind = kind;
         picture.barSide = barSide;
+        picture.accent = accent;
         besideHistory = beside;
         visible = true;
         animation.start();

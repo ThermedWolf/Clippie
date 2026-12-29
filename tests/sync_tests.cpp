@@ -165,16 +165,20 @@ private slots:
     void packetsAreCheckedAndNamesCleaned() {
         const QString id(64, 'a');
         bool asks = false;
-        const auto found = DeviceFinder::readPacket(DeviceFinder::packetFor({id, "Wiz\n%1<b>", {}, 5, DeviceKind::Laptop, Qt::LeftEdge}, true), &asks);
+        const auto found = DeviceFinder::readPacket(DeviceFinder::packetFor({id, "Wiz\n%1<b>", {}, 5, DeviceKind::Laptop, Qt::LeftEdge, "#3FB97F"}, true), &asks);
         QCOMPARE(found.id, id);
         QCOMPARE(found.name, QStringLiteral("Wiz1<b>"));
         QVERIFY(asks && found.port == 5);
         QCOMPARE(found.kind, DeviceKind::Laptop);
         QCOMPARE(found.barSide, Qt::LeftEdge);
-        const QByteArray hidden = DeviceFinder::packetFor({id, "", {}, 5, DeviceKind::Laptop, Qt::LeftEdge}, true);
-        QVERIFY(!hidden.contains("laptop") && !hidden.contains("left"));
+        QCOMPARE(found.accent, QStringLiteral("#3FB97F"));
+        const QByteArray hidden = DeviceFinder::packetFor({id, "", {}, 5, DeviceKind::Laptop, Qt::LeftEdge, "#3FB97F"}, true);
+        QVERIFY(!hidden.contains("laptop") && !hidden.contains("left") && !hidden.contains("3FB97F"));
         // An older Clippie says nothing about its bar, which is at the top.
         QCOMPARE(DeviceFinder::readPacket(hidden).barSide, Qt::TopEdge);
+        QVERIFY(DeviceFinder::readPacket(hidden).accent.isEmpty());
+        // Only a plain color gets through.
+        QVERIFY(DeviceFinder::readPacket(DeviceFinder::packetFor({id, "x", {}, 5, DeviceKind::Laptop, Qt::TopEdge, "red"}, false)).accent.isEmpty());
         QCOMPARE(DeviceKind::fromName("toaster"), DeviceKind::Unknown);
         QCOMPARE(DeviceFinder::cleanName(QString(500, 'x')).size(), DeviceFinder::LongestName);
         for (const QByteArray &bad : {QByteArray("no json"), QByteArray(5000, 'x'), DeviceFinder::packetFor({"short", "x", {}, 5}, false),
@@ -245,6 +249,28 @@ private slots:
         QCOMPARE(wiz.yours(DeviceList::BarSideRole).toInt(), int(Qt::BottomEdge));
         orko.sync->deviceFound(wiz.asFound());
         QTRY_COMPARE(wiz.yours(DeviceList::BarSideRole).toInt(), int(Qt::RightEdge));
+    }
+
+    void devicesTellTheirColor() {
+        Computer orko("Orko"), wiz("Wiz");
+        orko.sync->setAccent("#3FB97F");
+        pair(orko, wiz);
+        QTRY_COMPARE(wiz.yours(DeviceList::AccentRole).toString(), QStringLiteral("#3FB97F"));
+        QCOMPARE(orko.yours(DeviceList::AccentRole).toString(), QString()); // Wiz told none.
+        orko.sync->setAccent("#E85D9E"); // Changed while connected.
+        QTRY_COMPARE(wiz.yours(DeviceList::AccentRole).toString(), QStringLiteral("#E85D9E"));
+        orko.sync->share("in pink");
+        QTRY_COMPARE(wiz.copies->count(), 1);
+        QCOMPARE(wiz.copies->at(0).at(4).toString(), QStringLiteral("#E85D9E"));
+
+        // Known at once after a restart, and other text is no color.
+        wiz.stop();
+        QTRY_VERIFY(!orko.connected());
+        wiz.start();
+        QCOMPARE(wiz.yours(DeviceList::AccentRole).toString(), QStringLiteral("#E85D9E"));
+        orko.sync->setAccent("red");
+        orko.sync->deviceFound(wiz.asFound());
+        QTRY_COMPARE(wiz.yours(DeviceList::AccentRole).toString(), QString());
     }
 
     void decliningSharesNothing() {

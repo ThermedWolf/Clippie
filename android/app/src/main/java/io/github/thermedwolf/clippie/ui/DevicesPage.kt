@@ -124,7 +124,7 @@ private fun NearbyDevices(state: SyncState, sync: DeviceSync) {
     for (device in state.nearby.filter { it.id != asked?.id })
         ActionRow(
             device.name, action = stringResource(R.string.add), isEnabled = asked == null,
-            picture = { DevicePicture(device.look) },
+            picture = { DevicePicture(device.look, isLit = device.look.accent.isNotEmpty()) },
         ) { sync.add(device.id) }
     if (state.nearby.isEmpty() && asked == null)
         Explanation(
@@ -139,7 +139,7 @@ private fun AskedDeviceRows(asked: AskedDevice, sync: DeviceSync) = Column(
 ) {
     val touches = remember(asked.id) { CoveredTouches() }
     Row(horizontalArrangement = Arrangement.spacedBy(Space.large), verticalAlignment = Alignment.CenterVertically) {
-        DevicePicture(asked.look)
+        DevicePicture(asked.look, isLit = asked.look.accent.isNotEmpty())
         Text(asked.name, style = MaterialTheme.typography.bodyLarge)
     }
     val text = when {

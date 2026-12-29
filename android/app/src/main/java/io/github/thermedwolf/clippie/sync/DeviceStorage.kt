@@ -34,7 +34,7 @@ class DeviceStorage(private val file: File) {
     private fun readDevice(id: String, fields: JSONObject) = SavedDevice(
         id = id,
         name = DeviceFinder.cleanName(fields.optString("name")),
-        look = DeviceLook(DeviceKind.fromName(fields.optString("kind")), BarSide.fromName(fields.optString("bar"))),
+        look = DeviceLook.of(fields.optString("kind"), fields.optString("bar"), fields.optString("color")),
         sync = fields.optBoolean("sync", true),
         sharesPrivate = fields.optBoolean("sharesPrivate", true),
         // Always written as numbers, so this never asks a name server.
@@ -49,6 +49,7 @@ class DeviceStorage(private val file: File) {
             all.put(
                 device.id,
                 JSONObject().put("name", device.name).put("kind", device.look.kind.savedName).put("bar", device.look.barSide.savedName)
+                    .put("color", device.look.accent)
                     .put("sync", device.sync).put("sharesPrivate", device.sharesPrivate)
                     .put("address", device.address?.hostAddress.orEmpty()).put("port", device.port),
             )

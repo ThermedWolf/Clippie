@@ -307,21 +307,21 @@ OverlayWindow {
         // A copy from another device is on the clipboard, which nothing else shows.
         Connections {
             target: window.devices
-            function onCopyReceived(text, late, kind, barSide) {
+            function onCopyReceived(text, late, kind, barSide, accent) {
                 // A late copy only went into the history.
                 if (!late)
-                    showArrival(kind, barSide);
+                    showArrival(kind, barSide, accent);
             }
-            function onPrivateCopyReceived(text, kind, barSide) {
-                showArrival(kind, barSide);
+            function onPrivateCopyReceived(text, kind, barSide, accent) {
+                showArrival(kind, barSide, accent);
             }
 
-            function showArrival(kind: int, barSide: int): void {
+            function showArrival(kind: int, barSide: int, accent: string): void {
                 const browsing = window.controller.browsing;
                 if (window.clipboard.paused || !browsing && window.mode !== BarController.Strip)
                     return;
                 if (window.settings.animateCopy)
-                    copyArrival.arrive(kind, barSide, browsing);
+                    copyArrival.arrive(kind, barSide, accent, browsing);
                 else
                     flash.show();
             }

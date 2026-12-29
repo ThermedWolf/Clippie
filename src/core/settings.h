@@ -76,7 +76,6 @@ public:
     bool copyEveryDrag() const { return m_copyEveryDrag; }
     void setCopyEveryDrag(bool copy);
 
-    static bool isColor(const QString &text);
     // Whether the user already answered the question about the firewall.
     bool firewallAnswered() const { return m_file.value("firewallAnswered").toBool(); }
     void setFirewallAnswered() { m_file.setValue("firewallAnswered", true); }

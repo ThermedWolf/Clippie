@@ -65,6 +65,8 @@ public:
     void setDiscoverable(bool discoverable);
     // Where this device has its bar, for its picture on the others.
     void setBarSide(Qt::Edge side);
+    // The color of its lit bar, as "#RRGGBB", for the same picture.
+    void setAccent(const QString &color);
     // Sends a copy to every device that syncs, now or once it is back.
     void share(const QString &text);
     // Offers a password to the devices that may have it. It is only sent to those
@@ -93,17 +95,18 @@ signals:
     void searchingChanged();
     void pairingChanged();
     void problemChanged();
-    // `late` copies were made while this device was away. `kind` and
-    // `barSide` are those of the sender.
-    void copyReceived(const QString &text, bool late, DeviceKind::Kind kind, Qt::Edge barSide);
+    // `late` copies were made while this device was away. `kind`,
+    // `barSide` and `accent` are those of the sender.
+    void copyReceived(const QString &text, bool late, DeviceKind::Kind kind, Qt::Edge barSide, const QString &accent);
     // Never to be saved.
-    void privateCopyReceived(const QString &text, DeviceKind::Kind kind, Qt::Edge barSide);
+    void privateCopyReceived(const QString &text, DeviceKind::Kind kind, Qt::Edge barSide, const QString &accent);
 
 private:
     struct Device {
         QString name;
         DeviceKind::Kind kind = DeviceKind::Unknown;
         Qt::Edge barSide = Qt::TopEdge;
+        QString accent;
         bool sync = true;
         bool syncThere = true;
         // The password it was told to send, and when.
@@ -167,6 +170,7 @@ private:
     void endPairing(const char *problem = nullptr);
     void setProblem(const char *problem, const QString &name = {});
     void loadDevices();
+    void sendToConnected(const QCborMap &message);
     void saveDevices() const;
     void updateLists();
 
@@ -176,6 +180,7 @@ private:
     Server m_server{*this};
     bool m_discoverable = false;
     Qt::Edge m_barSide = Qt::TopEdge;
+    QString m_accent;
     QMap<QString, Device> m_devices;
     QMap<QString, FoundDevice> m_nearby;
     QList<PeerConnection *> m_strangers;

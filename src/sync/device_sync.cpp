@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "bar_side.h"
+#include "hex_color.h"
 #include "clipboard_monitor.h"
 #include "pairing_code.h"
 #include "peer_connection.h"
@@ -36,7 +37,7 @@ constexpr int SameMomentMs = 5000;
 
 // Field names and message types on the network.
 constexpr QLatin1StringView Type("type"), Hello("hello"), Commit("commit"), Number("number"), Reveal("reveal"),
-    Accept("accept"), Decline("decline"), Remove("remove"), Sync("sync"), Bar("bar"), Copy("copy"), PrivateCopy("private"), Offer("offer"), Want("want"), Confirm("confirm"),
+    Accept("accept"), Decline("decline"), Remove("remove"), Sync("sync"), Bar("bar"), Color("color"), Copy("copy"), PrivateCopy("private"), Offer("offer"), Want("want"), Confirm("confirm"),
     Value("value"), Name("name"), Kind("kind"), Version("version"), Known("known"), Late("late"), Sequence("sequence");
 
 QCborMap messageOf(QLatin1StringView type, const QCborValue &value = {}) {
@@ -135,9 +136,21 @@ void DeviceSync::setBarSide(Qt::Edge side) {
         return;
     m_barSide = side;
     m_finder.setBarSide(side);
+    sendToConnected(messageOf(Bar, BarSide::nameOf(side)));
+}
+
+void DeviceSync::setAccent(const QString &color) {
+    if (m_accent == color)
+        return;
+    m_accent = color;
+    m_finder.setAccent(color);
+    sendToConnected(messageOf(Color, color));
+}
+
+void DeviceSync::sendToConnected(const QCborMap &message) {
     for (const Device &device : std::as_const(m_devices))
         if (device.connection)
-            device.connection->send(messageOf(Bar, BarSide::nameOf(side)));
+            device.connection->send(message);
 }
 
 void DeviceSync::updateNetwork() {
@@ -353,6 +366,7 @@ void DeviceSync::adopt(const QString &id, PeerConnection *connection) {
     m_strangers.removeOne(connection);
     connection->setTrusted();
     connection->send(messageOf(Bar, BarSide::nameOf(m_barSide)));
+    connection->send(messageOf(Color, m_accent));
     connection->send(messageOf(Sync, device.sync));
     saveDevices();
     updateLists();
@@ -374,6 +388,12 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
             return;
         saveDevices();
         updateLists();
+    } else if (type == Color) {
+        const QString accent = HexColor::normalized(message.value(Value).toString());
+        if (std::exchange(device.accent, accent) == accent)
+            return;
+        saveDevices();
+        updateLists();
     } else if (type == Copy) {
         const QString text = message.value(Value).toString();
         const bool late = message.value(Late).toBool();
@@ -382,7 +402,7 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
         confirmation.insert(Sequence, message.value(Sequence));
         device.connection->send(confirmation);
         if (wanted)
-            emit copyReceived(text, late, device.kind, device.barSide);
+            emit copyReceived(text, late, device.kind, device.barSide, device.accent);
     } else if (type == Offer) {
         if (!device.sync)
             return;
@@ -404,7 +424,7 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
         const auto wanted = std::exchange(device.wantedSequence, std::nullopt);
         const bool inTime = wanted && message.value(Sequence).toInteger() == *wanted && isWithinOfferLimit(device.wantedAt);
         if (inTime && device.sync && isUsable(text))
-            emit privateCopyReceived(text, device.kind, device.barSide);
+            emit privateCopyReceived(text, device.kind, device.barSide, device.accent);
     } else if (type == Confirm) {
         device.unconfirmed.remove(message.value(Sequence).toInteger());
         if (device.unconfirmed.isEmpty())
@@ -692,6 +712,7 @@ void DeviceSync::loadDevices() {
         Device &device = createDevice(id, DeviceFinder::cleanName(file.value("name").toString()));
         device.kind = DeviceKind::fromName(file.value("kind").toString());
         device.barSide = BarSide::fromName(file.value("bar").toString());
+        device.accent = HexColor::normalized(file.value("color").toString());
         device.sync = file.value("sync", true).toBool();
         device.sharesPrivate = file.value("sharesPrivate", true).toBool();
         device.address = QHostAddress(file.value("address").toString());
@@ -711,6 +732,7 @@ void DeviceSync::saveDevices() const {
         file.setValue("name", it->name);
         file.setValue("kind", DeviceKind::nameOf(it->kind));
         file.setValue("bar", BarSide::nameOf(it->barSide));
+        file.setValue("color", it->accent);
         file.setValue("sync", it->sync);
         file.setValue("sharesPrivate", it->sharesPrivate);
         file.setValue("address", it->address.toString());
@@ -725,11 +747,11 @@ void DeviceSync::updateLists() {
         const auto status = !it->connection ? DeviceList::NotConnected
                           : it->syncThere   ? DeviceList::Connected
                                             : DeviceList::TurnedOffThere;
-        yours << DeviceEntry{it.key(), it->name, status, it->sync, it->sharesPrivate, it->kind, it->barSide};
+        yours << DeviceEntry{it.key(), it->name, status, it->sync, it->sharesPrivate, it->kind, it->barSide, it->accent};
     }
     QList<DeviceEntry> nearby;
     for (const FoundDevice &found : std::as_const(m_nearby))
-        nearby << DeviceEntry{found.id, found.name, DeviceList::NotConnected, false, false, found.kind, found.barSide};
+        nearby << DeviceEntry{found.id, found.name, DeviceList::NotConnected, false, false, found.kind, found.barSide, found.accent};
     for (QList<DeviceEntry> *list : {&yours, &nearby})
         std::stable_sort(list->begin(), list->end(), [](const DeviceEntry &a, const DeviceEntry &b) {
             return a.name.localeAwareCompare(b.name) < 0;
