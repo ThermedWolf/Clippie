@@ -20,8 +20,9 @@ namespace {
 // Apps publish the final selection just after the mouse button is released.
 constexpr int SelectionSettleMs = 150;
 constexpr int CopyLimitMs = 1000;
-// The app may only be asked once the user lets go of the keys.
-constexpr int CopyByAppLimitMs = 3000;
+// The app is only asked once the user lets go of the keys. A little longer than paster.js
+// waits for that.
+constexpr int CopyByAppLimitMs = 11000;
 
 // Set by KeePassXC, Bitwarden, 1Password and others on copied passwords.
 constexpr auto PasswordHintFormat = "x-kde-passwordManagerHint";

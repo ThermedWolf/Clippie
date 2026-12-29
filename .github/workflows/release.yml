@@ -15,7 +15,12 @@ on:
       - share/arch/**
       - share/gnome/**
       - share/ubuntu/**
+      - CMakeLists.txt
+      - src/main.cpp
+      - src/platform/clipboard_monitor.*
       - src/platform/gnome_*
+      - src/platform/overlay_window.*
+      - src/platform/updater.*
       - tests/gnome/**
 
 permissions:

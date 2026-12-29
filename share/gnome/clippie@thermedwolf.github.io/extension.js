@@ -16,6 +16,8 @@ import {Paster} from './paster.js';
 // update, GNOME keeps running the old extension until the user logs in again.
 const PROTOCOL = 1;
 const NAME = 'io.github.thermedwolf.Clippie.Shell';
+// The only keys that the bar and the history take.
+const CATCHABLE = ['Left', 'Right', 'Up', 'Down', 'Return', 'KP_Enter', 'Escape'];
 const PATH = '/io/github/thermedwolf/Clippie/Shell';
 const INTERFACE = `<node><interface name="${NAME}">
   <method name="Start">
@@ -154,7 +156,7 @@ export default class ClippieExtension extends Extension {
 
     CatchKeysAsync([keys], invocation) {
         this._answer(invocation, () => {
-            this._caught.replace(keys);
+            this._caught.replace(keys.filter(key => CATCHABLE.includes(key)));
             this._desktop.watchFocus(keys.includes('Escape'));
             return null;
         });

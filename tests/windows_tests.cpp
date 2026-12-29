@@ -353,6 +353,21 @@ private slots:
         QTRY_VERIFY(targetIsActive());
     }
 
+    void theHistoryClosesWithItsAnimation() {
+        chord('V');
+        QTRY_VERIFY(clippieIsActive());
+        QTest::qWait(500);
+        QVERIFY(barHeight() > 30);
+        QElapsedTimer closing;
+        closing.start();
+        tap(VK_ESCAPE);
+        // What the mask leaves out is not drawn, so it may only shrink after the 220 ms of the panel.
+        while (barHeight() > 30 && closing.elapsed() < 5000)
+            QTest::qWait(5);
+        const qint64 took = closing.elapsed();
+        QVERIFY2(took >= 220 && took < 5000, qPrintable(QStringLiteral("took %1 ms").arg(took)));
+    }
+
     void clickingElsewhereClosesTheHistory() {
         chord('V');
         QTRY_VERIFY(clippieIsActive());

@@ -67,6 +67,7 @@ private:
     void placeOnScreen();
     void applyAnchors();
     void applyMask();
+    void updateMask();
     // On GNOME: whether an app fills this screen and the window has to make way.
     bool isBehindFullscreen() const;
     void takeKeyboard();

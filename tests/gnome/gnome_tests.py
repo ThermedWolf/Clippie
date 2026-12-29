@@ -15,6 +15,8 @@ from pathlib import Path
 
 from gi.repository import Gio, GLib
 
+from window_mask import WindowMask
+
 HERE = Path(__file__).parent
 CTRL, ALT, SHIFT, SUPER = 29, 56, 42, 125  # As Linux numbers the keys.
 A, C, V, B, SPACE, ESC, ENTER, LEFT, RIGHT, DOWN = 30, 46, 47, 48, 57, 1, 28, 105, 106, 108
@@ -198,10 +200,12 @@ def copy(keys, text):
 
 
 def the_bar_rests_below_the_panel():
-    bar = until("the bar shows", lambda: clippie.shows("Clippie"), 10)
-    assert bar["free"], bar
+    until("the bar shows", lambda: clippie.shows("Clippie"), 10)
     panel = shell("Main.panel.height")
-    assert bar["y"] == panel, (bar, panel)
+    # The extension tells where the panel ends just after the bar shows.
+    until("the bar is below the panel", lambda: clippie.shows("Clippie")["y"] == panel)
+    bar = clippie.shows("Clippie")
+    assert bar["free"], bar
     assert abs(bar["x"] + bar["width"] / 2 - shell("global.stage.width") / 2) <= 40, bar
 
 
@@ -310,6 +314,23 @@ def holding_the_keys_shows_the_hints():
     assert not clippie.shows("Clippie keys"), "They show while the pointer moves"
     keys.up(ALT, CTRL)
     field.close()
+
+
+def the_history_closes_with_its_animation():
+    mask = WindowMask("Clippie")
+    resting = mask.height()
+    keys.tap(CTRL, ALT, V)
+    until("the history opens", clippie.history_is_open)
+    time.sleep(0.5)
+    assert mask.height() > resting, "The open history is cut off"
+    started = time.monotonic()
+    keys.tap(ESC)
+    # What the mask leaves out is not drawn, so it may only shrink after the 220 ms of the panel.
+    while mask.height() > resting:
+        assert time.monotonic() - started < 5, "The mask never shrinks"
+        time.sleep(0.005)
+    took = time.monotonic() - started
+    assert took >= 0.22, f"The history is gone after {took:.2f} s"
 
 
 def the_history_takes_the_keys_it_needs():
@@ -430,7 +451,7 @@ def quitting_gives_the_keys_back():
 TESTS = [the_bar_rests_below_the_panel, copies_are_saved, types_while_the_keys_are_held, pastes_lines_once_the_keys_are_up,
          the_bar_works_on_a_scaled_screen,
          pastes_into_an_app_on_xwayland, pastes_into_a_terminal_without_running_it, holding_the_keys_shows_the_hints,
-         the_history_takes_the_keys_it_needs, the_bar_opens_under_the_pointer_and_hides_for_fullscreen,
+         the_history_closes_with_its_animation, the_history_takes_the_keys_it_needs, the_bar_opens_under_the_pointer_and_hides_for_fullscreen,
          dragging_with_the_keys_copies, others_cannot_use_the_extension, the_settings_open_in_front,
          works_again_after_the_screen_was_locked, an_ordinary_drag_copies_only_when_asked, quitting_gives_the_keys_back]
 

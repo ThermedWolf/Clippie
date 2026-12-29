@@ -19,6 +19,9 @@ namespace {
 // Raise this together with the one in extension.js when the interface changes.
 constexpr uint Protocol = 1;
 constexpr auto Service = "io.github.thermedwolf.Clippie.Shell";
+// The extension runs inside GNOME Shell, so this name reaches it as well. Its own name is free
+// while the screen is locked, and another program could take that to receive copies.
+constexpr auto Shell = "org.gnome.Shell";
 constexpr auto Path = "/io/github/thermedwolf/Clippie/Shell";
 constexpr auto OtherVersionError = "io.github.thermedwolf.Clippie.Shell.OtherVersion";
 
@@ -65,7 +68,7 @@ GnomeShell *GnomeShell::instance() {
 GnomeShell::GnomeShell(const QDBusConnection &bus, QObject *parent)
     : QObject(parent), m_bus(bus), m_watcher(QLatin1String(Service), bus) {
     qDBusRegisterMetaType<QMap<QString, QString>>(); // The shortcuts.
-    m_bus.connect(QLatin1String(Service), QLatin1String(Path), QLatin1String(Service), QStringLiteral("Event"), this,
+    m_bus.connect(QLatin1String(Shell), QLatin1String(Path), QLatin1String(Service), QStringLiteral("Event"), this,
                   SLOT(receive(QString, QString, QString, QList<int>)));
     connect(&m_watcher, &QDBusServiceWatcher::serviceRegistered, this, &GnomeShell::begin);
     connect(&m_watcher, &QDBusServiceWatcher::serviceUnregistered, this, [this] {
@@ -86,7 +89,7 @@ void GnomeShell::start(const QVariantMap &options) {
 }
 
 void GnomeShell::call(QObject *context, const QString &method, const QVariantList &arguments, const Finished &finished) {
-    auto message = QDBusMessage::createMethodCall(QLatin1String(Service), QLatin1String(Path), QLatin1String(Service), method);
+    auto message = QDBusMessage::createMethodCall(QLatin1String(Shell), QLatin1String(Path), QLatin1String(Service), method);
     message.setArguments(arguments);
     auto *watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(message), context);
     connect(watcher, &QDBusPendingCallWatcher::finished, context, [watcher, finished] {
@@ -118,7 +121,7 @@ void GnomeShell::begin() {
 
 // It came with Clippie, but GNOME starts no extension by itself.
 void GnomeShell::turnOn() {
-    auto message = QDBusMessage::createMethodCall(QStringLiteral("org.gnome.Shell"), QStringLiteral("/org/gnome/Shell"),
+    auto message = QDBusMessage::createMethodCall(QLatin1String(Shell), QStringLiteral("/org/gnome/Shell"),
                                                   QStringLiteral("org.gnome.Shell.Extensions"), QStringLiteral("EnableExtension"));
     message.setArguments({QLatin1String(ExtensionId)});
     auto *watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(message), this);

@@ -225,6 +225,15 @@ void OverlayWindow::applyMask() {
         setMask(QRect(-1, -1, 1, 1)); // Nothing of the window is left to see or to click.
     else
         setMask(m_inputArea.isEmpty() ? QRegion() : QRegion(m_inputArea));
+    // Qt sends X the mask only with the next event or frame. After closing there is none, and the
+    // empty area would keep taking clicks.
+    update();
+}
+
+// A panel that is still closing keeps its mask until m_maskShrink ends.
+void OverlayWindow::updateMask() {
+    if (!m_maskShrink.isActive() || isBehindFullscreen())
+        applyMask();
 }
 
 bool OverlayWindow::isBehindFullscreen() const {
@@ -252,7 +261,7 @@ void OverlayWindow::setGrabsKeyboard(bool grabs) {
                                               : LayerWindow::KeyboardInteractivityNone);
     }
 #endif
-    applyMask();
+    updateMask();
     // Layer changes are only applied with the next frame, which an idle window never draws.
     update();
     emit grabsKeyboardChanged();
@@ -275,6 +284,7 @@ void OverlayWindow::setAboveFullscreen(bool above) {
     if (auto *layer = layerWindow(this))
         layer->setLayer(above || m_grabsKeyboard ? LayerWindow::LayerOverlay : LayerWindow::LayerTop);
 #endif
+    updateMask();
     emit aboveFullscreenChanged();
 }
 

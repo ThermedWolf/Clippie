@@ -6,7 +6,8 @@ import {seat} from './seat.js';
 
 const HELD_KEYS = Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.MOD1_MASK
     | Clutter.ModifierType.SHIFT_MASK | Clutter.ModifierType.MOD4_MASK;
-// How long the user may keep the shortcut keys down before a paste is given up.
+// How long the user may keep the shortcut keys down before a paste is given up. Together with
+// CopyByAppLimitMs in clipboard_monitor.cpp.
 const RELEASE_LIMIT_MS = 10000;
 
 // Puts text into the active window. It stops when the user goes to another one: a

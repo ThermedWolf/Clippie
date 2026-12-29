@@ -124,6 +124,7 @@ What is different from the other systems:
 | Problem | Cause and solution |
 |---|---|
 | The bar asks to log out and in again | GNOME has not found the extension yet, or still runs the one from before an update. Log out and in. |
+| Shortcuts stop after you installed a newer Clippie by hand | The old one is still running, and the extension only answers the installed one. Quit Clippie and start it again. |
 | Shortcuts do nothing after a GNOME upgrade | The extension may not support that GNOME version yet: `gnome-extensions info clippie@thermedwolf.github.io` says `OUT OF DATE`. Update Clippie. |
 | Shortcuts do nothing, and the extension is `INACTIVE` | Extensions may be turned off as a whole. Turn them on in the Extensions app, or with `gsettings set org.gnome.shell disable-user-extensions false`. |
 
