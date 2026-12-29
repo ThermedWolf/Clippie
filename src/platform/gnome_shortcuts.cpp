@@ -19,6 +19,10 @@ GnomeShortcuts::GnomeShortcuts(GnomeShell &shell, QObject *parent) : Shortcuts(p
     connect(&shell, &GnomeShell::loginNeeded, this,
             [this] { setProblem(QT_TR_NOOP("Log out and in again to finish setting up Clippie.")); });
     connect(&shell, &GnomeShell::failed, this, [this] { setProblem(QT_TR_NOOP("Clippie's shortcuts could not be set up.")); });
+    connect(&shell, &GnomeShell::unsupported, this,
+            [this] { setProblem(QT_TR_NOOP("Clippie does not support this version of GNOME yet. Look for an update.")); });
+    connect(&shell, &GnomeShell::turnedOffByUser, this,
+            [this] { setProblem(QT_TR_NOOP("Clippie's extension is turned off. Turn it on in the Extensions app.")); });
     connect(&shell, &GnomeShell::stopped, this, [this] {
         emit keysReleased();
         emit dragEnded();

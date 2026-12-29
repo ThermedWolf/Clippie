@@ -112,7 +112,7 @@ Needs Ubuntu 26.04 or newer, with its usual GNOME desktop.
 3. Start Clippie from the app menu.
 4. Log out and in again, once. GNOME only then finds the extension that came with Clippie.
 
-GNOME gives an app no global shortcuts, so that extension does it. Clippie turns it on by itself, and it does nothing while Clippie is not running. Check it with `gnome-extensions info clippie@thermedwolf.github.io`, which must say `State: ACTIVE`.
+GNOME gives an app no global shortcuts, so that extension does it. Clippie turns it on by itself at the first start, and it does nothing while Clippie is not running. Check it with `gnome-extensions info clippie@thermedwolf.github.io`, which must say `State: ACTIVE`.
 
 What is different from the other systems:
 
@@ -125,7 +125,8 @@ What is different from the other systems:
 |---|---|
 | The bar asks to log out and in again | GNOME has not found the extension yet, or still runs the one from before an update. Log out and in. |
 | Shortcuts stop after you installed a newer Clippie by hand | The old one is still running, and the extension only answers the installed one. Quit Clippie and start it again. |
-| Shortcuts do nothing after a GNOME upgrade | The extension may not support that GNOME version yet: `gnome-extensions info clippie@thermedwolf.github.io` says `OUT OF DATE`. Update Clippie. |
+| The bar says that the extension is turned off | Clippie turns it on only once. Turn it on in the Extensions app, or with `gnome-extensions enable clippie@thermedwolf.github.io`. |
+| The bar says that this version of GNOME is not supported | The extension may not support that GNOME version yet: `gnome-extensions info clippie@thermedwolf.github.io` says `OUT OF DATE`. Update Clippie. |
 | Shortcuts do nothing, and the extension is `INACTIVE` | Extensions may be turned off as a whole. Turn them on in the Extensions app, or with `gsettings set org.gnome.shell disable-user-extensions false`. |
 
 ### Omarchy and Arch Linux

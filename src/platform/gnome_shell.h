@@ -27,6 +27,9 @@ public:
     // Tests pass a bus of their own.
     explicit GnomeShell(const QDBusConnection &bus = QDBusConnection::sessionBus(), QObject *parent = nullptr);
 
+    // Only until it was turned on once: after that, one that is off was turned off by the user.
+    void setMayTurnOn(bool may) { m_mayTurnOn = may; }
+
     // What to hand it at each start; it answers with the keys that are taken.
     void start(const QVariantMap &options);
     using Finished = std::function<void(const QDBusPendingCall &)>;
@@ -58,6 +61,10 @@ signals:
     // The extension cannot be used yet: GNOME only finds it at the next login.
     void loginNeeded();
     void failed();
+    // The extension does not support this version of GNOME.
+    void unsupported();
+    void turnedOn();
+    void turnedOffByUser();
     void shortcutPressed(const QString &name, const QRect &target);
     void arrowPressed(Qt::Edge direction);
     // What HeldKeys in the extension tells: "hold", "release", "drag-start" and so on.
@@ -68,9 +75,13 @@ signals:
 
 private slots:
     void receive(const QString &name, const QString &detail, const QString &monitor, const QList<int> &area);
+    void extensionChanged(const QString &id, const QVariantMap &extension);
 
 private:
     void begin();
+    void findExtension();
+    // Whether GNOME says that the extension cannot run.
+    bool reportProblem(const QVariantMap &extension);
     void turnOn();
     void turnOnAtNextLogin();
     void applyKeys();
@@ -86,4 +97,5 @@ private:
     QHash<QString, QList<int>> m_workAreas;
     QStringList m_caught;
     bool m_running = false;
+    bool m_mayTurnOn = true;
 };

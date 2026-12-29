@@ -23,7 +23,20 @@ constexpr auto Service = "io.github.thermedwolf.Clippie.Shell";
 // while the screen is locked, and another program could take that to receive copies.
 constexpr auto Shell = "org.gnome.Shell";
 constexpr auto Path = "/io/github/thermedwolf/Clippie/Shell";
+constexpr auto ExtensionsPath = "/org/gnome/Shell";
+constexpr auto Extensions = "org.gnome.Shell.Extensions";
 constexpr auto OtherVersionError = "io.github.thermedwolf.Clippie.Shell.OtherVersion";
+
+// How GNOME numbers the states of an extension.
+constexpr int ErrorState = 3;
+constexpr int OutOfDateState = 4;
+
+QDBusMessage extensionCall(const char *method) {
+    auto message = QDBusMessage::createMethodCall(QLatin1String(Shell), QLatin1String(ExtensionsPath), QLatin1String(Extensions),
+                                                  QLatin1String(method));
+    message.setArguments({QLatin1String(GnomeShell::ExtensionId)});
+    return message;
+}
 
 struct CaughtKey {
     const char *name; // As GNOME calls it.
@@ -70,6 +83,8 @@ GnomeShell::GnomeShell(const QDBusConnection &bus, QObject *parent)
     qDBusRegisterMetaType<QMap<QString, QString>>(); // The shortcuts.
     m_bus.connect(QLatin1String(Shell), QLatin1String(Path), QLatin1String(Service), QStringLiteral("Event"), this,
                   SLOT(receive(QString, QString, QString, QList<int>)));
+    m_bus.connect(QLatin1String(Shell), QLatin1String(ExtensionsPath), QLatin1String(Extensions),
+                  QStringLiteral("ExtensionStateChanged"), this, SLOT(extensionChanged(QString, QVariantMap)));
     connect(&m_watcher, &QDBusServiceWatcher::serviceRegistered, this, &GnomeShell::begin);
     connect(&m_watcher, &QDBusServiceWatcher::serviceUnregistered, this, [this] {
         m_running = false;
@@ -85,7 +100,7 @@ void GnomeShell::start(const QVariantMap &options) {
     if (m_bus.interface()->isServiceRegistered(QLatin1String(Service)))
         begin();
     else if (first)
-        turnOn();
+        findExtension();
 }
 
 void GnomeShell::call(QObject *context, const QString &method, const QVariantList &arguments, const Finished &finished) {
@@ -119,31 +134,73 @@ void GnomeShell::begin() {
     });
 }
 
+void GnomeShell::findExtension() {
+    auto *watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(extensionCall("GetExtensionInfo")), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher] {
+        const QDBusPendingReply<QVariantMap> reply = *watcher;
+        watcher->deleteLater();
+        // Empty when GNOME does not know it yet.
+        const QVariantMap extension = reply.isError() ? QVariantMap() : reply.value();
+        if (extension.isEmpty()) {
+            turnOnAtNextLogin();
+        } else if (reportProblem(extension) || extension.value("enabled").toBool()) {
+            return; // When it is on, GNOME starts it by itself, such as after unlocking the screen.
+        } else if (m_mayTurnOn) {
+            turnOn();
+        } else {
+            qWarning("GNOME extension: the user turned it off");
+            emit turnedOffByUser();
+        }
+    });
+}
+
+bool GnomeShell::reportProblem(const QVariantMap &extension) {
+    const int state = extension.value("state").toInt();
+    if (state == OutOfDateState) {
+        qWarning("GNOME extension: this version of GNOME is not supported");
+        emit unsupported();
+    } else if (state == ErrorState) {
+        qWarning("GNOME extension: %s", qPrintable(extension.value("error").toString()));
+        emit failed();
+    }
+    return state == OutOfDateState || state == ErrorState;
+}
+
+// GNOME only finds out that an extension cannot start while it turns it on.
+void GnomeShell::extensionChanged(const QString &id, const QVariantMap &extension) {
+    if (id == QLatin1String(ExtensionId))
+        reportProblem(extension);
+}
+
 // It came with Clippie, but GNOME starts no extension by itself.
 void GnomeShell::turnOn() {
-    auto message = QDBusMessage::createMethodCall(QLatin1String(Shell), QStringLiteral("/org/gnome/Shell"),
-                                                  QStringLiteral("org.gnome.Shell.Extensions"), QStringLiteral("EnableExtension"));
-    message.setArguments({QLatin1String(ExtensionId)});
-    auto *watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(message), this);
+    auto *watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(extensionCall("EnableExtension")), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher] {
         const QDBusPendingReply<bool> known = *watcher;
         watcher->deleteLater();
         // When it is known it starts now, and the watcher notices.
         if (known.isError() || !known.value())
             turnOnAtNextLogin();
+        else
+            emit turnedOn();
     });
 }
 
 void GnomeShell::turnOnAtNextLogin() {
     emit loginNeeded();
+    if (!m_mayTurnOn)
+        return;
     const QStringList setting{QStringLiteral("org.gnome.shell"), QStringLiteral("enabled-extensions")};
     auto *read = new QProcess(this);
-    connect(read, &QProcess::finished, this, [read, setting](int code) {
+    connect(read, &QProcess::finished, this, [this, read, setting](int code) {
         read->deleteLater();
         const QString enabled = QString::fromUtf8(read->readAllStandardOutput()).trimmed();
         const QString wanted = withExtension(enabled);
-        if (code == 0 && wanted != enabled)
-            QProcess::startDetached(QStringLiteral("gsettings"), QStringList{QStringLiteral("set")} + setting + QStringList{wanted});
+        if (code != 0)
+            return;
+        if (wanted == enabled
+            || QProcess::startDetached(QStringLiteral("gsettings"), QStringList{QStringLiteral("set")} + setting + QStringList{wanted}))
+            emit turnedOn();
     });
     read->start(QStringLiteral("gsettings"), QStringList{QStringLiteral("get")} + setting);
 }

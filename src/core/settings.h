@@ -99,6 +99,9 @@ public:
     // Whether the user already answered the question about the firewall.
     bool firewallAnswered() const { return m_file.value("firewallAnswered").toBool(); }
     void setFirewallAnswered() { m_file.setValue("firewallAnswered", true); }
+    // After that, one that is off was turned off by the user.
+    bool gnomeExtensionTurnedOn() const { return m_file.value("gnomeExtensionTurnedOn").toBool(); }
+    void setGnomeExtensionTurnedOn() { m_file.setValue("gnomeExtensionTurnedOn", true); }
     // True once, on the first start: that is when start on boot gets its default.
     bool takeFirstStart();
 

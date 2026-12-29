@@ -456,6 +456,41 @@ def works_again_after_the_screen_was_locked():
     field.close()
 
 
+def extension(change=""):
+    return shell("(() => { const manager = Main.extensionManager, id = 'clippie@thermedwolf.github.io', found = manager.lookup(id);"
+                 " %s; return {state: found.state, enabled: global.settings.get_strv('enabled-extensions').includes(id)}; })()" % change)
+
+
+def says_why_the_extension_does_not_run():
+    global clippie
+    turned_on = "gnomeExtensionTurnedOn=true"
+    until("the first start is remembered", lambda: turned_on in (clippie.home / "config/clippie/settings.ini").read_text())
+    clippie.quit()
+    extension("manager.disableExtension(id)")
+    time.sleep(0.6)
+    try:
+        for setting, change, reason in ((turned_on, "", "the user turned it off"),
+                                        ("", "found.state = 4", "this version of GNOME is not supported")):
+            extension(change)
+            clippie = Clippie(setting + "\n")
+            until(f"it says that {reason}", lambda: reason in (clippie.home / "log").read_text(), 10)
+            time.sleep(0.5)
+            assert not extension()["enabled"], "Clippie turned it on"
+            clippie.quit()
+    finally:
+        extension("found.state = 2")
+    # Turned on again by the user while Clippie runs.
+    clippie = Clippie(turned_on + "\n")
+    until("the bar shows", lambda: clippie.shows("Clippie"), 10)
+    extension("manager.enableExtension(id)")
+    time.sleep(0.6)
+    copy(keys, "turned on again")
+    field = Field()
+    keys.tap(CTRL, ALT, ONE)
+    field.reads("turned on again")
+    field.close()
+
+
 def the_settings_open_in_front():
     subprocess.run(["/usr/bin/clippie", "--settings"], env=clippie.environment, check=True, timeout=10)
     until("the settings have the keyboard", lambda: shell("global.display.focus_window?.get_pid()") == clippie.process.pid)
@@ -475,7 +510,7 @@ TESTS = [the_bar_rests_below_the_panel, copies_are_saved, types_while_the_keys_a
          pastes_into_an_app_on_xwayland, pastes_into_a_terminal_without_running_it, holding_the_keys_shows_the_hints,
          the_history_closes_with_its_animation, the_history_takes_the_keys_it_needs, the_bar_opens_under_the_pointer_and_hides_for_fullscreen,
          a_click_closes_the_history_over_a_fullscreen_app, dragging_with_the_keys_copies, others_cannot_use_the_extension, the_settings_open_in_front,
-         works_again_after_the_screen_was_locked, an_ordinary_drag_copies_only_when_asked, quitting_gives_the_keys_back]
+         works_again_after_the_screen_was_locked, says_why_the_extension_does_not_run, an_ordinary_drag_copies_only_when_asked, quitting_gives_the_keys_back]
 
 if __name__ == "__main__":
     until("GNOME starts", has_started, 30)

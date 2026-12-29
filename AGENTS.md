@@ -38,6 +38,7 @@ Commands and architecture are in `CLAUDE.md`.
 - Ubuntu: 26.04 and newer only. 24.04 has a Qt that is too old, and would need a package with a Qt of its own.
 - Ubuntu: full features through an extension for GNOME Shell, at the cost of logging out once and of checking it with every new GNOME (`shell-version` in `metadata.json`). Without one there is no holding, no dragging and no typing.
 - Ubuntu: the extension answers only the Clippie installed beside it, which it checks by the file of the calling process. Anyone else on the session bus could use it to type or to follow keys. Never loosen that. It does not stop a hostile program of the same user, which can load itself into Clippie, so the extension also catches only the few keys Clippie needs. Clippie reaches it through the name of GNOME Shell, since its own name can be taken by others while the screen is locked.
+- Ubuntu: Clippie turns its extension on once. After that, one that is off was turned off by the user, so Clippie only tells that.
 - Ubuntu: `Ctrl+Alt+Space` opens the bar, since GNOME uses Ctrl+Alt with the arrow keys.
 - Ubuntu: a paste through the clipboard waits until the held keys are up, unlike elsewhere. GNOME adds them to every key, also to those of an extension, and offers no way around it. Typed text does not wait: it goes through the input method.
 - Windows: accept only the left Alt key for Ctrl+Alt. AltGr is also delivered as Ctrl+Alt, and AltGr+5 types € on US-International. That is why shortcuts use a hook and not `RegisterHotKey`, which only probes for taken keys.

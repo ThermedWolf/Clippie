@@ -229,11 +229,14 @@ int main(int argc, char *argv[]) {
             devices.forgetPrivateCopy();
     };
 #ifdef Q_OS_LINUX
-    if (GnomeShell *shell = GnomeShell::instance())
+    if (GnomeShell *shell = GnomeShell::instance()) {
         QObject::connect(&clipboard, &ClipboardMonitor::selectionVanished, shell, [&clipboard, shell] {
             clipboard.expectCopyByApp();
             shell->copySelection();
         });
+        shell->setMayTurnOn(!settings.gnomeExtensionTurnedOn());
+        QObject::connect(shell, &GnomeShell::turnedOn, &settings, &Settings::setGnomeExtensionTurnedOn);
+    }
 #endif
     applySettings();
     QObject::connect(&settings, &Settings::changed, &app, applySettings);
