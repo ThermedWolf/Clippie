@@ -251,7 +251,7 @@ OverlayWindow {
         }
 
         // The resting bar stretches and lights up when a copy lands or is pasted; it dims while paused.
-        // During a drag that copies, it dims for the green pulse, or is green itself without animations.
+        // During a drag that copies, it dims for the moving light, or lights up itself without animations.
         QtObject {
             id: strip
             property bool flashing: false
@@ -261,7 +261,7 @@ OverlayWindow {
             readonly property int length: active || copying ? designTokens.stripActiveLength : designTokens.stripLength
             readonly property color color: {
                 if (copying)
-                    return window.settings.animateCopy ? designTokens.border : designTokens.copying;
+                    return window.settings.animateCopy ? designTokens.border : designTokens.accent;
                 if (active)
                     return designTokens.accent;
                 return window.clipboard.paused ? designTokens.stripPaused : designTokens.strip;

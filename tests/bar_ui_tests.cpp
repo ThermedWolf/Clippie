@@ -428,9 +428,14 @@ private slots:
         QTRY_COMPARE(bar.window->inputArea().width(), 120);
     }
 
-    void aGreenPulseMovesOverTheBarDuringADrag() {
+    void aPulseInTheHighlightColorMovesOverTheBarDuringADrag() {
         Bar bar(1);
+        const QColor highlight("#E85D9E");
+        bar.settings.setAccentColor(highlight.name());
         QQuickItem *pulse = bar.item("copyPulse");
+        QObject *gradient = pulse->property("gradient").value<QJSValue>().toQObject();
+        QVERIFY(gradient);
+        QCOMPARE(QQmlListReference(gradient, "stops").at(1)->property("color").value<QColor>(), highlight);
         emit bar.shortcuts.dragStarted(); // Still only a press, as with every click.
         QVERIFY(!pulse->isVisible());
         QCOMPARE(bar.window->inputArea().width(), 120);
@@ -444,11 +449,11 @@ private slots:
         QVERIFY(!pulse->isVisible());
         QCOMPARE(bar.window->inputArea().width(), 120);
 
-        // Without animations the bar itself turns green.
+        // Without animations the bar itself lights up.
         bar.settings.setAnimateCopy(false);
         emit bar.shortcuts.dragMoved();
         QVERIFY(!pulse->isVisible());
-        QTRY_COMPARE(bar.item("panel")->property("color").value<QColor>(), QColor("#4ADE80"));
+        QTRY_COMPARE(bar.item("panel")->property("color").value<QColor>(), highlight);
         emit bar.shortcuts.dragEnded();
         QCOMPARE(bar.warnings, QStringList());
     }

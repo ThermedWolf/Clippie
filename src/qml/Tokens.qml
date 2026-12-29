@@ -31,8 +31,6 @@ QtObject {
     readonly property color strip: customSurface ? surface : textMuted
     readonly property color stripPaused: customSurface ? Qt.alpha(surface, 0.4) : border
     readonly property color accentText: readableOn(accent)
-    // Green on any theme: letting go copies. It moves over a bar in the color of `border`.
-    readonly property color copying: Qt.colorEqual(readableOn(border), "white") ? "#4ADE80" : "#15803D"
 
     // Clippie keeps its own rounded shape, whatever corners the desktop uses.
     // Nested corners share a centre: outer radius = inner radius + the gap between them.

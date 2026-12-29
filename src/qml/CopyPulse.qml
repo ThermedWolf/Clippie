@@ -1,6 +1,6 @@
 import QtQuick
 
-// A green light that goes back and forth over the resting bar while the user drags
+// A light in the highlight color that goes back and forth over the resting bar while the user drags
 // over text, to show that letting go copies it.
 Rectangle {
     id: pulse
@@ -20,15 +20,15 @@ Rectangle {
 
         GradientStop {
             position: 0
-            color: Qt.alpha(pulse.tokens.copying, 0)
+            color: Qt.alpha(pulse.tokens.accent, 0)
         }
         GradientStop {
             position: 0.5
-            color: pulse.tokens.copying
+            color: pulse.tokens.accent
         }
         GradientStop {
             position: 1
-            color: Qt.alpha(pulse.tokens.copying, 0)
+            color: Qt.alpha(pulse.tokens.accent, 0)
         }
     }
 
