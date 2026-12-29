@@ -13,6 +13,7 @@
 
 #include "hyprctl.h"
 #include "shortcut_keys.h"
+#include "terminal_names.h"
 
 namespace {
 
@@ -265,7 +266,7 @@ QString HyprlandShortcuts::startScript(const QStringList &taken) const {
          + QStringLiteral("\nclippie.start({ modifiers = { %1 }, history = %2, bar = %3, taken = { %4}, every_drag = %5, terminals = { %6 }, pid = %7, "
                             "hold_ms = %8, pointer_slack = %9, pointer_check_ms = %10 })")
                .arg(quotedList(modifiers()), openingKey(historyKey()), openingKey(barKey()), takenTable,
-                    copiesEveryDrag() ? "true" : "false", quotedList(Hyprctl::terminalNames()),
+                    copiesEveryDrag() ? "true" : "false", quotedList(TerminalNames::all()),
                     QString::number(QCoreApplication::applicationPid()), QString::number(HoldMs))
                .arg(HoldPointerSlack)
                .arg(HoldPointerCheckMs);

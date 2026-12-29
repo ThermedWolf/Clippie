@@ -20,6 +20,8 @@ namespace {
 // Apps publish the final selection just after the mouse button is released.
 constexpr int SelectionSettleMs = 150;
 constexpr int CopyLimitMs = 1000;
+// The app may only be asked once the user lets go of the keys.
+constexpr int CopyByAppLimitMs = 3000;
 
 // Set by KeePassXC, Bitwarden, 1Password and others on copied passwords.
 constexpr auto PasswordHintFormat = "x-kde-passwordManagerHint";
@@ -76,7 +78,6 @@ ClipboardMonitor::ClipboardMonitor(QObject *parent, int privateTextMs) : QObject
         systemClipboard()->clear(QClipboard::Clipboard);
     });
     m_copyRequested.setSingleShot(true);
-    m_copyRequested.setInterval(CopyLimitMs);
 }
 
 // Windows keeps what an app copied after that app ends.
@@ -128,17 +129,26 @@ void ClipboardMonitor::finishSelection(const QRect &area, bool keysHeld) {
     m_selectionSettle.start();
 }
 
+void ClipboardMonitor::expectCopyByApp() {
+    m_copyRequested.start(CopyByAppLimitMs);
+}
+
 void ClipboardMonitor::copySelection() {
 #ifdef Q_OS_WIN
     // Without a selection the clipboard does not change and nothing follows.
     using WindowsInput::CopyKeys;
     if (WindowsInput::copySelection(WindowsInput::activeApp(), m_selectionAsked ? CopyKeys::Usual : CopyKeys::Harmless))
-        m_copyRequested.start();
+        m_copyRequested.start(CopyLimitMs);
 #else
     // Without a new selection the drag did something else, such as moving a slider.
     if (!m_selectionChanged)
         return;
-    const auto text = textToKeep(systemClipboard()->mimeData(QClipboard::Selection));
+    const QMimeData *data = systemClipboard()->mimeData(QClipboard::Selection);
+    if (!data || data->formats().isEmpty()) {
+        emit selectionVanished();
+        return;
+    }
+    const auto text = textToKeep(data);
     if (!text)
         return;
     setText(*text);

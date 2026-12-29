@@ -9,7 +9,7 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 // Follows the Omarchy theme live: its whole palette, and whether it is light or
-// dark. On Windows it follows the accent color and the light or dark mode instead.
+// dark. On Windows and GNOME it follows the accent color and the light or dark mode instead.
 class Theme : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -37,6 +37,8 @@ public:
         bool light = false;
     };
     static Palette readThemeColors(const QString &path);
+    // From now on these replace the Omarchy theme.
+    void followGnome(bool light, const QColor &accent);
 
 signals:
     void changed();

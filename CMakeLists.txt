@@ -13,11 +13,19 @@ find_package(Qt6 6.9 REQUIRED COMPONENTS Core Gui Network Qml Quick Sql Test)
 find_package(OpenSSL 3 REQUIRED)
 qt_standard_project_setup(REQUIRES 6.9)
 
+# QML compiled in advance runs only with exactly the Qt it was built with. Ubuntu's package
+# has to work with later ones too, so there Qt compiles it at the first start.
+option(CLIPPIE_FOR_UBUNTU "Build it for the Ubuntu package" OFF)
+if(CLIPPIE_FOR_UBUNTU)
+    set(qml_compilation NO_CACHEGEN)
+endif()
+
 # Everything but main.cpp, shared by the app and the tests.
 qt_add_library(clippie_core STATIC)
 qt_add_qml_module(clippie_core
     URI Clippie
     VERSION 1.0
+    ${qml_compilation}
     SOURCES
         src/core/bar_controller.h src/core/bar_controller.cpp
         src/core/bar_side.h src/core/bar_side.cpp
@@ -125,11 +133,16 @@ if(WIN32)
     target_link_libraries(clippie_core PUBLIC user32 shell32 crypt32 advapi32 ws2_32 powrprof ole32 oleaut32 shcore)
 else()
     target_sources(clippie_core PRIVATE
+        src/platform/gnome_colors.h src/platform/gnome_colors.cpp
+        src/platform/gnome_paster.h src/platform/gnome_paster.cpp
+        src/platform/gnome_shell.h src/platform/gnome_shell.cpp
+        src/platform/gnome_shortcuts.h src/platform/gnome_shortcuts.cpp
         src/platform/hyprctl.h src/platform/hyprctl.cpp
         src/platform/hyprland_keys.h src/platform/hyprland_keys.cpp
         src/platform/hyprland_paster.h src/platform/hyprland_paster.cpp
         src/platform/hyprland_shortcuts.h src/platform/hyprland_shortcuts.cpp
         src/platform/linux_history_key.cpp
+        src/platform/terminal_names.h src/platform/terminal_names.cpp
     )
     qt_add_resources(clippie_core session_script
         PREFIX /clippie
@@ -144,7 +157,8 @@ if(UNIX AND NOT APPLE)
     find_package(KF6GuiAddons REQUIRED)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(KeyboardLibraries REQUIRED IMPORTED_TARGET wayland-client xkbcommon libsecret-1)
-    target_link_libraries(clippie_core PUBLIC LayerShellQt::Interface KF6::GuiAddons PkgConfig::KeyboardLibraries)
+    find_package(Qt6 6.9 REQUIRED COMPONENTS DBus)
+    target_link_libraries(clippie_core PUBLIC Qt6::DBus LayerShellQt::Interface KF6::GuiAddons PkgConfig::KeyboardLibraries)
     target_compile_definitions(clippie_core PUBLIC CLIPPIE_LINUX_DESKTOP)
 endif()
 
@@ -205,5 +219,29 @@ if(WIN32)
     install(FILES NOTICE DESTINATION licenses RENAME notice.txt)
 elseif(NOT APPLE)
     install(FILES share/clippie.desktop DESTINATION share/applications)
+    # GNOME finds it here, and Clippie turns it on.
+    install(DIRECTORY share/gnome/clippie@thermedwolf.github.io DESTINATION share/gnome-shell/extensions)
     install(FILES share/clippie.svg DESTINATION share/icons/hicolor/scalable/apps)
+
+    # The package for Ubuntu, which bin/ubuntu makes.
+    if(CLIPPIE_FOR_UBUNTU)
+        install(FILES NOTICE DESTINATION share/doc/clippie RENAME copyright)
+        install(FILES LICENSE LICENSE.omacut DESTINATION share/doc/clippie)
+    endif()
+    set(CPACK_GENERATOR DEB)
+    set(CPACK_PACKAGE_NAME clippie)
+    set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+    set(CPACK_PACKAGE_CONTACT "ThermedWolf <ThermedWolf@users.noreply.github.com>")
+    set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Clipboard history in a bar at the edge of your screen")
+    set(CPACK_PACKAGE_DESCRIPTION "Keeps every text you copy within reach, and shares it between your devices.")
+    set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
+    set(CPACK_STRIP_FILES ON)
+    set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+    set(CPACK_DEBIAN_PACKAGE_SECTION utils)
+    set(CPACK_DEBIAN_PACKAGE_HOMEPAGE https://github.com/ThermedWolf/Clippie)
+    # It finds the libraries itself, but not what Clippie loads while it runs.
+    set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+    set(CPACK_DEBIAN_PACKAGE_DEPENDS "libqt6sql6-sqlite, qml6-module-qtquick, qml6-module-qtquick-layouts, qml6-module-qtquick-shapes, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtqml-workerscript, qt6-wayland")
+    set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "gnome-shell (>= 50), libglib2.0-bin, pkexec")
+    include(CPack)
 endif()

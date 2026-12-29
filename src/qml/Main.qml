@@ -45,10 +45,10 @@ OverlayWindow {
 
     width: Math.min(designTokens.maxPanelWidth, keys.Screen.width > 0 ? keys.Screen.width - 32 : designTokens.maxPanelWidth)
     height: {
-        if (!barDock.upright)
-            return designTokens.panelHeight;
+        const wanted = barDock.upright ? designTokens.uprightPanelHeight : designTokens.panelHeight;
+        // Asked in both cases: on X11 a window gets another size when the scale of the screen changes.
         const screenHeight = keys.Screen.height;
-        return screenHeight > 0 ? Math.min(designTokens.uprightPanelHeight, screenHeight - 2 * designTokens.spaceSection) : designTokens.uprightPanelHeight;
+        return screenHeight > 0 ? Math.min(wanted, screenHeight - 2 * designTokens.spaceSection) : wanted;
     }
     edge: barDock.side
     title: "Clippie"

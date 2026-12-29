@@ -42,6 +42,9 @@ public:
     // where the copy keys can do no harm.
     void finishSelection(const QRect &area, bool keysHeld = true);
 
+    // After selectionVanished(), when the app is told to copy: that copy is the dragged one.
+    void expectCopyByApp();
+
     // The text worth keeping, or nothing for blank, oversized, non-text and
     // password-manager copies.
     static std::optional<QString> textToKeep(const QMimeData *data);
@@ -55,6 +58,9 @@ signals:
     void privateTextCopied(const QString &text);
     // `area` is where on the desktop the user dragged.
     void selectionCopied(const QString &text, const QRect &area);
+    // The user did select something by dragging, but the app offers nothing. GTK 4.24 loses
+    // every second change of its selection on GNOME.
+    void selectionVanished();
 
 private:
     void readClipboard();
