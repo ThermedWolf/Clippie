@@ -187,7 +187,7 @@ While **Let other devices find this one** is on, anyone on your network can see 
 
 Your settings are in `~/.config/clippie/settings.ini`. On Windows these files are in `%LOCALAPPDATA%\clippie`; uninstalling leaves them there. Clearing the history overwrites the deleted text in that file. Some file systems, such as btrfs, write that in another place, so the old text can stay on the disk for a while.
 
-On Android, the history and settings are in the app's own storage, are not part of backups, and disappear when you uninstall it. The key of the phone and the one that locks its history are in Android's keystore, which they cannot leave.
+On Android, the history and settings are in the app's own storage, are not part of backups, and disappear when you uninstall it. The key of the phone and the one that locks its history are in Android's keystore, which they cannot leave. If that keystore does not work on a phone, the history there is saved unencrypted.
 
 ## Making a release
 
