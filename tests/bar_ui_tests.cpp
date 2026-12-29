@@ -532,9 +532,9 @@ private slots:
         QVERIFY(arrival->isVisible());
         auto *picture = arrival->findChild<QQuickItem *>("arrivalPicture");
         QCOMPARE(picture->property("kind").toInt(), int(DeviceKind::Phone));
-        // Its little bar stands where that phone has it.
+        // Its little bar stays at the top, wherever that phone has its handle.
         auto *pictureBar = arrival->findChild<QQuickItem *>("pictureBar");
-        QVERIFY(pictureBar->height() > pictureBar->width() && pictureBar->x() < pictureBar->parentItem()->width() / 3);
+        QVERIFY(pictureBar->width() > pictureBar->height() && pictureBar->y() < pictureBar->parentItem()->height() / 3);
         // And in the color of that phone.
         QCOMPARE(pictureBar->property("color").value<QColor>(), QColor("#E85D9E"));
         auto *card = arrival->findChild<QQuickItem *>("arrivalCard");

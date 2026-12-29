@@ -25,7 +25,8 @@ import io.github.thermedwolf.clippie.sync.DeviceLook
 
 /**
  * A small drawing of a device, with Clippie's bar where that device has it and in its
- * color, or [ownAccent] when it did not tell one. The same as DevicePicture.qml. An unknown kind is only a screen. Sizes are in dp.
+ * color, or [ownAccent] when it did not tell one. A phone always shows it at the top.
+ * The same as DevicePicture.qml. An unknown kind is only a screen. Sizes are in dp.
  */
 class DeviceDrawing(private val line: Int, private val screen: Int, private val ownAccent: Int) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -33,7 +34,7 @@ class DeviceDrawing(private val line: Int, private val screen: Int, private val 
     /** With [bar] in another color for a device that is away. */
     fun draw(canvas: Canvas, look: DeviceLook, bar: Int = colorOf(look.accent)?.toArgb() ?: ownAccent) {
         when (look.kind) {
-            DeviceKind.PHONE -> drawScreen(canvas, look.barSide, bar, top = 0f, width = 18f, height = 32f, radius = 5f, barWidth = 6f)
+            DeviceKind.PHONE -> drawScreen(canvas, BarSide.TOP, bar, top = 0f, width = 18f, height = 32f, radius = 5f, barWidth = 6f)
             DeviceKind.LAPTOP -> {
                 drawScreen(canvas, look.barSide, bar, top = 3f, width = 32f, height = 22f)
                 drawCentred(canvas, top = 26f, width = 40f, height = 3f, radius = 1.5f, line) // The keyboard.

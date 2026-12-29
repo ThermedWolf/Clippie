@@ -1,7 +1,8 @@
 import QtQuick
 
 // A small drawing of a device, with Clippie's bar where that device has it and in its
-// color. The bar is grey while the device is away. An unknown kind is only a screen.
+// color. A phone always shows it at the top. The bar is grey while the device is away.
+// An unknown kind is only a screen.
 Item {
     id: picture
 
@@ -31,7 +32,7 @@ Item {
     Dock {
         id: place
         tokens: picture.tokens
-        side: picture.barSide
+        side: picture.isPhone ? Qt.TopEdge : picture.barSide
     }
 
     Rectangle {
@@ -48,7 +49,7 @@ Item {
         Rectangle {
             objectName: "pictureBar"
 
-            readonly property int length: picture.isPhone && !place.upright ? 6 : 12
+            readonly property int length: picture.isPhone ? 6 : 12
             readonly property int thickness: 3
 
             x: place.placeX(parent.width, width, 4)
