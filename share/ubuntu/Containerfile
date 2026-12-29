@@ -15,3 +15,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     dbus-daemon dbus-user-session fonts-dejavu-core gjs gnome-shell gnome-terminal libgl1-mesa-dri procps python3-gi systemd-sysv \
     ubuntu-session xwayland \
     && userdel --remove ubuntu && useradd --create-home --uid 1000 --shell /bin/bash tester
+# It cannot run in a container. It would crash every 25 seconds, and the computer reports each crash.
+RUN systemctl mask upower.service
