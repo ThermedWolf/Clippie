@@ -459,14 +459,73 @@ private slots:
         QVERIFY(pictureBar->height() > pictureBar->width() && pictureBar->x() < pictureBar->parentItem()->width() / 3);
         auto *card = arrival->findChild<QQuickItem *>("arrivalCard");
         QTRY_COMPARE(card->y(), 14.0);
+        // The bar stays lit all the time, also as the card merges.
+        QSignalSpy resized(bar.window, &OverlayWindow::inputAreaChanged);
+        QCOMPARE(bar.window->inputArea().width(), 168);
         QTRY_VERIFY(!arrival->isVisible());
-        QCOMPARE(bar.window->inputArea().width(), 168); // Lit again as the card merges.
+        QCOMPARE(bar.window->inputArea().width(), 168);
+        QCOMPARE(resized.count(), 0);
+        QTRY_COMPARE(bar.window->inputArea().width(), 120);
 
         emit bar.devices.privateCopyReceived("secret", DeviceKind::Laptop, Qt::TopEdge);
         QVERIFY(arrival->isVisible());
         QCOMPARE(picture->property("kind").toInt(), int(DeviceKind::Laptop));
         bar.controller.toggleHistory();
-        QVERIFY(!arrival->isVisible()); // The open history shows the copy itself.
+        QVERIFY(!arrival->isVisible()); // The bar it came out of is gone.
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void aCopyFromAnotherDeviceSlidesIntoTheOpenHistory_data() { everySideHasItsOwnLayout_data(); }
+    void aCopyFromAnotherDeviceSlidesIntoTheOpenHistory() {
+        QFETCH(Qt::Edge, side);
+        Bar bar(6);
+        bar.settings.setBarSide(side);
+        bar.controller.setSide(side);
+        bar.controller.toggleHistory();
+        auto *arrival = bar.window->findChild<OverlayWindow *>("copyArrival");
+        auto *card = arrival->findChild<QQuickItem *>("arrivalCard");
+        auto *panel = bar.item("panel");
+        QTRY_COMPARE(panel->size(), QSizeF(bar.window->inputArea().size()));
+        emit bar.devices.copyReceived("from the phone", false, DeviceKind::Phone, side);
+        QVERIFY(arrival->isVisible());
+
+        // Both windows are docked in the middle of the same edge.
+        const auto placeOnEdge = [&](const OverlayWindow *window, const QQuickItem *item) {
+            QPointF corner(window->width() / 2.0, window->height() / 2.0);
+            if (side == Qt::LeftEdge)
+                corner.setX(0);
+            else if (side == Qt::RightEdge)
+                corner.setX(window->width());
+            else
+                corner.setY(side == Qt::TopEdge ? 0 : window->height());
+            return QRectF(item->position() - corner, item->size());
+        };
+        const auto isAtRest = [&] {
+            const QRectF history = placeOnEdge(bar.window, panel), place = placeOnEdge(arrival, card);
+            const double gap = side == Qt::RightEdge ? history.left() - place.right() : place.left() - history.right();
+            // The offscreen screen is too narrow for a history along the edge with a card beside it.
+            const bool touchesScreen = card->x() + card->width() == arrival->width();
+            return card->width() == 72 && (gap == 8 || touchesScreen) && qAbs(place.center().y() - history.center().y()) <= 1;
+        };
+        QTRY_VERIFY(isAtRest());
+        QVERIFY(QRectF({}, arrival->size()).contains(QRectF(card->position(), card->size())));
+
+        // It follows the history when that shows more, and leaves with it.
+        side == Qt::TopEdge      ? bar.controller.moveDown()
+            : side == Qt::BottomEdge ? bar.controller.moveUp()
+            : side == Qt::LeftEdge   ? bar.controller.moveRight()
+                                     : bar.controller.moveLeft();
+        QCOMPARE(bar.controller.mode(), BarController::Grid);
+        QVERIFY(arrival->isVisible());
+        QTRY_COMPARE(panel->size(), QSizeF(bar.window->inputArea().size()));
+        QTRY_VERIFY(isAtRest());
+        QTRY_VERIFY(!arrival->isVisible());
+        QVERIFY(bar.controller.browsing());
+
+        emit bar.devices.copyReceived("another", false, DeviceKind::Phone, side);
+        QVERIFY(arrival->isVisible());
+        bar.controller.close();
+        QVERIFY(!arrival->isVisible());
         QCOMPARE(bar.warnings, QStringList());
     }
 

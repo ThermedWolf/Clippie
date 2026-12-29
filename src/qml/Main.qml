@@ -108,7 +108,8 @@ OverlayWindow {
             color: window.mode === BarController.Strip ? strip.color : designTokens.surface
             radius: window.mode === BarController.Strip ? barDock.thickness / 2 : designTokens.radiusPanel
             border.width: window.mode === BarController.Strip ? 0 : 1
-            border.color: designTokens.border
+            // Lit like the resting bar while a copy from another device slides into it.
+            border.color: copyArrival.visible && copyArrival.besideHistory ? designTokens.accent : designTokens.border
             Accessible.role: Accessible.ToolBar
             Accessible.name: "Clippie"
 
@@ -131,6 +132,12 @@ OverlayWindow {
                 }
             }
             Behavior on color {
+                ColorAnimation {
+                    duration: designTokens.durationFast
+                }
+            }
+
+            Behavior on border.color {
                 ColorAnimation {
                     duration: designTokens.durationFast
                 }
@@ -249,7 +256,8 @@ OverlayWindow {
             id: strip
             property bool flashing: false
             property bool copying: false
-            readonly property bool active: flashing || window.paster.busy
+            // Lit from the moment the card leaves it until the card is back.
+            readonly property bool active: flashing || window.paster.busy || copyArrival.visible
             readonly property int length: active || copying ? designTokens.stripActiveLength : designTokens.stripLength
             readonly property color color: {
                 if (copying)
@@ -309,11 +317,13 @@ OverlayWindow {
             }
 
             function showArrival(kind: int, barSide: int): void {
-                if (window.clipboard.paused || window.mode !== BarController.Strip)
+                const browsing = window.controller.browsing;
+                if (window.clipboard.paused || !browsing && window.mode !== BarController.Strip)
                     return;
-                flash.show();
                 if (window.settings.animateCopy)
-                    copyArrival.arrive(kind, barSide);
+                    copyArrival.arrive(kind, barSide, browsing);
+                else
+                    flash.show();
             }
         }
         Connections {
@@ -353,12 +363,17 @@ OverlayWindow {
         objectName: "copyArrival"
         tokens: designTokens
         dock: barDock
+        panelSize: Qt.size(panel.width, panel.height)
+        // One size for both places: room for the open history with the card at its side.
+        width: Math.min(keys.Screen.width, window.width + 2 * besideRoom)
+        height: window.height
         onMerged: flash.show()
     }
 
-    // The open bar would be covered by the card, and already shows the new copy.
+    // The card belongs to what it came out of, which is gone now. Showing more or fewer
+    // copies only changes the size of the history, and the card follows that.
     onModeChanged: {
-        if (mode !== BarController.Strip)
+        if (!(copyArrival.besideHistory && controller.browsing))
             copyArrival.cancel();
         if (controller.browsing)
             keyHints.close();

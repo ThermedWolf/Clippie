@@ -16,7 +16,7 @@ A clipboard manager for Linux, Windows and Android: a thin bar at the edge of yo
 - A paste flies into the window: its card from the pop-up, or only its number from the bar when you were faster. On Windows it goes to the text cursor or the input field if the app tells where that is, and otherwise to the middle of the window, as on Hyprland.
 - Short single lines are typed out letter by letter. Multi-line or long text, and anything going into a terminal, is pasted at once.
 - Copies that an app marks as private, as password managers do, are never saved. They are not shared either, unless you turn that on: for all your devices, or only some. The other device then clears them from its clipboard after 30 seconds. Clippie cannot recognise a password without that mark, such as one copied from a text file.
-- What you copy on one of your devices appears on the others by itself. On a computer, a small picture of the sending device drops out of the bar when a copy arrives. The picture shows the bar where that device has it.
+- What you copy on one of your devices appears on the others by itself. On a computer, a small picture of the sending device drops out of the bar when a copy arrives, or slides into the side of the history when that is open. The picture shows the bar where that device has it.
 - The bar follows the colors of your Omarchy theme or of Windows, or uses colors you pick.
 - The bar sits at the top, left, right or bottom of the screen. At the left and right it is a little thicker, and its buttons are icons without text. Elsewhere only History has an icon, in front of its text.
 - In the settings you can also turn off each animation, change the shortcuts, choose Dutch or English, start Clippie when you log in, and quit it.
