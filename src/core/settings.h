@@ -21,6 +21,9 @@ class Settings : public QObject {
     Q_PROPERTY(Qt::Edge barSide READ barSide WRITE setBarSide NOTIFY changed)
     Q_PROPERTY(bool animateBar READ animateBar WRITE setAnimateBar NOTIFY changed)
     Q_PROPERTY(bool animateCopy READ animateCopy WRITE setAnimateCopy NOTIFY changed)
+    // What such a copy or paste looks like while it is on its way.
+    Q_PROPERTY(FlightStyle copyStyle READ copyStyle WRITE setCopyStyle NOTIFY changed)
+    Q_PROPERTY(FlightStyle pasteStyle READ pasteStyle WRITE setPasteStyle NOTIFY changed)
     Q_PROPERTY(bool animateTyping READ animateTyping WRITE setAnimateTyping NOTIFY changed)
     Q_PROPERTY(bool animatePaste READ animatePaste WRITE setAnimatePaste NOTIFY changed)
     // Whether holding the shortcut keys shows the latest copies and what to press.
@@ -47,6 +50,10 @@ class Settings : public QObject {
 public:
     static constexpr int FewestModifiers = 2;
 
+    // Every letter on its own, or one card with the text.
+    enum FlightStyle { Letters, Card };
+    Q_ENUM(FlightStyle)
+
     explicit Settings(const QString &path, QObject *parent = nullptr);
 
     QString barColor() const { return m_barColor; }
@@ -63,6 +70,10 @@ public:
     void setAnimateTyping(bool animate);
     bool animatePaste() const { return m_animatePaste; }
     void setAnimatePaste(bool animate);
+    FlightStyle copyStyle() const { return m_copyStyle; }
+    void setCopyStyle(FlightStyle style);
+    FlightStyle pasteStyle() const { return m_pasteStyle; }
+    void setPasteStyle(FlightStyle style);
     bool showHints() const { return m_showHints; }
     void setShowHints(bool show);
     QString language() const { return m_language; }
@@ -94,6 +105,7 @@ signals:
     void changed();
 
 private:
+    void storeStyle(FlightStyle &member, FlightStyle style, const char *key);
     template <typename Value> void store(Value &member, const Value &value, const char *key);
 
     QSettings m_file;
@@ -104,6 +116,8 @@ private:
     bool m_animateCopy = true;
     bool m_animateTyping = true;
     bool m_animatePaste = true;
+    FlightStyle m_copyStyle = Letters;
+    FlightStyle m_pasteStyle = Letters;
     bool m_showHints = true;
     QString m_language;
     QStringList m_modifiers{QStringLiteral("CTRL"), QStringLiteral("ALT")};

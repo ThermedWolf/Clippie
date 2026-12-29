@@ -73,11 +73,19 @@ QtObject {
     readonly property int uprightPanelHeight: 600
     readonly property int maxSettingsWidth: 640
     readonly property int dialogWidth: 360
+    // The screen in the example of an animation, before it is made smaller.
+    readonly property int previewWidth: 400
+    readonly property int previewHeight: 220
 
     readonly property int flightMinWidth: 72
     readonly property int flightMinHeight: 36
     readonly property int flightMaxWidth: 420
     readonly property int flightMaxHeight: 160
+    // More letters than this fly too close together to see each of them.
+    readonly property int mostLetters: 60
+    readonly property real scaleEatenLetter: 0.4
+    // How much thicker the bar gets while it eats them.
+    readonly property int mouthGrowth: 6
     // The desktop's own panels, which the bar keeps clear of.
     readonly property int topPanelHeight: 26
     readonly property int taskbarHeight: 48
@@ -95,6 +103,13 @@ QtObject {
     readonly property int durationPanel: animated ? 220 : 0
     readonly property int durationFlight: 380
     readonly property int durationLanding: 140
+    // Between two letters, and between the first and the last one at most.
+    readonly property int durationLetterStep: 30
+    readonly property int durationLetters: 600
+    readonly property int durationLetterLanding: 80
+    // Together no longer than durationLanding, which is what the last letter gets.
+    readonly property int durationBite: 50
+    readonly property int durationSwallow: 90
     readonly property int durationArrival: 260
     readonly property int durationArrivalShown: 900
     readonly property int durationFlash: 500
@@ -102,4 +117,6 @@ QtObject {
     // The end of a drag can be missed, for example on the lock screen.
     readonly property int durationLongestDrag: 60000
     readonly property int durationQuestionDelay: 600
+    // Before the example of an animation plays again.
+    readonly property int durationPreviewRest: 900
 }

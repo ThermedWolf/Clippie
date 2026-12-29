@@ -124,6 +124,17 @@ static QQuickItem *findVisual(QQuickItem *parent, const char *name) {
     return nullptr;
 }
 
+static QList<QQuickItem *> allVisual(QQuickItem *parent, const char *name) {
+    QList<QQuickItem *> found;
+    const auto children = parent->childItems();
+    for (QQuickItem *child : children) {
+        if (child->objectName() == QLatin1String(name))
+            found << child;
+        found << allVisual(child, name);
+    }
+    return found;
+}
+
 // Waits until the page is laid out, so its controls can be clicked.
 static void openTab(QQuickWindow *window, const char *name) {
     Bar::click(window, findVisual(window->contentItem(), name));
@@ -360,9 +371,16 @@ private slots:
         auto *flight = bar.window->findChild<OverlayWindow *>("copyFlight");
         emit bar.clipboard.selectionCopied("dragged", QRect(300, 300, 200, 40));
         QVERIFY(flight->isVisible());
-        const QRectF end = flight->property("to").toRectF();
-        QCOMPARE(end.size(), upright ? QSizeF(8, 168) : QSizeF(168, 6));
-        QVERIFY(nearBar(end.center(), 60));
+        auto *mouth = findVisual(flight->contentItem(), "mouth");
+        QCOMPARE(mouth->size(), upright ? QSizeF(8, 168) : QSizeF(168, 6));
+        QVERIFY(nearBar(QRectF(mouth->position(), mouth->size()).center(), 60));
+        QTRY_VERIFY(!flight->isVisible());
+
+        bar.settings.setCopyStyle(Settings::Card);
+        emit bar.clipboard.selectionCopied("dragged", QRect(300, 300, 200, 40));
+        auto *copyCard = findVisual(flight->contentItem(), "flightCard");
+        QTRY_COMPARE(copyCard->size(), upright ? QSizeF(8, 168) : QSizeF(168, 6));
+        QVERIFY(nearBar(QRectF(copyCard->position(), copyCard->size()).center(), 60));
         QTRY_VERIFY(!flight->isVisible());
 
         auto *arrival = bar.window->findChild<OverlayWindow *>("copyArrival");
@@ -459,13 +477,47 @@ private slots:
         QCOMPARE(bar.warnings, QStringList());
     }
 
-    void draggedCopyFliesToTheBarAndDisappears() {
+    void theBarEatsADraggedCopyLetterByLetter() {
         Bar bar(1);
+        auto *flight = bar.window->findChild<OverlayWindow *>("copyFlight");
+        QVERIFY(flight && !flight->isVisible() && flight->ignoresPointer());
+        emit bar.clipboard.selectionCopied("two words", QRect(100, 300, 180, 0));
+        QVERIFY(flight->isVisible());
+        QCOMPARE(bar.window->inputArea().width(), 168);
+        const QList<QQuickItem *> letters = allVisual(flight->contentItem(), "flyingLetter");
+        QCOMPARE(letters.size(), 8);
+        const auto middle = [&](int i) { return letters.at(i)->mapToScene({letters.at(i)->width() / 2, letters.at(i)->height() / 2}); };
+        // Each one starts where it is in the text, and they leave one after the other.
+        QCOMPARE(middle(0), QPointF(110, 300));
+        QCOMPARE(middle(7), QPointF(270, 300));
+        QCOMPARE(letters.at(7)->opacity(), 0.0);
+        auto *mouth = findVisual(flight->contentItem(), "mouth");
+        QVERIFY(!mouth->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(middle(0).y() < middle(7).y(), 1000);
+        QTRY_VERIFY(mouth->isVisible() && mouth->height() > 6);
+        QCOMPARE(bar.window->inputArea().width(), 168);
+        QTRY_VERIFY(!flight->isVisible());
+        QCOMPARE(flight->property("text").toString(), QString());
+        QVERIFY(!findVisual(flight->contentItem(), "flyingLetter"));
+
+        // A next copy takes over from the one that still flies, and ends as usual.
+        emit bar.clipboard.selectionCopied(QString(5000, 'x'), QRect(100, 300, 180, 200));
+        QCOMPARE(allVisual(flight->contentItem(), "flyingLetter").size(), 60);
+        emit bar.clipboard.selectionCopied("next", QRect(100, 300, 180, 0));
+        QVERIFY(flight->isVisible());
+        QTRY_VERIFY(!flight->isVisible());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void draggedCopyFliesToTheBarAsACard() {
+        Bar bar(1);
+        bar.settings.setCopyStyle(Settings::Card);
         auto *flight = bar.window->findChild<OverlayWindow *>("copyFlight");
         QVERIFY(flight && !flight->isVisible() && flight->ignoresPointer());
         emit bar.clipboard.selectionCopied("dragged", QRect(100, 300, 200, 40));
         QVERIFY(flight->isVisible());
-        auto *card = flight->findChild<QQuickItem *>("flightCard");
+        auto *card = findVisual(flight->contentItem(), "flightCard");
+        QCOMPARE(card->position(), QPointF(100, 300));
         QTRY_COMPARE(card->y(), 26.0);
         QTRY_VERIFY(!flight->isVisible());
         QCOMPARE(flight->property("text").toString(), QString());
@@ -628,6 +680,7 @@ private slots:
         QVERIFY(details(hint()).startsWith("7 characters · "));
         QVERIFY(!textsOf(hints->contentItem()).contains("hunter2"));
         emit bar.shortcuts.copyPicked(0, QRect(100, 200, 400, 300));
+        QVERIFY(!findVisual(hints->contentItem(), "pasteLetters")); // Its letters are for nobody to see.
         QVERIFY(findVisual(hints->contentItem(), "pasteFlight")->property("numberOnly").toBool());
         QTRY_VERIFY(!hints->isVisible());
 
@@ -660,8 +713,49 @@ private slots:
         QCOMPARE(bar.warnings, QStringList());
     }
 
-    void aPasteFliesIntoTheWindow() {
+    void aPasteFliesInLetterByLetter() {
         Bar bar(3);
+        const QRect target(100, 200, 400, 300);
+        auto *hints = bar.window->findChild<OverlayWindow *>("keyHints");
+        const auto letters = [&] { return allVisual(hints->contentItem(), "flyingLetter"); };
+        const auto middle = [](QQuickItem *letter) { return letter->mapToScene({letter->width() / 2, letter->height() / 2}); };
+        // Out of the bar, to the middle of the window.
+        emit bar.shortcuts.copyPicked(1, target);
+        QVERIFY(hints->isVisible() && !findVisual(hints->contentItem(), "pasteFlight"));
+        QCOMPARE(letters().size(), 5); // "clip 2"
+        QCOMPARE(letters().constLast()->property("text").toString(), QStringLiteral("2"));
+        QCOMPARE(middle(letters().constFirst()), QPointF(hints->width() / 2, 29));
+        QTRY_COMPARE(middle(letters().constFirst()), QPointF(300, 350));
+        QTRY_VERIFY(!hints->isVisible());
+
+        // Out of its card in the pop-up.
+        emit bar.shortcuts.keysHeld(target);
+        QTRY_COMPARE(findVisual(hints->contentItem(), "hintsPanel")->opacity(), 1.0);
+        QQuickItem *card = findVisual(hints->contentItem(), "hint-1");
+        const QRectF place(card->mapToScene({0, 0}), card->size());
+        emit bar.shortcuts.copyPicked(0, target);
+        QCOMPARE(card->opacity(), 0.0);
+        for (QQuickItem *letter : letters())
+            QVERIFY(place.contains(middle(letter)));
+        emit bar.shortcuts.copyPicked(1, target); // A second one, without letting go.
+        QCOMPARE(letters().size(), 10);
+        QTRY_VERIFY(!hints->isVisible());
+        QVERIFY(letters().isEmpty());
+
+        // A short text is done before a long one that left earlier.
+        bar.history->add("x");
+        bar.history->add(QString(300, 'x'));
+        emit bar.shortcuts.copyPicked(0, target);
+        emit bar.shortcuts.copyPicked(1, target);
+        QCOMPARE(letters().size(), 61);
+        QTRY_COMPARE(letters().size(), 60);
+        QTRY_VERIFY(!hints->isVisible());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void aPasteFliesIntoTheWindowAsACard() {
+        Bar bar(3);
+        bar.settings.setPasteStyle(Settings::Card);
         const QRect target(100, 200, 400, 300);
         auto *hints = bar.window->findChild<OverlayWindow *>("keyHints");
         const auto flight = [&] { return findVisual(hints->contentItem(), "pasteFlight"); };
@@ -674,6 +768,7 @@ private slots:
         QCOMPARE(findVisual(hints->contentItem(), "hintsPanel")->opacity(), 0.0);
         QCOMPARE(bar.window->inputArea().width(), 168);
         QVERIFY(middle().y() < 60);
+        QCOMPARE(middle().x(), hints->width() / 2.0); // Also the first time the window shows.
         QTRY_COMPARE(middle(), QPointF(300, 350));
         QTRY_VERIFY(!hints->isVisible());
 
@@ -737,12 +832,30 @@ private slots:
         QCOMPARE(bar.window->edge(), Qt::RightEdge);
         Bar::click(window, find("barSide-top"));
         QCOMPARE(bar.window->edge(), Qt::TopEdge);
+        for (const char *flies : {"copyStyle", "pasteStyle"}) {
+            for (const char *style : {"style-card", "style-letters", "style-card"}) {
+                QQuickItem *choice = findVisual(find(flies), style);
+                Bar::click(window, choice);
+                QVERIFY(choice->property("chosen").toBool());
+                // The example plays, and stops by itself once the pointer is elsewhere.
+                QVERIFY(findVisual(choice, "previewFlight")->property("active").toBool());
+            }
+        }
+        QCOMPARE(bar.settings.copyStyle(), Settings::Card);
+        QCOMPARE(bar.settings.pasteStyle(), Settings::Card);
+        QTest::mouseMove(window, QPoint(1, 1));
+        for (QQuickItem *example : allVisual(window->contentItem(), "previewFlight"))
+            QTRY_VERIFY(!example->property("active").toBool());
+        QTest::qWait(1100);
+        for (QQuickItem *example : allVisual(window->contentItem(), "previewFlight"))
+            QVERIFY(!example->property("active").toBool());
         Bar::click(window, find("animateBarSwitch"));
         Bar::click(window, find("animateCopySwitch"));
         Bar::click(window, find("animatePasteSwitch"));
         Bar::click(window, find("animateTypingSwitch"));
         QVERIFY(!bar.settings.animateBar() && !bar.settings.animateCopy() && !bar.settings.animateTyping());
         QVERIFY(!bar.settings.animatePaste());
+        QVERIFY(!findVisual(find("copyStyle"), "style-letters")->isEnabled());
 
         openTab(window, "tab-shortcuts");
         QVERIFY(!find("modifier-CTRL")->isEnabled()); // Two keys is the minimum.

@@ -12,6 +12,13 @@ ColumnLayout {
 
     spacing: tokens.spaceSection
 
+    // The examples have the bar where the user has it.
+    Dock {
+        id: exampleDock
+        tokens: page.tokens
+        side: page.settings.barSide
+    }
+
     SettingsSection {
         tokens: page.tokens
         title: qsTr("Bar position")
@@ -125,6 +132,13 @@ ColumnLayout {
         tokens: page.tokens
         title: qsTr("Animations")
 
+        SettingsText {
+            tokens: page.tokens
+            Layout.fillWidth: true
+            text: qsTr("Point at an example to see it move.")
+            font.pixelSize: page.tokens.fontMeta
+            color: page.tokens.textMuted
+        }
         SettingSwitch {
             objectName: "animateBarSwitch"
             tokens: page.tokens
@@ -139,12 +153,29 @@ ColumnLayout {
             checked: page.settings.animateCopy
             onToggled: page.settings.animateCopy = checked
         }
+        FlightStyles {
+            objectName: "copyStyle"
+            tokens: page.tokens
+            dock: exampleDock
+            enabled: page.settings.animateCopy
+            style: page.settings.copyStyle
+            onPicked: style => page.settings.copyStyle = style
+        }
         SettingSwitch {
             objectName: "animatePasteSwitch"
             tokens: page.tokens
-            text: qsTr("Show pastes flying into the window")
+            text: qsTr("Show pastes flying in")
             checked: page.settings.animatePaste
             onToggled: page.settings.animatePaste = checked
+        }
+        FlightStyles {
+            objectName: "pasteStyle"
+            tokens: page.tokens
+            dock: exampleDock
+            pastes: true
+            enabled: page.settings.animatePaste
+            style: page.settings.pasteStyle
+            onPicked: style => page.settings.pasteStyle = style
         }
         SettingSwitch {
             objectName: "animateTypingSwitch"

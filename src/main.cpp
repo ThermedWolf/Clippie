@@ -166,7 +166,8 @@ int main(int argc, char *argv[]) {
         // While paused, only a drag with the keys held is a request to copy.
         shortcuts.setCopiesEveryDrag(settings.copyEveryDrag() && !clipboard.paused());
         shortcuts.setKeys(settings.modifiers(), settings.historyKey(), settings.barKey());
-        shortcuts.setAimsAtField(settings.animatePaste());
+        // Letters go to the middle of the window, so then no app has to be asked.
+        shortcuts.setAimsAtField(settings.animatePaste() && settings.pasteStyle() == Settings::Card);
         paster.setTypingAnimated(settings.animateTyping());
         devices.setBarSide(settings.barSide());
         // As Tokens.qml picks it.

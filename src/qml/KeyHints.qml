@@ -15,6 +15,8 @@ OverlayWindow {
     required property string barKey
     required property string historyKey
     required property bool showsPrivateLength
+    // One of Settings.FlightStyle.
+    required property int pasteStyle
 
     readonly property int cardsShown: 5
     readonly property int digits: 9
@@ -40,21 +42,35 @@ OverlayWindow {
         opened = false;
     }
 
-    // From its card in the pop-up when that is open, and otherwise from the bar.
+    // From its card in the pop-up when that is open, and otherwise from the bar, to the
+    // middle of `target`.
     function sendToWindow(index: int, target: rect): void {
         if (target.width <= 0 || !moveToScreenOf(target))
             return;
         const number = index + 1;
         const place = opened ? copies.findIndex(copy => copy.number === number) : -1;
         const card = place >= 0 ? cards.itemAt(place) as HintCard : null;
-        const from = card ? scene.mapFromItem(card, 0, 0, card.width, card.height) : dock.litStrip(scene.width, scene.height);
+        // The scene has no size yet when the window shows for the first time.
+        const from = card ? scene.mapFromItem(card, 0, 0, card.width, card.height) : dock.litStrip(width, height);
         if (card)
             card.opacity = 0; // It is the one that flies now.
+        const middle = Qt.point(target.x + target.width / 2 - scene.Screen.virtualX, target.y + target.height / 2 - scene.Screen.virtualY);
+        const copy = history.index(index, 0);
+        // Nobody may read a private copy, so it always flies as a card.
+        if (pasteStyle === Settings.Letters && !history.data(copy, HistoryModel.IsPrivateRole)) {
+            letterFlights.append({
+                text: history.data(copy, HistoryModel.PreviewRole),
+                from: from,
+                to: middle,
+                fromCard: card !== null
+            });
+            return;
+        }
         flights.append({
             number: number,
             preview: card ? card.preview : "",
             from: from,
-            target: Qt.point(target.x + target.width / 2 - scene.Screen.virtualX, target.y + target.height / 2 - scene.Screen.virtualY)
+            target: middle
         });
     }
 
@@ -90,7 +106,7 @@ OverlayWindow {
     aboveFullscreen: true
     width: scene.Screen.width
     height: scene.Screen.height
-    visible: opened || panel.opacity > 0 || flights.count > 0
+    visible: opened || panel.opacity > 0 || flights.count > 0 || letterFlights.count > 0
     // No copied text stays in memory for a pop-up nobody sees.
     onVisibleChanged: if (!visible)
         copies = []
@@ -237,6 +253,27 @@ OverlayWindow {
                 tokens: hints.tokens
                 // They all take equally long, so the first one always lands first.
                 onLanded: Qt.callLater(() => flights.remove(0))
+            }
+        }
+        ListModel {
+            id: letterFlights
+            dynamicRoles: true
+        }
+        Repeater {
+            model: letterFlights
+
+            delegate: FlyingLetters {
+                required property int index
+                required property string text
+                required property rect from
+                required property bool fromCard
+
+                objectName: "pasteLetters"
+                tokens: hints.tokens
+                letters: fromCard ? LetterPlaces.over(text, from, tokens.mostLetters) : LetterPlaces.at(text, Qt.point(from.x + from.width / 2, from.y + from.height / 2), tokens.mostLetters)
+                upright: hints.dock.upright
+                // A short text can overtake a long one, so it looks up its own place.
+                onLanded: Qt.callLater(() => letterFlights.remove(index))
             }
         }
     }

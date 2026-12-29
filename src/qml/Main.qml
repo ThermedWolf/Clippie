@@ -258,7 +258,8 @@ OverlayWindow {
             property bool flashing: false
             property bool copying: false
             // Lit from the moment the card leaves it until the card is back.
-            readonly property bool active: flashing || window.paster.busy || copyArrival.visible
+            // It also stays lit until it has eaten the last letter of a new copy.
+            readonly property bool active: flashing || window.paster.busy || copyArrival.visible || copyFlight.visible
             readonly property int length: active || copying ? designTokens.stripActiveLength : designTokens.stripLength
             readonly property color color: {
                 if (copying)
@@ -385,6 +386,7 @@ OverlayWindow {
         objectName: "copyFlight"
         tokens: designTokens
         dock: barDock
+        style: window.settings.copyStyle
     }
 
     KeyHints {
@@ -397,6 +399,7 @@ OverlayWindow {
         barKey: window.settings.barKey
         historyKey: window.settings.historyKey
         showsPrivateLength: window.settings.showPrivateLength
+        pasteStyle: window.settings.pasteStyle
     }
     Connections {
         target: window.shortcuts

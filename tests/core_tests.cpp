@@ -12,6 +12,7 @@
 #include "history_model.h"
 #include "chord_tracker.h"
 #include "history_store.h"
+#include "letter_places.h"
 #include "release.h"
 #include "settings.h"
 #include "shortcut_keys.h"
@@ -226,6 +227,9 @@ private slots:
             QVERIFY(settings.showHints() && settings.animatePaste());
             settings.setShowHints(false);
             settings.setAnimatePaste(false);
+            QCOMPARE(settings.copyStyle(), Settings::Letters);
+            QCOMPARE(settings.pasteStyle(), Settings::Letters);
+            settings.setPasteStyle(Settings::Card);
             settings.setLanguage("nl");
             settings.setModifiers({"ALT", "SUPER"});
             settings.setBarKey("space");
@@ -244,6 +248,8 @@ private slots:
         QCOMPARE(reopened.barSide(), Qt::LeftEdge);
         QVERIFY(!reopened.animateCopy() && reopened.animateBar());
         QVERIFY(!reopened.showHints() && !reopened.animatePaste());
+        QCOMPARE(reopened.copyStyle(), Settings::Letters);
+        QCOMPARE(reopened.pasteStyle(), Settings::Card);
         QCOMPARE(reopened.language(), QStringLiteral("nl"));
         QCOMPARE(reopened.modifiers(), QStringList({"SUPER", "ALT"}));
         QCOMPARE(reopened.barKey(), QStringLiteral("Space"));
@@ -283,6 +289,47 @@ private slots:
         settings.setBarKey("\"}) os.exit(");
         QCOMPARE(changed.count(), 0);
         QCOMPARE(settings.modifiers(), QStringList({"CTRL", "ALT"}));
+    }
+
+    void guessesWhereTheLettersAre() {
+        const auto textOf = [](const QList<FlyingLetter> &letters) {
+            QString text;
+            for (const FlyingLetter &letter : letters)
+                text += letter.text;
+            return text;
+        };
+        // One row, with a drag that was not quite level.
+        const auto word = LetterPlaces::over(" two 😀\n", QRectF(100, 50, 50, 8), 60);
+        QCOMPARE(textOf(word), QStringLiteral("two😀"));
+        QCOMPARE(word.constFirst().place, QPointF(105, 54));
+        QCOMPARE(word.constLast().place, QPointF(145, 54)); // The space keeps its place.
+
+        // Lines stay lines, also with the line breaks of Windows and an empty one between.
+        const auto lines = LetterPlaces::over("abcd\r\n\r\nef", QRectF(0, 100, 40, 40), 60);
+        QCOMPARE(textOf(lines), QStringLiteral("abcdef"));
+        QCOMPARE(lines.at(0).place.y(), 100.0);
+        QCOMPARE(lines.at(4).place.y(), 140.0);
+        QCOMPARE(lines.at(4).place.x(), lines.at(0).place.x());
+
+        // One long line that an app wrapped fills the area, and nothing outside it.
+        const QRectF area(200, 300, 400, 96);
+        const auto wrapped = LetterPlaces::over(QString(200, 'x'), area, 1000);
+        QCOMPARE(wrapped.size(), 200);
+        for (const FlyingLetter &letter : wrapped)
+            QVERIFY(area.adjusted(0, 0, 0, 1).contains(letter.place));
+        QCOMPARE(wrapped.constLast().place.y(), area.bottom());
+
+        // Of a long text, letters from the start to the end.
+        const auto some = LetterPlaces::over(QString(200, 'x'), area, 50);
+        QCOMPARE(some.size(), 50);
+        QCOMPARE(some.constLast().place.y(), area.bottom());
+        QCOMPARE(LetterPlaces::over(QString(1024 * 1024, 'x'), area, 60).size(), 60);
+        QCOMPARE(LetterPlaces::over(QString(5000, '\n') + "end", area, 60).size(), 3);
+
+        const auto gathered = LetterPlaces::at("a b", {7, 8}, 60);
+        QCOMPARE(gathered.size(), 2);
+        QCOMPARE(gathered.at(1).place, QPointF(7, 8));
+        QVERIFY(LetterPlaces::over(" \n", area, 60).isEmpty());
     }
 
     void knowsTheKeysByEveryName() {

@@ -16,7 +16,9 @@ Commands and architecture are in `CLAUDE.md`.
 - The settings window ignores the chosen bar color, so an unreadable choice can always be undone there.
 - Start on boot is turned on once, at the first start of an installed copy. A build folder cannot turn it on, because it may be gone at the next login.
 - Dates and times follow the system region, not the chosen language.
-- The pop-up for held keys never takes the pointer or the keyboard, and closes when the pointer moves, so dragging to copy keeps working. A paste that starts from the bar shows its number and never the text.
+- The pop-up for held keys never takes the pointer or the keyboard, and closes when the pointer moves, so dragging to copy keeps working. As a card, a paste that starts from the bar shows its number and never the text.
+- Copies and pastes fly as letters by default, or as one card; each has its own switch and style. Letters of a paste go to the middle of the window, also on Windows, so no app is asked for its text cursor. A private copy never flies as letters, since those can be read.
+- Where the letters of a copy start is a guess from the dragged area (`LetterPlaces`), the same on every system. Asking the app would be exact, but only possible on Windows, and has the cost described below.
 - The animation of a paste may ask an app only where the text cursor or field is, never what it contains. Hyprland aims at the middle of the window: finding the field there means turning on the accessibility of every app, which can slow them down. On Windows, asking may turn it on in Chromium apps only, and `WindowsField` first tries the text cursor of Windows itself, which asks the app nothing.
 - Digits 1 to 9 and the function keys cannot open the bar or the history: the digits paste, and Ctrl+Alt with a function key switches away from a Linux desktop.
 - Text only. No images or files.
@@ -43,6 +45,7 @@ Commands and architecture are in `CLAUDE.md`.
 
 ## Traps
 
+- The content of a window that shows for the first time has no size yet. An animation that starts right then must take the size of the window itself, or it starts at the wrong place.
 - No answer from the running Clippie does not mean that none runs: on Windows a command only arrives once its main thread reads it. Only the lock file (`SingleInstance::becomeFirst`) decides whether a launch may start.
 - A crash report contains the private copies, so on Linux `main.cpp` sets `RLIMIT_CORE` to 1. To debug a crash, take that out of your own build. `PR_SET_DUMPABLE` is no replacement: the desktop portal then refuses Clippie.
 - Hyprland keeps the release of a mouse button from the app after a binding took the press. Whoever takes it must also send the release, or the drag never ends.

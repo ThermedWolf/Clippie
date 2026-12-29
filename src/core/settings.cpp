@@ -3,6 +3,17 @@
 #include "hex_color.h"
 #include "shortcut_keys.h"
 
+namespace {
+
+constexpr QLatin1StringView CardName("card");
+
+// Letters for any other text, such as the style of a newer Clippie.
+Settings::FlightStyle styleFrom(const QVariant &saved) {
+    return saved.toString() == CardName ? Settings::Card : Settings::Letters;
+}
+
+} // namespace
+
 Settings::Settings(const QString &path, QObject *parent) : QObject(parent), m_file(path, QSettings::IniFormat) {
     setBarColor(m_file.value("barColor").toString());
     setAccentColor(m_file.value("accentColor").toString());
@@ -11,6 +22,8 @@ Settings::Settings(const QString &path, QObject *parent) : QObject(parent), m_fi
     setAnimateCopy(m_file.value("animateCopy", m_animateCopy).toBool());
     setAnimateTyping(m_file.value("animateTyping", m_animateTyping).toBool());
     setAnimatePaste(m_file.value("animatePaste", m_animatePaste).toBool());
+    setCopyStyle(styleFrom(m_file.value("copyStyle")));
+    setPasteStyle(styleFrom(m_file.value("pasteStyle")));
     setShowHints(m_file.value("showHints", m_showHints).toBool());
     setLanguage(m_file.value("language").toString());
     setModifiers(m_file.value("modifiers", m_modifiers).toStringList());
@@ -58,6 +71,14 @@ void Settings::setAnimateTyping(bool animate) {
 
 void Settings::setAnimatePaste(bool animate) {
     store(m_animatePaste, animate, "animatePaste");
+}
+
+void Settings::setCopyStyle(FlightStyle style) {
+    storeStyle(m_copyStyle, style, "copyStyle");
+}
+
+void Settings::setPasteStyle(FlightStyle style) {
+    storeStyle(m_pasteStyle, style, "pasteStyle");
 }
 
 void Settings::setShowHints(bool show) {
@@ -116,6 +137,15 @@ bool Settings::takeFirstStart() {
         return false;
     m_file.setValue("started", true);
     return true;
+}
+
+// Saved by name, so the file does not depend on the order of the enum.
+void Settings::storeStyle(FlightStyle &member, FlightStyle style, const char *key) {
+    if (member == style)
+        return;
+    member = style;
+    m_file.setValue(key, style == Card ? CardName : QLatin1StringView("letters"));
+    emit changed();
 }
 
 template <typename Value> void Settings::store(Value &member, const Value &value, const char *key) {
