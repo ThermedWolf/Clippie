@@ -1,36 +1,60 @@
 #include "settings.h"
 
-#include <QRegularExpression>
+#include "hex_color.h"
+#include "shortcut_keys.h"
+
+namespace {
+
+constexpr QLatin1StringView CardName("card");
+
+// Letters for any other text, such as the style of a newer Clippie.
+Settings::FlightStyle styleFrom(const QVariant &saved) {
+    return saved.toString() == CardName ? Settings::Card : Settings::Letters;
+}
+
+} // namespace
 
 Settings::Settings(const QString &path, QObject *parent) : QObject(parent), m_file(path, QSettings::IniFormat) {
     setBarColor(m_file.value("barColor").toString());
     setAccentColor(m_file.value("accentColor").toString());
+    setBarSide(BarSide::fromName(m_file.value("barSide").toString()));
     setAnimateBar(m_file.value("animateBar", m_animateBar).toBool());
     setAnimateCopy(m_file.value("animateCopy", m_animateCopy).toBool());
     setAnimateTyping(m_file.value("animateTyping", m_animateTyping).toBool());
     setAnimatePaste(m_file.value("animatePaste", m_animatePaste).toBool());
+    setCopyStyle(styleFrom(m_file.value("copyStyle")));
+    setPasteStyle(styleFrom(m_file.value("pasteStyle")));
     setShowHints(m_file.value("showHints", m_showHints).toBool());
     setLanguage(m_file.value("language").toString());
     setModifiers(m_file.value("modifiers", m_modifiers).toStringList());
-    setHistoryKey(m_file.value("historyKey", m_historyKey).toString());
+    // Both at once: after a swap, each on its own would clash with the default of the other.
+    const QString savedBarKey = ShortcutKeys::canonical(m_file.value("barKey", m_barKey).toString());
+    const QString savedHistoryKey = ShortcutKeys::canonical(m_file.value("historyKey", m_historyKey).toString());
+    if (!savedBarKey.isEmpty() && !savedHistoryKey.isEmpty() && savedBarKey != savedHistoryKey) {
+        m_barKey = savedBarKey;
+        m_historyKey = savedHistoryKey;
+    }
     setDiscoverable(m_file.value("discoverable", m_discoverable).toBool());
     setSharePrivate(m_file.value("sharePrivate", m_sharePrivate).toBool());
+    setKeepPrivate(m_file.value("keepPrivate", m_keepPrivate).toBool());
+    setShowPrivateLength(m_file.value("showPrivateLength", m_showPrivateLength).toBool());
     setCopyEveryDrag(m_file.value("copyEveryDrag", m_copyEveryDrag).toBool());
 }
 
-bool Settings::isColor(const QString &text) {
-    static const QRegularExpression hex(QStringLiteral("\\A#[0-9a-fA-F]{6}\\z"));
-    return hex.match(text).hasMatch();
-}
-
 void Settings::setBarColor(const QString &color) {
-    if (color.isEmpty() || isColor(color))
-        store(m_barColor, color.toUpper(), "barColor");
+    const QString valid = HexColor::normalized(color);
+    if (color.isEmpty() || !valid.isEmpty())
+        store(m_barColor, valid, "barColor");
 }
 
 void Settings::setAccentColor(const QString &color) {
-    if (color.isEmpty() || isColor(color))
-        store(m_accentColor, color.toUpper(), "accentColor");
+    const QString valid = HexColor::normalized(color);
+    if (color.isEmpty() || !valid.isEmpty())
+        store(m_accentColor, valid, "accentColor");
+}
+
+void Settings::setBarSide(Qt::Edge side) {
+    store(m_barSide, BarSide::nameOf(side), "barSide");
 }
 
 void Settings::setAnimateBar(bool animate) {
@@ -47,6 +71,14 @@ void Settings::setAnimateTyping(bool animate) {
 
 void Settings::setAnimatePaste(bool animate) {
     store(m_animatePaste, animate, "animatePaste");
+}
+
+void Settings::setCopyStyle(FlightStyle style) {
+    storeStyle(m_copyStyle, style, "copyStyle");
+}
+
+void Settings::setPasteStyle(FlightStyle style) {
+    storeStyle(m_pasteStyle, style, "pasteStyle");
 }
 
 void Settings::setShowHints(bool show) {
@@ -68,14 +100,28 @@ void Settings::setModifiers(const QStringList &modifiers) {
         store(m_modifiers, ordered, "modifiers");
 }
 
+void Settings::setBarKey(const QString &key) {
+    const QString name = ShortcutKeys::canonical(key);
+    if (!name.isEmpty() && name != m_historyKey)
+        store(m_barKey, name, "barKey");
+}
+
 void Settings::setHistoryKey(const QString &key) {
-    const QString upper = key.toUpper();
-    if (upper.size() == 1 && upper.at(0) >= u'A' && upper.at(0) <= u'Z')
-        store(m_historyKey, upper, "historyKey");
+    const QString name = ShortcutKeys::canonical(key);
+    if (!name.isEmpty() && name != m_barKey)
+        store(m_historyKey, name, "historyKey");
 }
 
 void Settings::setSharePrivate(bool share) {
     store(m_sharePrivate, share, "sharePrivate");
+}
+
+void Settings::setKeepPrivate(bool keep) {
+    store(m_keepPrivate, keep, "keepPrivate");
+}
+
+void Settings::setShowPrivateLength(bool show) {
+    store(m_showPrivateLength, show, "showPrivateLength");
 }
 
 void Settings::setCopyEveryDrag(bool copy) {
@@ -91,6 +137,15 @@ bool Settings::takeFirstStart() {
         return false;
     m_file.setValue("started", true);
     return true;
+}
+
+// Saved by name, so the file does not depend on the order of the enum.
+void Settings::storeStyle(FlightStyle &member, FlightStyle style, const char *key) {
+    if (member == style)
+        return;
+    member = style;
+    m_file.setValue(key, style == Card ? CardName : QLatin1StringView("letters"));
+    emit changed();
 }
 
 template <typename Value> void Settings::store(Value &member, const Value &value, const char *key) {

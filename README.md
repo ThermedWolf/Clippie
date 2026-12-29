@@ -2,31 +2,35 @@
 
 # Clippie
 
-A clipboard manager for Linux, Windows and Android: a thin bar at the top of your screen that keeps every text you copy within reach, on all your devices.
+A clipboard manager for Linux, Windows and Android: a thin bar at the edge of your screen that keeps every text you copy within reach, on all your devices.
 
-**Status: in development.** Everything below works on Hyprland and Windows. The [Android app](#on-your-phone) works a little differently.
+Everything below works on Hyprland and Windows. The [Android app](#on-your-phone) works a little differently.
 
 ## What works now
 
 - Every text you copy is saved, up to 500 copies. Copying the same text again moves it to the front.
 - Hover the bar for its buttons: History, Pause saving, Clear history (with undo) and Settings.
 - Browse your copies in one row or a larger grid, and paste one into the app you were using.
-- Hold `Ctrl+Alt` and drag over text to copy it; it flies into the bar. The settings can make every drag over text copy, without holding the keys; that is off by default.
-- Hold `Ctrl+Alt` for half a second and a pop-up shows your five latest copies with their numbers, and what else you can press. It stays away when you move the pointer, so it is never in the way of a drag. You can turn it off in the settings.
-- A paste flies into the window: its card from the pop-up, or only its number from the bar when you were faster. On Windows it goes to the text cursor or the input field if the app tells where that is, and otherwise to the middle of the window, as on Hyprland.
+- Hold `Ctrl+Alt` and drag over text to copy it. A light in your highlight color moves over the bar until you let go, and then the letters fly up from the text and the bar eats them one by one. The settings can make every drag over text copy, without holding the keys; that is off by default.
+- Hold `Ctrl+Alt` for a quarter of a second and a pop-up shows your five latest copies with their numbers, and what else you can press. It stays away when you move the pointer, so it is never in the way of a drag. You can turn it off in the settings.
+- A paste flies in letter by letter while it is typed, from its card in the pop-up or from the bar, to the middle of the window. A private copy shows only its number.
+- Instead of letters, a copy or a paste can fly as one card. On Windows, a pasted card goes to the text cursor or the input field if the app tells where that is.
 - Short single lines are typed out letter by letter. Multi-line or long text, and anything going into a terminal, is pasted at once.
-- Copies that an app marks as private, as password managers do, are never saved. They are not shared either, unless you turn that on: for all your devices, or only some. The other device then clears them from its clipboard after 30 seconds. Clippie cannot recognise a password without that mark, such as one copied from a text file.
-- What you copy on one of your devices appears on the others by itself. On a computer, a small picture of the sending device drops out of the bar when a copy arrives.
+- Copies that an app marks as private, as password managers do, are never saved to disk. On a computer they stay in the history until Clippie closes, up to 50, shown as dots with their length and time. Pasting one works as usual, and clears it from the clipboard after 30 seconds. In the settings you can hide the length, or not keep private copies at all.
+- Private copies are not shared, unless you turn that on: for all your devices, or only some. The other device does not keep them, and clears them from its clipboard after 30 seconds. Clippie cannot recognise a password without that mark, such as one copied from a text file.
+- What you copy on one of your devices appears on the others by itself. On a computer, a small picture of the sending device drops out of the bar when a copy arrives, or slides into the side of the history when that is open. The picture shows the bar where that device has it, in the highlight color of that device.
 - The bar follows the colors of your Omarchy theme or of Windows, or uses colors you pick.
-- In the settings you can also turn off each animation, change the shortcuts, choose Dutch or English, and start Clippie when you log in.
+- The bar sits at the top, left, right or bottom of the screen. At the left and right it is a little thicker, and its buttons are icons without text. Elsewhere only History has an icon, in front of its text.
+- In the settings you can also turn off each animation, pick its style from moving examples, change the shortcuts, choose Dutch or English, start Clippie when you log in, see which version is installed, and quit it.
 
-These are the default shortcuts. The keys you hold and the history letter can be changed.
+These are the default shortcuts. The keys you hold and the keys that open the bar and the history can be changed.
 
 | Shortcut | Action |
 |---|---|
 | Hold `Ctrl+Alt` and drag | Copy the selected text on release |
 | Hold `Ctrl+Alt` | Show the latest copies and what to press |
-| `Ctrl+Alt+1` … `9` | Paste the most recent copy, the second most recent, and so on, once you let go of the keys |
+| `Ctrl+Alt+1` … `9` | Paste the most recent copy, the second most recent, and so on. You can keep the keys held for the next one |
+| `Ctrl+Alt+↓` | Open or close the bar |
 | `Ctrl+Alt+V` | Open or close the history |
 | `←` / `→` | Select a newer or older copy |
 | `↓` | Show more copies, then move down |
@@ -34,7 +38,9 @@ These are the default shortcuts. The keys you hold and the history letter can be
 | `Enter` or click | Paste the selected text |
 | `Esc` or click elsewhere | Close |
 
-With the pointer on the bar, `←` and `→` move along its buttons, `↓` opens the history or the settings, and `Enter` presses the button. Everything else you type still goes to your app until you press one of those arrows.
+With the pointer on the bar, `←` and `→` move along its buttons, `↓` opens the history or the settings, and `Enter` presses the button. Everything else you type still goes to your app until you press one of those arrows. Opened with its shortcut, the bar takes the keyboard at once, and `Esc`, the shortcut again or a click elsewhere closes it.
+
+That is for a bar at the top. Elsewhere the arrows turn with it: the arrow away from the bar opens the history and shows more, the one towards it goes back, and the other two move along the buttons and copies.
 
 ## On your phone
 
@@ -44,7 +50,7 @@ A phone has no bar and no shortcuts, and Android only lets the app on screen or 
 
 **To save a text on the phone**, and send it to your computers:
 
-- Turn on **Save what you copy automatically** in the settings, and copy as usual. Android then warns that Clippie can see your screen. Clippie uses that only to notice a new copy: by the preview Android shows of it, or by a tap on a button such as "Copy". Android may say each time that Clippie pasted from your clipboard. If you copy several texts within a few seconds, it may only save the first and the last. A password is saved and sent like any other text if the app it came from does not mark it as private.
+- Turn on **Save what you copy automatically**, and copy as usual. Clippie asks this at its first start, and you can change it in the settings. On some phones, Android lists it under **Downloaded apps** or **Installed apps**. Android then warns that Clippie can see your screen. Clippie uses that only to notice a new copy: by the preview Android shows of it, or by a tap on a button such as "Copy". Android may say each time that Clippie pasted from your clipboard. If you copy several texts within a few seconds, it may only save the first and the last. A password is saved and sent like any other text if the app it came from does not mark it as private.
 - Without that, Clippie saves your latest copy when you open it or its history.
 - Or select it and choose **Save in Clippie** in the menu, or use **Share**. Some apps hide the menu entry.
 - Or tap **Save what I copied** in Quick Settings or in Clippie's notification, for a copy that was missed.
@@ -53,8 +59,12 @@ A phone has no bar and no shortcuts, and Android only lets the app on screen or 
 
 - **Clippie keyboard**: shows your copies instead of letters, and a tap types one into the app. It also saves what you copy while it is open. **Letters** brings back your own keyboard.
 - **Clippie history** in Quick Settings: shows your copies over the app you are in. A tap copies one, and you paste it yourself.
-- **Handle at the edge of the screen**: the same, by tapping or pulling a thin strip. Hold it to move it, also to the other side.
+- **Handle at the edge of the screen**: a thin strip. Tap it to open Clippie, or pull it for your copies over the app you are in. Hold it to move it, also to the other side. When a copy arrives, a small picture of the sending device slides out of it.
 - Or open Clippie itself.
+
+The settings show which version is installed.
+
+The app follows the colors of your phone, or uses a background and highlights you pick in the settings, under **Appearance**.
 
 Saving automatically, the keyboard, both buttons and the handle are off until you turn them on in the settings. Texts longer than 200,000 characters are not kept on the phone. After 30 seconds a password from another device is cleared from the phone's clipboard, together with anything you copied after it: Clippie cannot see that from the background.
 
@@ -114,13 +124,13 @@ Changing the key means removing the app from the phone first, which also removes
 
 ### Other Linux
 
-Needs CMake, Ninja, a C++20 compiler, Qt 6.9 or newer, OpenSSL 3 or newer, `layer-shell-qt` and `kguiaddons`. The typing animation uses `wtype`; without it, text is pasted at once.
+Needs CMake, Ninja, a C++20 compiler, Qt 6.9 or newer, OpenSSL 3 or newer, `layer-shell-qt`, `kguiaddons`, `libxkbcommon` and `wayland`.
 
 ```bash
 bin/install    # builds, then installs into ~/.local with an app menu entry
 ```
 
-Use one of the two: a copy in `~/.local` hides the packaged one.
+Use one of the two: a copy in `~/.local` hides the packaged one. `bin/install` therefore stops when Clippie is installed through `pacman`.
 
 Start Clippie from the app menu. From its first start on, it also starts when you log in; you can turn that off in the settings.
 
@@ -141,7 +151,7 @@ The Android app looks when you open it. It only downloads the new version: tap t
 
 Copies go only to the devices you added yourself, directly and encrypted, without a server in between. On each device they are saved unencrypted in `~/.local/share/clippie/history.db`, which only your user account can read. The key that identifies the device is beside it in `device.pem`; don't copy that file to another device.
 
-While **Let other devices find this one** is on, anyone on your network can see the name of your computer, and whether it is a laptop or a desktop, in their Clippie. With it off and no devices of your own, Clippie uses the network only while you search for devices in the settings, and to look for [updates](#updates). GitHub then sees your IP address, but nothing about you or your copies.
+While **Let other devices find this one** is on, anyone on your network can see the name of your computer, whether it is a laptop or a desktop, where its bar is and its highlight color, in their Clippie. With it off and no devices of your own, Clippie uses the network only while you search for devices in the settings, and to look for [updates](#updates). GitHub then sees your IP address, but nothing about you or your copies.
 
 Your settings are in `~/.config/clippie/settings.ini`. On Windows these files are in `%LOCALAPPDATA%\clippie`; uninstalling leaves them there. Clearing the history overwrites the deleted text.
 
@@ -171,7 +181,7 @@ gh secret set CLIPPIE_ANDROID_PASSWORD --repo ThermedWolf/Clippie < ~/.local/sha
 3. **Settings** (done)
 4. **Windows** (done)
 5. **Device sync** (done)
-6. **Android** (built; not yet tried on a real phone)
+6. **Android** (done)
 
 ## License
 

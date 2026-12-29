@@ -1,5 +1,7 @@
 #include "history_model.h"
 
+#include <algorithm>
+
 HistoryModel::HistoryModel(HistoryStore &store, int undoWindowMs, QObject *parent)
     : QAbstractListModel(parent), m_store(store) {
     m_undoWindow.setSingleShot(true);
@@ -28,13 +30,20 @@ QVariant HistoryModel::data(const QModelIndex &index, int role) const {
         return clip.preview;
     case CopiedAtRole:
         return clip.copiedAt;
+    case IsPrivateRole:
+        return clip.isPrivate;
+    case PrivateLengthRole:
+        return clip.privateLength;
     default:
         return {};
     }
 }
 
 QHash<int, QByteArray> HistoryModel::roleNames() const {
-    return {{PreviewRole, "preview"}, {CopiedAtRole, "copiedAt"}};
+    return {{PreviewRole, "preview"},
+            {CopiedAtRole, "copiedAt"},
+            {IsPrivateRole, "isPrivate"},
+            {PrivateLengthRole, "privateLength"}};
 }
 
 void HistoryModel::setProblem(const char *problem) {
@@ -45,7 +54,7 @@ void HistoryModel::setProblem(const char *problem) {
 }
 
 void HistoryModel::add(const QString &text) {
-    const bool saved = m_store.add(text);
+    const bool saved = m_store.add(text, newestPrivateOrCleared());
     setProblem(saved ? nullptr : QT_TR_NOOP("Your last copy could not be saved."));
     if (!saved)
         return;
@@ -53,8 +62,33 @@ void HistoryModel::add(const QString &text) {
     emit added();
 }
 
+void HistoryModel::addPrivate(const QString &text) {
+    if (!m_keepsPrivate)
+        return;
+    m_private.add(text, HistoryStore::momentAfter(std::max(m_store.newestCopy(), newestPrivateOrCleared())));
+    reload();
+    emit added();
+}
+
+void HistoryModel::setKeepsPrivate(bool keeps) {
+    if (m_keepsPrivate == keeps)
+        return;
+    m_keepsPrivate = keeps;
+    if (keeps)
+        return;
+    m_private.clear();
+    reload();
+}
+
 QString HistoryModel::textAt(int row) const {
-    return row >= 0 && row < count() ? m_store.text(m_clips.at(row).id) : QString();
+    if (row < 0 || row >= count())
+        return {};
+    const ClipSummary &clip = m_clips.at(row);
+    return clip.isPrivate ? m_private.text(clip.id) : m_store.text(clip.id);
+}
+
+bool HistoryModel::isPrivateAt(int row) const {
+    return row >= 0 && row < count() && m_clips.at(row).isPrivate;
 }
 
 void HistoryModel::clear() {
@@ -76,6 +110,7 @@ void HistoryModel::undoClear() {
 }
 
 void HistoryModel::finishClear() {
+    m_private.removeUntil(m_clearedUntil);
     // Kept hidden when the delete fails, so cleared copies never reappear on their own.
     if (!m_store.removeUntil(m_clearedUntil)) {
         setProblem(QT_TR_NOOP("The history could not be cleared."));
@@ -85,12 +120,19 @@ void HistoryModel::finishClear() {
     emit canUndoClearChanged();
 }
 
+// A new copy has to come after these, or it would be out of order or hidden.
+QDateTime HistoryModel::newestPrivateOrCleared() const {
+    return std::max(m_private.newestCopy(), m_clearedUntil);
+}
+
 // ponytail: a full reset per copy; at most 500 short previews, so row-level
 // updates only matter once the open list should animate single insertions.
 void HistoryModel::reload() {
     const int before = count();
     beginResetModel();
-    m_clips = m_store.recent(m_clearedUntil);
+    m_clips = m_store.recent(m_clearedUntil) + m_private.recent(m_clearedUntil);
+    std::sort(m_clips.begin(), m_clips.end(),
+              [](const ClipSummary &a, const ClipSummary &b) { return a.copiedAt > b.copiedAt; });
     endResetModel();
     if (before != count())
         emit countChanged();

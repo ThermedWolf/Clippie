@@ -20,8 +20,9 @@ public:
     ~HyprlandShortcuts() override;
 
     // Which of Clippie's keys something else already uses together with `modifiers`.
-    // The arrow keys are used on their own.
-    static QStringList takenKeys(const QByteArray &bindsJson, const QStringList &modifiers, const QString &historyKey);
+    // `openingKeys` open the bar and the history. The arrow keys are also used on their
+    // own, and then listed as "plain Left".
+    static QStringList takenKeys(const QByteArray &bindsJson, const QStringList &modifiers, const QStringList &openingKeys);
 
 protected:
     void applyKeys() override;
@@ -43,5 +44,5 @@ private:
     bool m_addAgain = false;
     bool m_added = false;
     // What the script in Hyprland was last told, or nothing when that is unsure.
-    std::optional<bool> m_arrowsCaught = false;
+    std::optional<Qt::Edges> m_arrowsCaught = Qt::Edges();
 };

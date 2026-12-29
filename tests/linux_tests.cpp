@@ -6,16 +6,21 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <xkbcommon/xkbcommon.h>
 
 #include "autostart.h"
 #include "clipboard_monitor.h"
 #include "fake_github.h"
 #include "firewall.h"
+#include "hyprland_keys.h"
 #include "hyprland_paster.h"
 #include "hyprland_shortcuts.h"
 #include "updater.h"
 
 // What Clippie does on a Linux desktop, with stand-ins for Hyprland's tools.
+// The arrow keys of a bar at the top.
+static constexpr auto AtTheTop = Qt::Edges(Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge);
+
 class LinuxTests : public QObject {
     Q_OBJECT
 
@@ -48,6 +53,47 @@ private:
         QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
         return path;
     }
+
+    static QByteArray keymapOf(const char *layout, const char *variant = "") {
+        xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+        const xkb_rule_names names{.rules = "evdev", .model = "pc105", .layout = layout, .variant = variant, .options = ""};
+        xkb_keymap *keymap = xkb_keymap_new_from_names(context, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);
+        char *text = xkb_keymap_get_as_string(keymap, XKB_KEYMAP_FORMAT_TEXT_V1);
+        const QByteArray result(text);
+        free(text);
+        xkb_keymap_unref(keymap);
+        xkb_context_unref(context);
+        return result;
+    }
+
+    // Answers commands as Hyprland does, and keeps which keys they pressed.
+    class FakeHyprland : public QLocalServer {
+    public:
+        explicit FakeHyprland(const QTemporaryDir &directory) {
+            listen(directory.filePath("commands"));
+            connect(this, &QLocalServer::newConnection, this, [this] {
+                QLocalSocket *client = nextPendingConnection();
+                connect(client, &QLocalSocket::readyRead, client, [this, client] {
+                    static const QRegularExpression key("mods = \"([^\"]*)\", key = \"code:(\\d+)\"");
+                    const QString command = QString::fromUtf8(client->readAll());
+                    const auto match = key.match(command);
+                    client->write(command.startsWith("/eval ") && command.contains(window) ? "ok" : "error: another window");
+                    if (command.contains(window))
+                        strokes << HyprlandKeys::Stroke{match.captured(2).toInt(), match.captured(1).toUtf8()};
+                    client->disconnectFromServer();
+                    if (strokes.size() == leavesAfter)
+                        window = "\"0x2\"";
+                });
+            });
+        }
+        HyprlandPaster::Session session(const QTemporaryDir &directory, const QByteArray &keymap) const {
+            return {fakeHyprctl(directory, R"({"address":"0x1","class":"firefox"})"), fullServerName(), [keymap] { return keymap; }};
+        }
+
+        QList<HyprlandKeys::Stroke> strokes;
+        QString window = "\"0x1\"";
+        qsizetype leavesAfter = -1; // The user goes to another window then.
+    };
 
 private slots:
     void readsFirewallRules() {
@@ -175,7 +221,7 @@ private slots:
 
     void findsKeysUsedByOthers() {
         const auto taken = [](const QByteArray &binds, const QStringList &modifiers = {"CTRL", "ALT"}) {
-            return HyprlandShortcuts::takenKeys(binds, modifiers, "V");
+            return HyprlandShortcuts::takenKeys(binds, modifiers, {"V", "Down"});
         };
         QCOMPARE(taken("not json"), QStringList());
         QCOMPARE(taken(R"([{"modmask":68,"key":"V","description":"Other"}])"), QStringList());
@@ -184,7 +230,8 @@ private slots:
         QCOMPARE(taken(R"([{"modmask":12,"key":"V","submap":"resize","description":"Other"}])"), QStringList());
         QCOMPARE(taken(R"([{"modmask":12,"key":"V","description":"Clippie: clipboard history"}])"), QStringList());
         QCOMPARE(taken(R"([{"modmask":0,"key":"LEFT"},{"modmask":0,"key":"","keycode":116},{"modmask":12,"key":"right"}])"),
-                 QStringList({"Left", "Down"}));
+                 QStringList({"plain Left", "plain Down"}));
+        QCOMPARE(taken(R"([{"modmask":12,"key":"DOWN"},{"modmask":0,"key":"Down"}])"), QStringList({"Down", "plain Down"}));
         QCOMPARE(taken(R"([{"modmask":12,"key":"v"},{"modmask":12,"key":"","keycode":12},{"modmask":12,"key":"mouse:272"}])"),
                  QStringList({"V", "3", "mouse:272"}));
     }
@@ -195,9 +242,9 @@ private slots:
         QVERIFY(hyprland.listen(directory.filePath("events")));
         HyprlandShortcuts shortcuts(fakeHyprctl(directory, R"([{"modmask":12,"key":"3","description":"Mine"}])"),
                                     hyprland.fullServerName());
-        shortcuts.setKeys({"CTRL", "ALT"}, "V");
+        shortcuts.setKeys({"CTRL", "ALT"}, "V", "Down");
         QTRY_VERIFY(logOf(directory).contains(
-            R"(clippie.start({ modifiers = { "CTRL", "ALT" }, history = "V", taken = { ["3"] = true, }, every_drag = false, terminals = { "foot", )"));
+            R"(clippie.start({ modifiers = { "CTRL", "ALT" }, history = { name = "V", key = "V" }, bar = { name = "Down", key = "code:116" }, taken = { ["3"] = true, }, every_drag = false, terminals = { "foot", )"));
         QTRY_VERIFY(shortcuts.problem().contains("Ctrl+Alt+3"));
 
         QVERIFY(hyprland.hasPendingConnections() || hyprland.waitForNewConnection(1000));
@@ -208,15 +255,15 @@ private slots:
         QTRY_COMPARE(logOf(directory).count("clippie.start({"), before + 1);
 
         // Changes made faster than Hyprland answers still end on the last one.
-        shortcuts.setKeys({"SUPER", "ALT"}, "V");
-        shortcuts.setKeys({"SUPER", "ALT"}, "B");
+        shortcuts.setKeys({"SUPER", "ALT"}, "V", "Down");
+        shortcuts.setKeys({"SUPER", "ALT"}, "B", "Down");
         const auto lastStart = [&] {
             const QByteArray log = logOf(directory);
             return log.mid(log.lastIndexOf("clippie.start({ "));
         };
-        QTRY_VERIFY(lastStart().contains(R"(modifiers = { "SUPER", "ALT" }, history = "B", taken = { }, every_drag = false)"));
+        QTRY_VERIFY(lastStart().contains(R"(modifiers = { "SUPER", "ALT" }, history = { name = "B", key = "B" }, bar = { name = "Down", key = "code:116" }, taken = { }, every_drag = false)"));
         shortcuts.setCopiesEveryDrag(true);
-        QTRY_VERIFY(lastStart().contains(R"(history = "B", taken = { }, every_drag = true)"));
+        QTRY_VERIFY(lastStart().contains(R"(taken = { }, every_drag = true)"));
         QTRY_COMPARE(shortcuts.problem(), QString());
     }
 
@@ -226,25 +273,28 @@ private slots:
         QVERIFY(hyprland.listen(directory.filePath("events")));
         HyprlandShortcuts shortcuts(fakeHyprctl(directory, R"([{"modmask":0,"key":"left","description":"Mine"}])"),
                                     hyprland.fullServerName());
-        QSignalSpy left(&shortcuts, &Shortcuts::leftPressed), down(&shortcuts, &Shortcuts::downPressed);
-        shortcuts.setKeys({"CTRL", "ALT"}, "V");
-        shortcuts.setCatchesArrows(true); // Before Hyprland has the script.
+        QSignalSpy left(&shortcuts, &Shortcuts::leftPressed), down(&shortcuts, &Shortcuts::downPressed), up(&shortcuts, &Shortcuts::upPressed);
+        shortcuts.setKeys({"CTRL", "ALT"}, "V", "Down");
+        shortcuts.setCaughtArrows(AtTheTop); // Before Hyprland has the script.
         const auto calls = [&](const char *state) { return logOf(directory).count(QByteArray("catch_arrows(") + state + ")"); };
-        QTRY_COMPARE(calls("true"), 1);
-        QVERIFY(logOf(directory).contains(R"(["Left"] = true)"));
+        QTRY_COMPARE(calls("{ Left = true, Right = true, Down = true, }"), 1);
+        QVERIFY(logOf(directory).contains(R"(["plain Left"] = true)"));
         QCOMPARE(shortcuts.problem(), QString());
         // The last wish wins, however fast the user moves.
-        shortcuts.setCatchesArrows(false);
-        shortcuts.setCatchesArrows(true);
-        shortcuts.setCatchesArrows(false);
-        QTRY_VERIFY(logOf(directory).trimmed().endsWith("catch_arrows(false) end"));
+        shortcuts.setCaughtArrows({});
+        shortcuts.setCaughtArrows(AtTheTop);
+        shortcuts.setCaughtArrows({});
+        QTRY_VERIFY(logOf(directory).trimmed().endsWith("catch_arrows({ }) end"));
 
         QVERIFY(hyprland.hasPendingConnections() || hyprland.waitForNewConnection(1000));
         QLocalSocket *events = hyprland.nextPendingConnection();
-        events->write("custom>>clippie:arrow Left\ncustom>>clippie:arrow Down\ncustom>>clippie:arrow Up\n");
+        events->write("custom>>clippie:arrow Left\ncustom>>clippie:arrow Up\ncustom>>clippie:arrow Sideways\ncustom>>clippie:arrow Down\n");
         events->flush();
         QTRY_COMPARE(down.count(), 1);
         QCOMPARE(left.count(), 1);
+        QCOMPARE(up.count(), 1);
+        shortcuts.setCaughtArrows(Qt::LeftEdge | Qt::TopEdge | Qt::BottomEdge); // As with the bar on the right.
+        QTRY_VERIFY(logOf(directory).trimmed().endsWith("catch_arrows({ Left = true, Up = true, Down = true, }) end"));
     }
 
     void givesTheArrowsBackAfterAFailedCall() {
@@ -253,25 +303,25 @@ private slots:
         QVERIFY(hyprland.listen(directory.filePath("events")));
         const QString hyprctl = fakeHyprctl(directory, "[]");
         HyprlandShortcuts shortcuts(hyprctl, hyprland.fullServerName());
-        shortcuts.setKeys({"CTRL", "ALT"}, "V");
-        shortcuts.setCatchesArrows(true);
-        QTRY_VERIFY(logOf(directory).contains("catch_arrows(true)"));
+        shortcuts.setKeys({"CTRL", "ALT"}, "V", "Down");
+        shortcuts.setCaughtArrows(AtTheTop);
+        QTRY_VERIFY(logOf(directory).contains("catch_arrows({ Left = true"));
         QTest::qWait(100);
         QVERIFY(QFile::rename(hyprctl, hyprctl + ".away"));
-        shortcuts.setCatchesArrows(false);
+        shortcuts.setCaughtArrows({});
         QTest::qWait(100);
         QVERIFY(QFile::rename(hyprctl + ".away", hyprctl));
-        QTRY_VERIFY(logOf(directory).contains("catch_arrows(false)"));
+        QTRY_VERIFY(logOf(directory).contains("catch_arrows({ })"));
 
         // Hyprland may have done what a failed call asked.
-        const auto calls = logOf(directory).count("catch_arrows(false)");
+        const auto calls = logOf(directory).count("catch_arrows({ })");
         QVERIFY(QFile::rename(hyprctl, hyprctl + ".away"));
-        shortcuts.setCatchesArrows(true);
+        shortcuts.setCaughtArrows(AtTheTop);
         QTest::qWait(100);
-        shortcuts.setCatchesArrows(false);
+        shortcuts.setCaughtArrows({});
         QTest::qWait(100);
         QVERIFY(QFile::rename(hyprctl + ".away", hyprctl));
-        QTRY_VERIFY(logOf(directory).count("catch_arrows(false)") > calls);
+        QTRY_VERIFY(logOf(directory).count("catch_arrows({ })") > calls);
     }
 
     void reportsShortcutsAndDrags() {
@@ -279,44 +329,45 @@ private slots:
         QLocalServer hyprland;
         QVERIFY(hyprland.listen(directory.filePath("events")));
         HyprlandShortcuts shortcuts(fakeHyprctl(directory, "[]"), hyprland.fullServerName());
-        QSignalSpy history(&shortcuts, &HyprlandShortcuts::historyRequested);
-        QSignalSpy paste(&shortcuts, &HyprlandShortcuts::pasteRequested);
+        QSignalSpy history(&shortcuts, &HyprlandShortcuts::historyRequested), bar(&shortcuts, &Shortcuts::barRequested);
         QSignalSpy started(&shortcuts, &HyprlandShortcuts::dragStarted);
         QSignalSpy finished(&shortcuts, &HyprlandShortcuts::dragFinished);
+        QSignalSpy moved(&shortcuts, &Shortcuts::dragMoved), ended(&shortcuts, &Shortcuts::dragEnded);
         QVERIFY(hyprland.hasPendingConnections() || hyprland.waitForNewConnection(1000));
         QLocalSocket *events = hyprland.nextPendingConnection();
-        events->write("workspace>>2\ncustom>>clippie:history\ncustom>>other:history\ncustom>>clippie:paste 2\n"
-                      "custom>>clippie:paste 0\ncustom>>clippie:paste 10\ncustom>>clippie:paste\n"
-                      "custom>>clippie:drag-start\ncustom>>clippie:drag-end 300 200 100 180\n");
+        events->write("workspace>>2\ncustom>>clippie:history\ncustom>>clippie:bar\ncustom>>other:history\n"
+                      "custom>>clippie:drag-start\ncustom>>clippie:drag-cancel\n"
+                      "custom>>clippie:drag-start\ncustom>>clippie:drag-move\ncustom>>clippie:drag-end 300 200 100 180\n");
         events->flush();
         QTRY_COMPARE(finished.count(), 1);
         QCOMPARE(history.count(), 1);
-        QCOMPARE(paste.count(), 1);
-        QCOMPARE(paste.at(0).at(0).toInt(), 1);
-        QCOMPARE(started.count(), 1);
+        QCOMPARE(bar.count(), 1);
+        QCOMPARE(started.count(), 2);
+        QCOMPARE(moved.count(), 1);
+        QCOMPARE(ended.count(), 2); // Also after a click.
         const QRect area = finished.at(0).at(0).toRect();
         QVERIFY(area.contains(200, 190));
         QVERIFY(area.width() >= 199 && area.height() >= 19);
     }
 
-    void reportsHeldKeysAndPickedCopies() {
+    void reportsHeldKeysAndPastes() {
         QTemporaryDir directory;
         QLocalServer hyprland;
         QVERIFY(hyprland.listen(directory.filePath("events")));
         HyprlandShortcuts shortcuts(fakeHyprctl(directory, "[]"), hyprland.fullServerName());
         QSignalSpy held(&shortcuts, &Shortcuts::keysHeld), released(&shortcuts, &Shortcuts::keysReleased);
-        QSignalSpy picked(&shortcuts, &Shortcuts::copyPicked);
+        QSignalSpy pastes(&shortcuts, &Shortcuts::pasteRequested);
         QVERIFY(hyprland.hasPendingConnections() || hyprland.waitForNewConnection(1000));
         QLocalSocket *events = hyprland.nextPendingConnection();
-        events->write("custom>>clippie:hold 10 -20 300 200\ncustom>>clippie:hold\ncustom>>clippie:pick 3 10 20 300 200\n"
-                      "custom>>clippie:pick 0 10 20 300 200\ncustom>>clippie:pick 3\ncustom>>clippie:release\n");
+        events->write("custom>>clippie:hold 10 -20 300 200\ncustom>>clippie:hold\ncustom>>clippie:paste 3 10 20 300 200\n"
+                      "custom>>clippie:paste 0 10 20 300 200\ncustom>>clippie:paste 10 10 20 300 200\ncustom>>clippie:paste 3\ncustom>>clippie:release\n");
         events->flush();
         QTRY_COMPARE(released.count(), 1);
         QCOMPARE(held.count(), 1);
         QCOMPARE(held.at(0).at(0).toRect(), QRect(10, -20, 300, 200));
-        QCOMPARE(picked.count(), 1);
-        QCOMPARE(picked.at(0).at(0).toInt(), 2);
-        QCOMPARE(picked.at(0).at(1).toRect(), QRect(10, 20, 300, 200));
+        QCOMPARE(pastes.count(), 1);
+        QCOMPARE(pastes.at(0).at(0).toInt(), 2);
+        QCOMPARE(pastes.at(0).at(1).toRect(), QRect(10, 20, 300, 200));
         events->write("configreloaded>>\n"); // The script is gone, so nobody else would tell.
         events->flush();
         QTRY_COMPARE(released.count(), 2);
@@ -338,38 +389,96 @@ private slots:
         QCOMPARE(HyprlandPaster::methodFor("ls", named), Method::PasteInTerminal);
     }
 
-    void typesOverStdinInOrder() {
+    void findsTheKeysOfEachLetter() {
+        using Strokes = QList<HyprlandKeys::Stroke>;
+        const QByteArray plain = keymapOf("us"), withDeadKeys = keymapOf("us", "intl");
+        QCOMPARE(HyprlandKeys::strokesFor("aA 1!", plain), Strokes({{38, ""}, {38, "SHIFT"}, {65, ""}, {10, ""}, {10, "SHIFT"}}));
+        // On this one, ' waits for the next letter. With AltGr it does not.
+        QCOMPARE(HyprlandKeys::strokesFor("'\"\u00e9", withDeadKeys), Strokes({{48, "MOD5"}, {48, "SHIFT MOD5"}, {26, "MOD5"}}));
+        QCOMPARE(HyprlandKeys::strokesFor("a", keymapOf("fr")), Strokes({{24, ""}}));
+        QCOMPARE(HyprlandKeys::strokesFor("1", keymapOf("fr")), Strokes({{10, "SHIFT"}})); // Not on the keypad.
+        for (const char *missing : {"caf\u00e9", "\U0001f600", "a\u0416"})
+            QVERIFY(!HyprlandKeys::strokesFor(missing, plain));
+        QVERIFY(!HyprlandKeys::strokesFor("a", {}) && !HyprlandKeys::strokesFor("a", "nonsense"));
+    }
+
+    void typesLetterByLetterInOrder() {
         QTemporaryDir directory;
-        QTemporaryDir typed;
-        const QString wtype = typed.filePath("wtype");
-        QFile script(wtype);
-        QVERIFY(script.open(QIODevice::WriteOnly));
-        script.write("#!/bin/sh\necho \"$@\" >> '" + typed.filePath("arguments").toUtf8() + "'\ncat >> '"
-                     + typed.filePath("log").toUtf8() + "'\n");
-        script.close();
-        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        FakeHyprland hyprland(directory);
+        const QByteArray keymap = keymapOf("us");
         ClipboardMonitor clipboard;
-        HyprlandPaster paster(clipboard, fakeHyprctl(directory, R"({"address":"0x1","class":"firefox"})"), wtype);
-        paster.paste("one ");
+        HyprlandPaster paster(clipboard, hyprland.session(directory, keymap));
+        paster.paste("One ");
         paster.paste("two");
         QVERIFY(paster.busy());
         QTRY_VERIFY(!paster.busy());
-        QCOMPARE(logOf(typed), QByteArray("one two"));
-        QFile arguments(typed.filePath("arguments"));
-        QVERIFY(arguments.open(QIODevice::ReadOnly));
-        QVERIFY(!arguments.readAll().contains("one")); // Visible to other users.
+        QCOMPARE(hyprland.strokes, *HyprlandKeys::strokesFor("One two", keymap));
         QCOMPARE(paster.problem(), QString());
+        QVERIFY(!logOf(directory).contains("send_key_state")); // Arguments are visible to other users.
+    }
+
+    void stopsTypingInAnotherWindow() {
+        QTemporaryDir directory;
+        FakeHyprland hyprland(directory);
+        hyprland.leavesAfter = 2;
+        ClipboardMonitor clipboard;
+        HyprlandPaster paster(clipboard, hyprland.session(directory, keymapOf("us")));
+        paster.paste("hello");
+        QTRY_VERIFY(!paster.busy());
+        QCOMPARE(hyprland.strokes.size(), 2);
+        QVERIFY(!paster.problem().isEmpty());
+        hyprland.close(); // No answer at all.
+        paster.paste("hello");
+        QTRY_VERIFY(!paster.busy());
+        QVERIFY(!paster.problem().isEmpty());
+    }
+
+    void pastesWhatTheKeyboardCannotType() {
+        QTemporaryDir directory;
+        FakeHyprland hyprland(directory);
+        ClipboardMonitor clipboard;
+        HyprlandPaster paster(clipboard, hyprland.session(directory, keymapOf("us")));
+        paster.paste("hi 😀");
+        QTRY_VERIFY(!paster.busy());
+        QCOMPARE(paster.problem(), QString());
+        QVERIFY(hyprland.strokes.isEmpty() && logOf(directory).contains("send_key_state"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("hi 😀"));
     }
 
     void pastesShortTextAtOnceWithoutTheAnimation() {
         QTemporaryDir directory;
         ClipboardMonitor clipboard;
-        HyprlandPaster paster(clipboard, fakeHyprctl(directory, R"({"address":"0x1","class":"firefox"})"), "/bin/false");
+        FakeHyprland hyprland(directory);
+        HyprlandPaster paster(clipboard, hyprland.session(directory, keymapOf("us")));
         paster.setTypingAnimated(false);
         paster.paste("short");
         QTRY_VERIFY(!paster.busy());
-        QCOMPARE(paster.problem(), QString()); // /bin/false would have failed.
+        QCOMPARE(paster.problem(), QString());
+        QVERIFY(hyprland.strokes.isEmpty());
         QVERIFY(logOf(directory).contains("send_key_state"));
+    }
+
+    void pastesAPasswordWithoutTypingIt() {
+        QTemporaryDir directory;
+        ClipboardMonitor clipboard(nullptr, 300);
+        clipboard.setReportsPrivate(true);
+        QSignalSpy copied(&clipboard, &ClipboardMonitor::textCopied);
+        QSignalSpy secret(&clipboard, &ClipboardMonitor::privateTextCopied);
+        FakeHyprland hyprland(directory);
+        HyprlandPaster paster(clipboard, hyprland.session(directory, keymapOf("us")));
+        paster.pastePrivate("hunter2");
+        QTRY_VERIFY(!paster.busy());
+        QCOMPARE(paster.problem(), QString());
+        QVERIFY(hyprland.strokes.isEmpty());
+        QVERIFY(logOf(directory).contains("send_key_state") && !logOf(directory).contains("hunter2"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("hunter2"));
+        QVERIFY(!ClipboardMonitor::textToKeep(QGuiApplication::clipboard()->mimeData())); // Still marked.
+        QTRY_COMPARE(QGuiApplication::clipboard()->text(), QString());
+        QCOMPARE(copied.count() + secret.count(), 0);
+
+        paster.paste("short"); // The next one is typed again.
+        QTRY_VERIFY(!paster.busy());
+        QCOMPARE(hyprland.strokes.size(), 5);
     }
 
     void autostartWritesAndRemovesItsEntry() {
@@ -394,7 +503,7 @@ private slots:
         QTemporaryDir directory;
         ClipboardMonitor clipboard;
         QSignalSpy copied(&clipboard, &ClipboardMonitor::textCopied);
-        HyprlandPaster paster(clipboard, fakeHyprctl(directory, R"({"address":"0x1","class":"foot"})"), "/bin/false");
+        HyprlandPaster paster(clipboard, {fakeHyprctl(directory, R"({"address":"0x1","class":"foot"})"), {}, {}});
         paster.paste("line one\nline two");
         QTRY_VERIFY(!paster.busy());
         QVERIFY(logOf(directory).contains("CTRL SHIFT"));

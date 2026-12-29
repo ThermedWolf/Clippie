@@ -12,6 +12,10 @@ SettingsSection {
 
     readonly property string heldKeys: settings.modifiers.map(name => shortcuts.keyLabel(name)).join("+")
 
+    function withHeldKeys(key: string): string {
+        return heldKeys + "+" + shortcuts.keyLabel(key);
+    }
+
     function toggleModifier(name: string): void {
         const held = settings.modifiers;
         settings.modifiers = held.includes(name) ? held.filter(other => other !== name) : held.concat(name);
@@ -40,37 +44,27 @@ SettingsSection {
             }
         }
     }
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: page.tokens.spaceLarge
-
-        SettingsText {
-            tokens: page.tokens
-            Layout.fillWidth: true
-            text: qsTr("Letter that opens the history")
-        }
-        SettingField {
-            id: historyKey
-            objectName: "historyKey"
-            tokens: page.tokens
-            implicitWidth: page.tokens.settingHeight + page.tokens.spaceMedium
-            horizontalAlignment: TextInput.AlignHCenter
-            text: page.settings.historyKey
-            // Selected on focus, so typing a letter replaces the old one.
-            maximumLength: 1
-            validator: RegularExpressionValidator {
-                regularExpression: /[A-Za-z]/
-            }
-            Accessible.name: qsTr("Letter that opens the history")
-            onActiveFocusChanged: activeFocus ? selectAll() : text = page.settings.historyKey
-            onTextEdited: {
-                if (text === "")
-                    return;
-                page.settings.historyKey = text;
-                text = page.settings.historyKey;
-                selectAll();
-            }
-        }
+    KeyPicker {
+        objectName: "barKey"
+        tokens: page.tokens
+        shortcuts: page.shortcuts
+        text: qsTr("Key that opens the bar")
+        key: page.settings.barKey
+        otherKey: page.settings.historyKey
+        otherKeyProblem: qsTr("⚠ This key already opens the history.")
+        hint: qsTr("It opens the bar while you hold %1. Esc keeps the current key.").arg(page.heldKeys)
+        onPicked: name => page.settings.barKey = name
+    }
+    KeyPicker {
+        objectName: "historyKey"
+        tokens: page.tokens
+        shortcuts: page.shortcuts
+        text: qsTr("Key that opens the history")
+        key: page.settings.historyKey
+        otherKey: page.settings.barKey
+        otherKeyProblem: qsTr("⚠ This key already opens the bar.")
+        hint: qsTr("It opens the history while you hold %1. Esc keeps the current key.").arg(page.heldKeys)
+        onPicked: name => page.settings.historyKey = name
     }
     SettingSwitch {
         objectName: "showHintsSwitch"
@@ -97,7 +91,7 @@ SettingsSection {
         objectName: "shortcutSummary"
         tokens: page.tokens
         Layout.fillWidth: true
-        text: qsTr("History: %1. Paste: %2 to 9. Copy: hold %3 and drag over text.").arg(page.heldKeys + "+" + page.settings.historyKey).arg(page.heldKeys + "+1").arg(page.heldKeys)
+        text: qsTr("Bar: %1. History: %2. Paste: %3 to 9. Copy: hold %4 and drag over text.").arg(page.withHeldKeys(page.settings.barKey)).arg(page.withHeldKeys(page.settings.historyKey)).arg(page.withHeldKeys("1")).arg(page.heldKeys)
         color: page.tokens.textMuted
         font.pixelSize: page.tokens.fontMeta
     }

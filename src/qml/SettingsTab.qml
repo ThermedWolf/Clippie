@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Templates as T
 
-// The name of one page of the settings, underlined while that page is open.
+// The name of one page of the settings. SlidingLine underlines the open one.
 T.AbstractButton {
     id: tab
 
@@ -10,6 +10,7 @@ T.AbstractButton {
     // Something on this page waits for the user. The open page shows that itself.
     property bool needsAttention: false
     readonly property bool marked: needsAttention && !current
+    readonly property real labelWidth: label.implicitWidth
 
     implicitWidth: label.implicitWidth + 2 * tokens.spaceLarge
     implicitHeight: tokens.settingHeight
@@ -26,15 +27,6 @@ T.AbstractButton {
         border.width: tab.visualFocus ? tab.tokens.focusRing : 0
         border.color: tab.tokens.accent
 
-        Rectangle {
-            visible: tab.current
-            anchors.bottom: parent.bottom
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: label.implicitWidth
-            height: 3
-            radius: height / 2
-            color: tab.tokens.accent
-        }
         // In the space beside the name, so nothing moves when it appears.
         Rectangle {
             objectName: "tabMarker"

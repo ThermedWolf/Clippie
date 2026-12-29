@@ -34,7 +34,7 @@ class DesktopTest {
             .map { it[1].chunked(2).map { byte -> byte.toInt(16).toByte() }.toByteArray().decodeToString() }
         val state get() = reports.lastOrNull { it[0] == "state" }.orEmpty()
         val isConnected get() = state.getOrNull(3) == "1"
-        fun asFound() = FoundDevice(id, "Desktop", port, InetAddress.getLoopbackAddress())
+        fun asFound() = FoundDevice(id, "Desktop", port, InetAddress.getLoopbackAddress(), DeviceLook(DeviceKind.LAPTOP))
 
         override fun close() {
             commands.close()
@@ -83,6 +83,8 @@ class DesktopTest {
         phone.sync.share(text)
         desktop.share("share", text.reversed())
         eventually("both copies arrive") { desktop.received("copy") == listOf(text) && phone.copies == listOf(text.reversed()) }
+        assertEquals(DeviceKind.LAPTOP, phone.state.yours.single().look.kind)
+        assertEquals(listOf(DeviceLook(DeviceKind.LAPTOP)), phone.senders)
     }
 
     @Test
@@ -97,7 +99,29 @@ class DesktopTest {
         eventually("the desktop confirms") { desktop.state[1] == "confirming" }
         desktop.tell("confirm")
         eventually("both are connected") { phone.isConnected && desktop.isConnected }
+        assertEquals(DeviceKind.LAPTOP, phone.state.yours.single().look.kind)
     }
+
+    @Test
+    fun bothTellWhereTheirBarIsAndItsColor() {
+        phone.sync.setLook(BarSide.LEFT, "#E85D9E")
+        desktop.tell("bar", "bottom")
+        desktop.tell("color", "#3FB97F")
+        addFromPhone()
+        eventually("both know") { desktop.showsPhone("left", "#E85D9E") && phone.shows(BarSide.BOTTOM, "#3FB97F") }
+        phone.sync.setLook(BarSide.RIGHT, "#F2C230")
+        desktop.tell("bar", "right")
+        desktop.tell("color", "#4C8DFF")
+        eventually("both see it change") { desktop.showsPhone("right", "#F2C230") && phone.shows(BarSide.RIGHT, "#4C8DFF") }
+        desktop.share("share", "hello")
+        eventually("the copy arrives") { phone.copies == listOf("hello") }
+        assertEquals(listOf(DeviceLook(DeviceKind.LAPTOP, BarSide.RIGHT, "#4C8DFF")), phone.senders)
+    }
+
+    private fun Desktop.showsPhone(barSide: String, accent: String) = state.drop(5) == listOf(barSide, accent)
+
+    private fun TestPhone.shows(barSide: BarSide, accent: String) =
+        state.yours.single().look == DeviceLook(DeviceKind.LAPTOP, barSide, accent)
 
     @Test
     fun sharesTheLongestCopy() {
@@ -117,6 +141,7 @@ class DesktopTest {
         eventually("both arrive") {
             desktop.received("private") == listOf("from the phone") && phone.privateCopies == listOf("from the desktop")
         }
+        assertEquals(listOf(DeviceLook(DeviceKind.LAPTOP)), phone.senders)
         assertTrue(desktop.received("copy").isEmpty() && phone.copies.isEmpty())
     }
 

@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -14,23 +15,31 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
+import io.github.thermedwolf.clippie.MainActivity
 import io.github.thermedwolf.clippie.Preferences
 import io.github.thermedwolf.clippie.R
+import io.github.thermedwolf.clippie.sync.DeviceLook
 import kotlin.math.abs
 
 /**
  * The phone version of the bar: a thin strip on the left or right edge, over other apps.
- * Tap it or pull it inwards for the history; hold it to move it up, down or to the other side.
+ * Tap it to open Clippie, pull it inwards for the history, or hold it to move it up, down or to
+ * the other side.
  */
 class EdgeHandle(private val context: Context, private val preferences: Preferences) {
     private val windows = context.getSystemService(WindowManager::class.java)
     private val density = context.resources.displayMetrics.density
+    private val colors = HandleColors.of(context, preferences.choices.value)
     private val view = HandleView(context)
+    private val arrival = CopyArrival(context, colors)
     private val layout = WindowManager.LayoutParams(
         px(TOUCH_WIDTH), px(HEIGHT), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
         PixelFormat.TRANSLUCENT,
     )
+
+    private val isOnLeft get() = preferences.choices.value.isHandleOnLeft
 
     private fun px(dp: Int) = (dp * density).toInt()
 
@@ -43,10 +52,20 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
         return true
     }
 
-    fun hide() = windows.removeView(view)
+    fun hide() {
+        arrival.cancel()
+        windows.removeView(view)
+    }
+
+    /** A copy came in from a device that looks like this. */
+    fun showArrival(from: DeviceLook) {
+        if (!view.isMoving)
+            arrival.show(from, layout, isOnLeft)
+    }
 
     /** Again, after the screen turned or a move ended. */
     fun place() {
+        arrival.cancel()
         useSavedPlace()
         windows.updateViewLayout(view, layout)
         view.invalidate() // It may now be on the other side.
@@ -56,7 +75,7 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
 
     @SuppressLint("RtlHardcoded") // The user chose a side of the screen, whatever the language.
     private fun useSavedPlace() {
-        layout.gravity = Gravity.TOP or if (preferences.isHandleOnLeft) Gravity.LEFT else Gravity.RIGHT
+        layout.gravity = Gravity.TOP or if (isOnLeft) Gravity.LEFT else Gravity.RIGHT
         layout.x = 0
         layout.y = (room * preferences.handlePosition).toInt()
     }
@@ -70,34 +89,55 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
 
     private fun settle(fingerX: Float) {
         preferences.handlePosition = layout.y.toFloat() / room
-        preferences.isHandleOnLeft = fingerX < context.resources.displayMetrics.widthPixels / 2f
+        val isOnLeft = fingerX < context.resources.displayMetrics.widthPixels / 2f
+        preferences.change { it.copy(isHandleOnLeft = isOnLeft) }
         place()
     }
 
-    private fun openHistory() =
-        context.startActivity(Intent(context, HistorySheetActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    private fun openClippie() = open(MainActivity::class.java)
+
+    private fun openHistory() = open(HistorySheetActivity::class.java)
+
+    private fun open(activity: Class<*>) =
+        context.startActivity(Intent(context, activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     private inner class HandleView(context: Context) : View(context) {
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.handle) }
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colors.accent }
         // Keeps it visible on any background.
         private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.handle_outline) }
         private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
         private val startMoving = Runnable {
             isMoving = true
+            arrival.cancel()
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         }
         private var startX = 0f
         private var startY = 0f
         private var startTop = 0
-        private var isMoving = false
+        var isMoving = false
+            private set
 
         init {
-            contentDescription = context.getString(R.string.open_history)
-            setOnClickListener { openHistory() }
+            contentDescription = context.getString(R.string.open_clippie)
+            setOnClickListener { openClippie() }
+        }
+
+        // A screen reader cannot pull, so it gets the history as an action of its own.
+        override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(info)
+            val label = context.getString(R.string.open_history)
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_open_history, label))
+        }
+
+        override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+            if (action != R.id.action_open_history)
+                return super.performAccessibilityAction(action, arguments)
+            openHistory()
+            return true
         }
 
         override fun onDraw(canvas: Canvas) {
-            if (preferences.isHandleOnLeft)
+            if (isOnLeft)
                 canvas.scale(-1f, 1f, width / 2f, 0f) // Drawn below for the right side.
             val line = px(1).toFloat()
             val left = (width - px(STRIP_WIDTH)).toFloat()
@@ -113,7 +153,7 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
         }
 
         private fun inwards(event: MotionEvent) =
-            if (preferences.isHandleOnLeft) event.rawX - startX else startX - event.rawX
+            if (isOnLeft) event.rawX - startX else startX - event.rawX
 
         @SuppressLint("ClickableViewAccessibility") // A tap does call performClick.
         override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -135,23 +175,27 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
                     val isTap = abs(event.rawX - startX) <= touchSlop && abs(event.rawY - startY) <= touchSlop
                     if (isMoving)
                         settle(event.rawX)
-                    else if (isPull || isTap)
+                    else if (isPull)
+                        openHistory()
+                    else if (isTap)
                         performClick()
+                    isMoving = false
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     removeCallbacks(startMoving)
                     if (isMoving)
                         place()
+                    isMoving = false
                 }
             }
             return true
         }
     }
 
-    private companion object {
+    companion object {
         /** Wider than what is drawn, to be easy to touch without covering much of the app. */
-        const val TOUCH_WIDTH = 24
-        const val STRIP_WIDTH = 6
-        const val HEIGHT = 96
+        private const val TOUCH_WIDTH = 24
+        internal const val STRIP_WIDTH = 6
+        private const val HEIGHT = 96
     }
 }

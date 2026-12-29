@@ -8,9 +8,11 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 #include "hyprctl.h"
+#include "shortcut_keys.h"
 
 namespace {
 
@@ -27,38 +29,57 @@ QString sessionScript() {
     return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
 }
 
-// As the script calls them, by keycode. They are used on their own.
-const QHash<int, QString> &arrows() {
-    static const QHash<int, QString> names{{113, "Left"}, {114, "Right"}, {116, "Down"}};
-    return names;
-}
+struct Arrow {
+    const char *name; // As the script calls it.
+    Qt::Edge direction;
+    void (Shortcuts::*pressed)();
+};
+
+// They are used on their own, without other keys.
+constexpr Arrow Arrows[]{{"Left", Qt::LeftEdge, &Shortcuts::leftPressed},
+                         {"Right", Qt::RightEdge, &Shortcuts::rightPressed},
+                         {"Up", Qt::TopEdge, &Shortcuts::upPressed},
+                         {"Down", Qt::BottomEdge, &Shortcuts::downPressed}};
 
 bool isArrow(const QString &key) {
-    return arrows().values().contains(key);
+    return std::any_of(std::begin(Arrows), std::end(Arrows), [&](const Arrow &arrow) { return key == QLatin1String(arrow.name); });
+}
+
+// The Lua table with those the bar uses.
+QString arrowTable(Qt::Edges arrows) {
+    QString table;
+    for (const Arrow &arrow : Arrows)
+        if (arrows & arrow.direction)
+            table += QStringLiteral("%1 = true, ").arg(QLatin1String(arrow.name));
+    return QStringLiteral("{ %1}").arg(table);
 }
 
 // The key part of a binding, always spelled the same way. Configs may name keys
 // by keycode instead.
 QString keyOf(const QJsonObject &bind) {
-    const int digit = bind.value("keycode").toInt() - FirstDigitKeycode + 1;
+    const int keycode = bind.value("keycode").toInt();
+    const int digit = keycode - FirstDigitKeycode + 1;
     if (digit >= 1 && digit <= Shortcuts::PasteShortcuts)
         return QString::number(digit);
     const QString key = bind.value("key").toString();
-    for (const auto [code, name] : arrows().asKeyValueRange())
-        if (bind.value("keycode").toInt() == code || key.compare(name, Qt::CaseInsensitive) == 0)
-            return name;
-    return key.size() == 1 ? key.toUpper() : key;
+    const QString name = ShortcutKeys::fromHyprland(key, keycode);
+    return name.isEmpty() ? key : name;
 }
 
-bool isOurKey(const QString &key, const QString &historyKey) {
-    if (key == QLatin1String(Shortcuts::DragKey) || key == historyKey)
+// Apart from the same arrow with the shortcut keys held, which can open the bar.
+QString plainArrow(const QString &arrow) {
+    return QStringLiteral("plain ") + arrow;
+}
+
+bool isOurKey(const QString &key, const QStringList &openingKeys) {
+    if (key == QLatin1String(Shortcuts::DragKey) || openingKeys.contains(key))
         return true;
     return key.size() == 1 && key.at(0) >= u'1' && key.at(0) <= u'9';
 }
 
 // Missing arrow keys are no problem worth reporting: the bar works without them.
 QStringList shortcutsIn(QStringList keys) {
-    keys.removeIf(isArrow);
+    keys.removeIf([](const QString &key) { return key.startsWith(plainArrow({})); });
     return keys;
 }
 
@@ -86,8 +107,7 @@ HyprlandShortcuts::HyprlandShortcuts(const QString &hyprctl, const QString &even
     : Shortcuts(parent), m_hyprctl(hyprctl), m_eventSocket(eventSocket) {
     if (m_hyprctl.isEmpty()) {
         m_hyprctl = Hyprctl::executable();
-        m_eventSocket = qEnvironmentVariable("XDG_RUNTIME_DIR") + "/hypr/"
-                      + qEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE") + "/.socket2.sock";
+        m_eventSocket = Hyprctl::socket(QStringLiteral(".socket2.sock"));
     }
     if (m_hyprctl.isEmpty())
         return;
@@ -125,11 +145,11 @@ void HyprlandShortcuts::applyKeys() {
 void HyprlandShortcuts::applyArrows() {
     // Calls that overlap could arrive in the wrong order and leave the arrow keys
     // with the bar. finishAdding() comes back here.
-    if (m_adding || !m_added || m_arrowsCaught == catchesArrows())
+    if (m_adding || !m_added || m_arrowsCaught == caughtArrows())
         return;
     m_adding = true;
-    m_arrowsCaught = catchesArrows();
-    const QString script = QStringLiteral("if clippie then clippie.catch_arrows(%1) end").arg(catchesArrows() ? "true" : "false");
+    m_arrowsCaught = caughtArrows();
+    const QString script = QStringLiteral("if clippie then clippie.catch_arrows(%1) end").arg(arrowTable(caughtArrows()));
     Hyprctl::run(this, m_hyprctl, {"eval", script}, [this](bool told, const QByteArray &) {
         if (told) {
             finishRun();
@@ -146,7 +166,7 @@ void HyprlandShortcuts::applyArrows() {
 }
 
 QStringList HyprlandShortcuts::takenKeys(const QByteArray &bindsJson, const QStringList &modifiers,
-                                         const QString &historyKey) {
+                                         const QStringList &openingKeys) {
     QStringList taken;
     const int mask = modifierMask(modifiers);
     const QJsonArray binds = QJsonDocument::fromJson(bindsJson).array();
@@ -157,10 +177,14 @@ QStringList HyprlandShortcuts::takenKeys(const QByteArray &bindsJson, const QStr
         const bool alwaysActive = bind.value("submap").toString().isEmpty();
         const bool ours = bind.value("description").toString().startsWith(QLatin1String(OurDescription));
         const int held = bind.value("modmask").toInt();
-        const bool sameShortcut = (held == mask && isOurKey(key, historyKey)) || (held == 0 && isArrow(key));
-        if (sameShortcut && alwaysActive && !ours && !taken.contains(key))
+        if (!alwaysActive || ours)
+            continue;
+        if (held == mask && isOurKey(key, openingKeys))
             taken << key;
+        else if (held == 0 && isArrow(key))
+            taken << plainArrow(key);
     }
+    taken.removeDuplicates();
     return taken;
 }
 
@@ -183,28 +207,28 @@ void HyprlandShortcuts::handleMessage(const QByteArray &message) {
     const QByteArray &name = words.constFirst();
     if (name == "history") {
         emit historyRequested();
-    } else if (name == "paste" && words.size() == 2) {
-        const int number = words.at(1).toInt();
-        if (number >= 1 && number <= PasteShortcuts)
-            emit pasteRequested(number - 1);
+    } else if (name == "bar") {
+        emit barRequested();
     } else if (name == "hold" && words.size() == 5) {
         emit keysHeld(areaIn(words));
     } else if (name == "release") {
         emit keysReleased();
-    } else if (name == "pick" && words.size() == 6) {
+    } else if (name == "paste" && words.size() == 6) {
         const int number = words.at(1).toInt();
         if (number >= 1 && number <= PasteShortcuts)
-            emit copyPicked(number - 1, areaIn(words));
+            emit pasteRequested(number - 1, areaIn(words));
     } else if (name == "arrow" && words.size() == 2) {
-        if (words.at(1) == "Left")
-            emit leftPressed();
-        else if (words.at(1) == "Right")
-            emit rightPressed();
-        else if (words.at(1) == "Down")
-            emit downPressed();
+        for (const Arrow &arrow : Arrows)
+            if (words.at(1) == arrow.name)
+                emit (this->*arrow.pressed)();
     } else if (name == "drag-start") {
         emit dragStarted();
+    } else if (name == "drag-move") {
+        emit dragMoved();
+    } else if (name == "drag-cancel") {
+        emit dragEnded();
     } else if (name == "drag-end" && words.size() == 5) {
+        emit dragEnded();
         const QPoint from(words.at(1).toInt(), words.at(2).toInt());
         const QPoint to(words.at(3).toInt(), words.at(4).toInt());
         emit dragFinished(QRect(from, to).normalized(), true); // No keys are sent here, so it makes no difference.
@@ -220,8 +244,9 @@ void HyprlandShortcuts::addShortcuts() {
         return;
     }
     m_adding = true;
+    emit dragEnded(); // The new script knows nothing of a drag that is going on.
     Hyprctl::run(this, m_hyprctl, {"-j", "binds"}, [this](bool listed, const QByteArray &output) {
-        const QStringList taken = takenKeys(output, modifiers(), historyKey());
+        const QStringList taken = takenKeys(output, modifiers(), {historyKey(), barKey()});
         Hyprctl::run(this, m_hyprctl, {"eval", startScript(taken)}, [this, listed, taken](bool added, const QByteArray &) {
             m_added = m_added || added;
             finishAdding(listed && added, taken);
@@ -233,17 +258,22 @@ QString HyprlandShortcuts::startScript(const QStringList &taken) const {
     QString takenTable;
     for (const QString &key : taken)
         takenTable += QStringLiteral("[\"%1\"] = true, ").arg(key);
+    const auto openingKey = [](const QString &name) {
+        return QStringLiteral("{ name = \"%1\", key = \"%2\" }").arg(name, ShortcutKeys::hyprlandKey(name));
+    };
     return sessionScript()
-         + QStringLiteral("\nclippie.start({ modifiers = { %1 }, history = \"%2\", taken = { %3}, every_drag = %4, terminals = { %5 }, pid = %6, "
-                            "hold_ms = %7, pointer_slack = %8, pointer_check_ms = %9 })")
-               .arg(quotedList(modifiers()), historyKey(), takenTable, copiesEveryDrag() ? "true" : "false",
-                    quotedList(Hyprctl::terminalNames()), QString::number(QCoreApplication::applicationPid()),
-                    QString::number(HoldMs), QString::number(HoldPointerSlack), QString::number(HoldPointerCheckMs));
+         + QStringLiteral("\nclippie.start({ modifiers = { %1 }, history = %2, bar = %3, taken = { %4}, every_drag = %5, terminals = { %6 }, pid = %7, "
+                            "hold_ms = %8, pointer_slack = %9, pointer_check_ms = %10 })")
+               .arg(quotedList(modifiers()), openingKey(historyKey()), openingKey(barKey()), takenTable,
+                    copiesEveryDrag() ? "true" : "false", quotedList(Hyprctl::terminalNames()),
+                    QString::number(QCoreApplication::applicationPid()), QString::number(HoldMs))
+               .arg(HoldPointerSlack)
+               .arg(HoldPointerCheckMs);
 }
 
 void HyprlandShortcuts::finishAdding(bool added, const QStringList &taken) {
     if (added)
-        m_arrowsCaught = false; // How the script starts.
+        m_arrowsCaught = Qt::Edges(); // How the script starts.
     const bool again = m_addAgain;
     finishRun();
     if (again)

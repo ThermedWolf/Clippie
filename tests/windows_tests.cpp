@@ -1,4 +1,5 @@
 #include <QClipboard>
+#include <QFile>
 #include <QGuiApplication>
 #include <QMimeData>
 #include <QProcess>
@@ -224,16 +225,20 @@ private slots:
         QTRY_COMPARE(editorText(), QStringLiteral("firstsecond é😀"));
     }
 
-    void nothingArrivesWhileTheKeysAreHeld() {
-        copy("held");
+    void pastesWhileTheKeysAreHeld() {
+        copy("second");
+        copy("first");
         key(VK_LCONTROL, true);
         key(VK_LMENU, true);
         tap('1');
-        QTest::qWait(300);
-        QCOMPARE(editorText(), QString());
+        QTRY_COMPARE(editorText(), QStringLiteral("first"));
+        tap('2'); // The app was told the keys are up, but they still count for Clippie.
+        QTRY_COMPARE(editorText(), QStringLiteral("firstsecond"));
         key(VK_LMENU, false);
         key(VK_LCONTROL, false);
-        QTRY_COMPARE(editorText(), QStringLiteral("held"));
+        QTest::qWait(200);
+        QCOMPARE(editorText(), QStringLiteral("firstsecond"));
+        QVERIFY(targetIsActive()); // No menu opened.
     }
 
     void holdingTheKeysShowsThePopUp() {
@@ -242,7 +247,7 @@ private slots:
         QTRY_VERIFY(!popUp());
         key(VK_LCONTROL, true);
         key(VK_LMENU, true);
-        QTest::qWait(200);
+        QTest::qWait(100);
         QVERIFY(!popUp());
         QTRY_VERIFY(popUp());
         QVERIFY(targetIsActive());
@@ -250,16 +255,15 @@ private slots:
         key(VK_LCONTROL, false);
         QTRY_VERIFY(!popUp());
 
-        // A digit closes it at once, and the text follows when the keys are let go.
+        // A digit pastes at once, and closes it.
         key(VK_LCONTROL, true);
         key(VK_LMENU, true);
         QTRY_VERIFY(popUp());
         tap('1');
+        QTRY_COMPARE(editorText(), QStringLiteral("held"));
         QTRY_VERIFY(!popUp());
-        QCOMPARE(editorText(), QString());
         key(VK_LMENU, false);
         key(VK_LCONTROL, false);
-        QTRY_COMPARE(editorText(), QStringLiteral("held"));
         setEditorText(L"");
 
         // Another key: the user knows what to press.
@@ -439,7 +443,8 @@ private slots:
         connect(&shortcuts, &Shortcuts::dragStarted, &monitor, &ClipboardMonitor::beginSelection);
         connect(&shortcuts, &Shortcuts::dragFinished, &monitor, &ClipboardMonitor::finishSelection);
         QSignalSpy finished(&shortcuts, &Shortcuts::dragFinished);
-        shortcuts.setKeys({"CTRL", "ALT", "SHIFT"}, "B");
+        QSignalSpy moved(&shortcuts, &Shortcuts::dragMoved), ended(&shortcuts, &Shortcuts::dragEnded);
+        shortcuts.setKeys({"CTRL", "ALT", "SHIFT"}, "B", "Down");
         RECT area{};
         GetWindowRect(m_editor, &area);
         const auto drag = [](int x, int y, int distance) {
@@ -459,6 +464,8 @@ private slots:
         drag(area.left + 1, area.top + 8, 400);
         QTRY_COMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("sample words here"));
         QCOMPARE(finished.count(), 1);
+        QCOMPARE(moved.count(), 1);
+        QVERIFY(ended.count() >= 1);
 
         copy("kept");
         SendMessageW(m_editor, EM_SETSEL, WPARAM(-1), 0);
@@ -476,9 +483,11 @@ private slots:
         drag(area.left + 1, area.top + 8, 400);
         QTRY_COMPARE(finished.count(), 1);
 
+        moved.clear();
         drag(area.left + 100, area.top + 8, 0); // A click.
         drag(area.left + 200, area.top - 15, 60); // The title bar: this moves the window.
         QCOMPARE(finished.count(), 1);
+        QCOMPARE(moved.count(), 0);
         shortcuts.setCopiesEveryDrag(false);
         QTest::qWait(100);
         GetWindowRect(m_editor, &area);
@@ -516,7 +525,7 @@ private slots:
         QTRY_COMPARE(editorText(), QStringLiteral("still works"));
     }
 
-    void privateCopiesAreNotSaved() {
+    void privateCopiesArePastedButNotSaved() {
         copy("public");
         copyPassword(L"hunter2");
         QTest::qWait(300);
@@ -526,8 +535,15 @@ private slots:
         receiver.setPrivateText("hunter4");
         QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("hunter4"));
         QTRY_COMPARE(QGuiApplication::clipboard()->text(), QString());
+        copyPassword(L"hunter5");
+        QTest::qWait(400);
         chord('1');
-        QTRY_COMPARE(editorText(), QStringLiteral("public"));
+        QTRY_COMPARE(editorText(), QStringLiteral("hunter5"));
+        QFile saved(m_profile.filePath("history.db"));
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        const QByteArray content = saved.readAll();
+        QVERIFY(content.contains("public") && !content.contains("hunter"));
+        copy("public"); // In front again, for the tests that follow.
     }
 
     void hoveringOpensTheBar() {
@@ -618,10 +634,10 @@ private slots:
     void reportsAShortcutOfAnotherProgram() {
         QVERIFY(RegisterHotKey(nullptr, 77, MOD_CONTROL | MOD_ALT | MOD_SHIFT, '3'));
         WindowsShortcuts shortcuts;
-        shortcuts.setKeys({"CTRL", "ALT", "SHIFT"}, "V");
+        shortcuts.setKeys({"CTRL", "ALT", "SHIFT"}, "V", "Down");
         QVERIFY2(shortcuts.problem().contains("Ctrl+Alt+Shift+3"), qPrintable(shortcuts.problem()));
         UnregisterHotKey(nullptr, 77);
-        shortcuts.setKeys({"CTRL", "ALT", "SHIFT"}, "B");
+        shortcuts.setKeys({"CTRL", "ALT", "SHIFT"}, "B", "Down");
         QCOMPARE(shortcuts.problem(), QString());
     }
 

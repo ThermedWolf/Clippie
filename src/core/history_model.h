@@ -6,8 +6,10 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include "history_store.h"
+#include "private_copies.h"
 
-// The copies the bar shows. Clearing hides them at once but only deletes them
+// The copies the bar shows: the saved ones and the private ones, which are never
+// written to disk. Clearing hides them at once but only deletes them
 // after a short wait, so it can be undone.
 class HistoryModel : public QAbstractListModel {
     Q_OBJECT
@@ -18,7 +20,7 @@ class HistoryModel : public QAbstractListModel {
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
 
 public:
-    enum Role { PreviewRole = Qt::UserRole + 1, CopiedAtRole };
+    enum Role { PreviewRole = Qt::UserRole + 1, CopiedAtRole, IsPrivateRole, PrivateLengthRole };
     Q_ENUM(Role)
 
     explicit HistoryModel(HistoryStore &store, int undoWindowMs = 6000, QObject *parent = nullptr);
@@ -35,7 +37,12 @@ public:
     void setProblem(const char *problem);
 
     void add(const QString &text);
+    // Does nothing while private copies are not kept.
+    void addPrivate(const QString &text);
+    // Turning it off forgets the ones there are.
+    void setKeepsPrivate(bool keeps);
     QString textAt(int row) const;
+    bool isPrivateAt(int row) const;
     Q_INVOKABLE void clear();
     Q_INVOKABLE void undoClear();
 
@@ -48,8 +55,11 @@ signals:
 private:
     void reload();
     void finishClear();
+    QDateTime newestPrivateOrCleared() const;
 
     HistoryStore &m_store;
+    PrivateCopies m_private;
+    bool m_keepsPrivate = true;
     QList<ClipSummary> m_clips;
     QDateTime m_clearedUntil;
     QTimer m_undoWindow;

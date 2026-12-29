@@ -12,10 +12,13 @@ import io.github.thermedwolf.clippie.clipboard.PhoneClipboard
 import io.github.thermedwolf.clippie.history.Clip
 import io.github.thermedwolf.clippie.history.History
 import io.github.thermedwolf.clippie.history.HistoryStore
+import io.github.thermedwolf.clippie.quick.HandleColors
+import io.github.thermedwolf.clippie.sync.DeviceLook
 import io.github.thermedwolf.clippie.sync.DeviceStatus
 import io.github.thermedwolf.clippie.sync.DeviceStorage
 import io.github.thermedwolf.clippie.sync.DeviceSync
 import io.github.thermedwolf.clippie.update.Updates
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,7 +26,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.io.File
 
 /** What became of a copy the user wanted to save. */
 enum class SaveResult(val message: Int) {
@@ -59,6 +61,7 @@ class Clippie(private val context: Context) {
         Notifications.createChannels(context)
         scope.launch {
             preferences.choices.collect {
+                sync.setLook(it.barSide, hexOf(HandleColors.of(context, it).accent))
                 sync.setDiscoverable(it.isDiscoverable)
                 if (!it.sharesPrivate)
                     sync.forgetPrivateCopy()
@@ -177,17 +180,22 @@ class Clippie(private val context: Context) {
     }
 
     private inner class Receiver : DeviceSync.Receiver {
-        override fun copyReceived(text: String, late: Boolean) {
+        override fun copyReceived(text: String, late: Boolean, from: DeviceLook) {
             history.add(text)
             // A late copy must not replace what the user copied since.
             if (!late)
-                scope.launch { clipboard.place(text) }
+                scope.launch {
+                    if (clipboard.place(text))
+                        BackgroundService.showArrival(from)
+                }
         }
 
-        override fun privateCopyReceived(text: String) {
+        override fun privateCopyReceived(text: String, from: DeviceLook) {
             scope.launch {
-                if (clipboard.placePrivate(text))
+                if (clipboard.placePrivate(text)) {
                     BackgroundService.keepUntilPrivateIsGone(context)
+                    BackgroundService.showArrival(from)
+                }
             }
         }
     }

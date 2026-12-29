@@ -5,6 +5,8 @@
 #include <QNetworkDatagram>
 #include <QNetworkInterface>
 
+#include "bar_side.h"
+#include "hex_color.h"
 #include "device_identity.h"
 
 namespace {
@@ -60,6 +62,8 @@ QByteArray DeviceFinder::packetFor(const FoundDevice &device, bool asks) {
     if (!device.name.isEmpty()) {
         packet.insert("name", device.name);
         packet.insert("kind", DeviceKind::nameOf(device.kind));
+        packet.insert("bar", BarSide::nameOf(device.barSide));
+        packet.insert("color", device.accent);
     }
     return QJsonDocument(packet).toJson(QJsonDocument::Compact);
 }
@@ -75,7 +79,8 @@ FoundDevice DeviceFinder::readPacket(const QByteArray &packet, bool *asks) {
     if (asks)
         *asks = fields.value("asks").toBool();
     return {id, cleanName(fields.value("name").toString()), {}, quint16(port),
-            DeviceKind::fromName(fields.value("kind").toString())};
+            DeviceKind::fromName(fields.value("kind").toString()), BarSide::fromName(fields.value("bar").toString()),
+            HexColor::normalized(fields.value("color").toString())};
 }
 
 // Names come from strangers: no line breaks, hidden characters or endless
@@ -103,7 +108,7 @@ void DeviceFinder::readPackets() {
 }
 
 void DeviceFinder::broadcast(bool asks) {
-    const QByteArray packet = packetFor({m_id, m_name, {}, m_connectionPort, m_kind}, asks);
+    const QByteArray packet = packetFor({m_id, m_name, {}, m_connectionPort, m_kind, m_barSide, m_accent}, asks);
     m_socket.writeDatagram(packet, ThisComputer, m_port);
     const auto networks = QNetworkInterface::allInterfaces();
     for (const QNetworkInterface &network : networks) {

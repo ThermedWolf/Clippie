@@ -67,6 +67,8 @@ SettingsSection {
             required property bool sync
             required property bool sharesPrivate
             required property int kind
+            required property int barSide
+            required property string accent
 
             objectName: "device-" + name
             Layout.fillWidth: true
@@ -77,6 +79,8 @@ SettingsSection {
                 objectName: "devicePicture"
                 tokens: section.tokens
                 kind: device.kind
+                barSide: device.barSide
+                accent: device.accent
                 lit: device.sync && device.status === DeviceList.Connected
                 Layout.alignment: Qt.AlignTop
                 Layout.topMargin: (section.tokens.settingHeight - height) / 2
@@ -158,7 +162,7 @@ SettingsSection {
         tokens: section.tokens
         Layout.fillWidth: true
         visible: section.devices.yours.count > 0
-        text: qsTr("Passwords and other copies that an app marks as private. They are never saved, and leave the other device's clipboard after %1 seconds.").arg(30)
+        text: qsTr("Passwords and other copies that an app marks as private. The other device never saves them, and clears them from its clipboard after %1 seconds.").arg(30)
         color: section.tokens.textMuted
         font.pixelSize: section.tokens.fontMeta
     }
@@ -179,6 +183,8 @@ SettingsSection {
             required property string deviceId
             required property string name
             required property int kind
+            required property int barSide
+            required property string accent
             readonly property bool asked: section.devices.askedId === deviceId
 
             objectName: "nearby-" + name
@@ -194,6 +200,9 @@ SettingsSection {
                     objectName: "nearbyPicture"
                     tokens: section.tokens
                     kind: found.kind
+                    barSide: found.barSide
+                    accent: found.accent
+                    lit: accent !== ""
                 }
                 SettingsText {
                     tokens: section.tokens

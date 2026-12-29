@@ -12,6 +12,9 @@ using Finished = std::function<void(bool succeeded, const QByteArray &output)>;
 // The hyprctl of the running Hyprland session, or empty outside one.
 QString executable();
 
+// A socket of that session, such as ".socket.sock" for commands.
+QString socket(const QString &name);
+
 // Parts of the names terminals go by, in lower case.
 const QStringList &terminalNames();
 

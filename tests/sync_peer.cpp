@@ -8,6 +8,7 @@
 #include <iostream>
 #include <string>
 
+#include "bar_side.h"
 #include "device_sync.h"
 
 namespace {
@@ -28,7 +29,9 @@ void reportState(DeviceSync &sync) {
                            : sync.confirming()             ? QStringLiteral("confirming")
                                                            : QStringLiteral("-");
     const auto kind = yours.count() ? yours.data(yours.index(0), DeviceList::KindRole).value<DeviceKind::Kind>() : DeviceKind::Unknown;
-    report({"state", question, code, status, DeviceKind::nameOf(kind)});
+    const auto side = yours.count() ? yours.data(yours.index(0), DeviceList::BarSideRole).value<Qt::Edge>() : Qt::TopEdge;
+    const QString accent = yours.count() ? yours.data(yours.index(0), DeviceList::AccentRole).toString() : QString();
+    report({"state", question, code, status, DeviceKind::nameOf(kind), BarSide::nameOf(side), accent});
 }
 
 void obey(DeviceSync &sync, const QStringList &words) {
@@ -49,6 +52,10 @@ void obey(DeviceSync &sync, const QStringList &words) {
         sync.sharePrivate(fromHex(first));
     else if (command == "sync")
         sync.setSync(first, words.value(2) == "on");
+    else if (command == "bar")
+        sync.setBarSide(BarSide::fromName(first));
+    else if (command == "color")
+        sync.setAccent(first);
     else if (command == "remove")
         sync.remove(first);
     else
@@ -61,7 +68,7 @@ int main(int argc, char *argv[]) {
     std::ios::sync_with_stdio(false); // Or in_avail() does not know what is waiting.
     QCoreApplication app(argc, argv);
     const QTemporaryDir folder;
-    DeviceSync sync({folder.path(), QStringLiteral("Desktop"), 0, false});
+    DeviceSync sync({folder.path(), QStringLiteral("Desktop"), 0, false, DeviceKind::Laptop});
     sync.setDiscoverable(true);
     QObject::connect(&sync, &DeviceSync::copyReceived, &app, [](const QString &text, bool late) {
         report({late ? "late" : "copy", QString::fromLatin1(text.toUtf8().toHex())});

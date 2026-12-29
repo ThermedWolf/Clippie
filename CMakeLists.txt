@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(clippie VERSION 0.9.1 LANGUAGES CXX)
+project(clippie VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -20,12 +20,17 @@ qt_add_qml_module(clippie_core
     VERSION 1.0
     SOURCES
         src/core/bar_controller.h src/core/bar_controller.cpp
+        src/core/bar_side.h src/core/bar_side.cpp
+        src/core/hex_color.h src/core/hex_color.cpp
         src/core/chord_tracker.h src/core/chord_tracker.cpp
         src/core/history_model.h src/core/history_model.cpp
         src/core/history_store.h src/core/history_store.cpp
+        src/core/letter_places.h src/core/letter_places.cpp
+        src/core/private_copies.h src/core/private_copies.cpp
         src/core/private_file.h src/core/private_file.cpp
         src/core/release.h src/core/release.cpp
         src/core/settings.h src/core/settings.cpp
+        src/core/shortcut_keys.h src/core/shortcut_keys.cpp
         src/core/theme.h src/core/theme.cpp
         src/core/translator.h src/core/translator.cpp
         src/platform/autostart.h src/platform/autostart.cpp
@@ -51,28 +56,42 @@ qt_add_qml_module(clippie_core
         src/qml/BarQuestion.qml
         src/qml/ButtonRow.qml
         src/qml/ClipCard.qml
+        src/qml/CopyCard.qml
+        src/qml/CopyDetails.qml
         src/qml/CopyFlight.qml
+        src/qml/CopyLetters.qml
+        src/qml/CopyPulse.qml
         src/qml/CopyArrival.qml
         src/qml/ChoiceButton.qml
         src/qml/ColorChoice.qml
+        src/qml/ColorDropdown.qml
         src/qml/AppearanceSettings.qml
         src/qml/DevicePicture.qml
         src/qml/DeviceRequest.qml
         src/qml/DevicesSection.qml
+        src/qml/Dock.qml
+        src/qml/FlightPreview.qml
+        src/qml/FlightStyles.qml
+        src/qml/FlyingLetters.qml
         src/qml/FirewallQuestion.qml
         src/qml/GeneralSettings.qml
+        src/qml/GlidingWheel.qml
+        src/qml/HiddenText.qml
         src/qml/HintCard.qml
         src/qml/HistoryView.qml
         src/qml/KeyCap.qml
         src/qml/KeyHints.qml
+        src/qml/KeyPicker.qml
         src/qml/PasteFlight.qml
         src/qml/SettingsSection.qml
         src/qml/SettingsTab.qml
+        src/qml/SlidingLine.qml
         src/qml/SettingsWindow.qml
         src/qml/ShortcutSettings.qml
         src/qml/SettingSwitch.qml
         src/qml/SettingsText.qml
         src/qml/SettingField.qml
+        src/qml/Symbol.qml
         src/qml/Tokens.qml
         src/qml/UpdateQuestion.qml
     RESOURCE_PREFIX /qt/qml
@@ -104,6 +123,7 @@ if(WIN32)
 else()
     target_sources(clippie_core PRIVATE
         src/platform/hyprctl.h src/platform/hyprctl.cpp
+        src/platform/hyprland_keys.h src/platform/hyprland_keys.cpp
         src/platform/hyprland_paster.h src/platform/hyprland_paster.cpp
         src/platform/hyprland_shortcuts.h src/platform/hyprland_shortcuts.cpp
     )
@@ -118,7 +138,9 @@ endif()
 if(UNIX AND NOT APPLE)
     find_package(LayerShellQt REQUIRED)
     find_package(KF6GuiAddons REQUIRED)
-    target_link_libraries(clippie_core PUBLIC LayerShellQt::Interface KF6::GuiAddons)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(KeyboardLibraries REQUIRED IMPORTED_TARGET wayland-client xkbcommon)
+    target_link_libraries(clippie_core PUBLIC LayerShellQt::Interface KF6::GuiAddons PkgConfig::KeyboardLibraries)
     target_compile_definitions(clippie_core PUBLIC CLIPPIE_LINUX_DESKTOP)
 endif()
 

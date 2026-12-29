@@ -30,25 +30,31 @@ OverlayWindow {
     }
     readonly property int targetWidth: {
         if (controller.browsing)
-            return width;
+            return historyView.implicitWidth;
         if (mode === BarController.Question)
             return Math.min(width, question.implicitWidth);
-        return mode === BarController.Buttons ? Math.min(width, buttons.implicitWidth) : strip.width;
+        return mode === BarController.Buttons ? Math.min(width, buttons.implicitWidth) : barDock.upright ? barDock.thickness : strip.length;
     }
     readonly property int targetHeight: {
         if (controller.browsing)
             return historyView.implicitHeight;
         if (mode === BarController.Question)
             return question.implicitHeight;
-        return mode === BarController.Buttons ? buttons.implicitHeight : designTokens.stripHeight;
+        return mode === BarController.Buttons ? buttons.implicitHeight : barDock.upright ? strip.length : barDock.thickness;
     }
 
     width: Math.min(designTokens.maxPanelWidth, keys.Screen.width > 0 ? keys.Screen.width - 32 : designTokens.maxPanelWidth)
-    height: 400
+    height: {
+        if (!barDock.upright)
+            return designTokens.panelHeight;
+        const screenHeight = keys.Screen.height;
+        return screenHeight > 0 ? Math.min(designTokens.uprightPanelHeight, screenHeight - 2 * designTokens.spaceSection) : designTokens.uprightPanelHeight;
+    }
+    edge: barDock.side
     title: "Clippie"
     // Hovering alone leaves the keyboard with the app the user is typing in.
     grabsKeyboard: controller.browsing || controller.activeButton >= 0
-    inputArea: Qt.rect(Math.floor((width - targetWidth) / 2), 0, targetWidth, targetHeight)
+    inputArea: Qt.rect(barDock.placeX(width, targetWidth, 0), barDock.placeY(height, targetHeight, 0), targetWidth, targetHeight)
     // Shown only once it has its size: Wayland ends the app over a surface without one.
     Component.onCompleted: visible = true
     onKeyboardLost: controller.close()
@@ -59,6 +65,11 @@ OverlayWindow {
         customSurface: window.settings.barColor
         customAccent: window.settings.accentColor
         animated: window.settings.animateBar
+    }
+    Dock {
+        id: barDock
+        tokens: designTokens
+        side: window.settings.barSide
     }
 
     Item {
@@ -89,14 +100,16 @@ OverlayWindow {
             id: panel
             objectName: "panel"
 
-            anchors.horizontalCenter: parent.horizontalCenter
+            x: barDock.placeX(parent.width, width, 0)
+            y: barDock.placeY(parent.height, height, 0)
             width: window.targetWidth
             height: window.targetHeight
             clip: true
             color: window.mode === BarController.Strip ? strip.color : designTokens.surface
-            radius: window.mode === BarController.Strip ? designTokens.radiusStrip : designTokens.radiusPanel
+            radius: window.mode === BarController.Strip ? barDock.thickness / 2 : designTokens.radiusPanel
             border.width: window.mode === BarController.Strip ? 0 : 1
-            border.color: designTokens.border
+            // Lit like the resting bar while a copy from another device slides into it.
+            border.color: copyArrival.visible && copyArrival.besideHistory ? designTokens.accent : designTokens.border
             Accessible.role: Accessible.ToolBar
             Accessible.name: "Clippie"
 
@@ -124,13 +137,28 @@ OverlayWindow {
                 }
             }
 
+            Behavior on border.color {
+                ColorAnimation {
+                    duration: designTokens.durationFast
+                }
+            }
+
             HoverHandler {
                 onHoveredChanged: window.controller.setHovered(hovered)
             }
 
+            CopyPulse {
+                objectName: "copyPulse"
+                tokens: designTokens
+                dock: barDock
+                visible: strip.copying && window.settings.animateCopy && window.mode === BarController.Strip
+            }
+
             ButtonRow {
                 id: buttons
-                anchors.horizontalCenter: parent.horizontalCenter
+                x: barDock.placeX(panel.width, width, 0)
+                y: barDock.placeY(panel.height, height, 0)
+                dock: barDock
                 visible: opacity > 0
                 opacity: window.mode === BarController.Buttons ? 1 : 0
                 enabled: window.mode === BarController.Buttons
@@ -150,7 +178,8 @@ OverlayWindow {
             DeviceRequest {
                 id: request
                 objectName: "deviceRequest"
-                anchors.horizontalCenter: parent.horizontalCenter
+                x: barDock.placeX(panel.width, width, 0)
+                y: barDock.placeY(panel.height, height, 0)
                 visible: opacity > 0
                 opacity: window.mode === BarController.Question && window.question === this ? 1 : 0
                 enabled: window.mode === BarController.Question && window.question === this
@@ -167,7 +196,8 @@ OverlayWindow {
             FirewallQuestion {
                 id: firewallQuestion
                 objectName: "firewallQuestion"
-                anchors.horizontalCenter: parent.horizontalCenter
+                x: barDock.placeX(panel.width, width, 0)
+                y: barDock.placeY(panel.height, height, 0)
                 visible: opacity > 0
                 opacity: window.mode === BarController.Question && window.question === this ? 1 : 0
                 enabled: window.mode === BarController.Question && window.question === this && !firewall.working
@@ -184,7 +214,8 @@ OverlayWindow {
             UpdateQuestion {
                 id: updateQuestion
                 objectName: "updateQuestion"
-                anchors.horizontalCenter: parent.horizontalCenter
+                x: barDock.placeX(panel.width, width, 0)
+                y: barDock.placeY(panel.height, height, 0)
                 visible: opacity > 0
                 opacity: window.mode === BarController.Question && window.question === this ? 1 : 0
                 enabled: window.mode === BarController.Question && window.question === this && updater.state !== Updater.Installing
@@ -200,15 +231,17 @@ OverlayWindow {
 
             HistoryView {
                 id: historyView
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: window.width
-                height: implicitHeight
+                x: barDock.placeX(panel.width, width, 0)
+                y: barDock.placeY(panel.height, height, 0)
+                room: Qt.size(window.width, window.height)
+                dock: barDock
                 visible: opacity > 0
                 opacity: window.controller.browsing ? 1 : 0
                 enabled: window.controller.browsing
                 tokens: designTokens
                 history: window.history
                 controller: window.controller
+                showsPrivateLength: window.settings.showPrivateLength
 
                 Behavior on opacity {
                     NumberAnimation {
@@ -219,12 +252,18 @@ OverlayWindow {
         }
 
         // The resting bar stretches and lights up when a copy lands or is pasted; it dims while paused.
+        // During a drag that copies, it dims for the moving light, or lights up itself without animations.
         QtObject {
             id: strip
             property bool flashing: false
-            readonly property bool active: flashing || window.paster.busy
-            readonly property int width: active ? designTokens.stripActiveWidth : designTokens.stripWidth
+            property bool copying: false
+            // Lit from the moment the card leaves it until the card is back.
+            // It also stays lit until it has eaten the last letter of a new copy.
+            readonly property bool active: flashing || window.paster.busy || copyArrival.visible || copyFlight.visible
+            readonly property int length: active || copying ? designTokens.stripActiveLength : designTokens.stripLength
             readonly property color color: {
+                if (copying)
+                    return window.settings.animateCopy ? designTokens.border : designTokens.accent;
                 if (active)
                     return designTokens.accent;
                 return window.clipboard.paused ? designTokens.stripPaused : designTokens.strip;
@@ -239,6 +278,20 @@ OverlayWindow {
                 strip.flashing = true;
                 restart();
             }
+        }
+        Connections {
+            target: window.shortcuts
+            function onDragMoved() {
+                strip.copying = true;
+            }
+            function onDragEnded() {
+                strip.copying = false;
+            }
+        }
+        Timer {
+            running: strip.copying
+            interval: designTokens.durationLongestDrag
+            onTriggered: strip.copying = false
         }
         Connections {
             target: window.history
@@ -256,21 +309,23 @@ OverlayWindow {
         // A copy from another device is on the clipboard, which nothing else shows.
         Connections {
             target: window.devices
-            function onCopyReceived(text, late, kind) {
+            function onCopyReceived(text, late, kind, barSide, accent) {
                 // A late copy only went into the history.
                 if (!late)
-                    showArrival(kind);
+                    showArrival(kind, barSide, accent);
             }
-            function onPrivateCopyReceived(text, kind) {
-                showArrival(kind);
+            function onPrivateCopyReceived(text, kind, barSide, accent) {
+                showArrival(kind, barSide, accent);
             }
 
-            function showArrival(kind: int): void {
-                if (window.clipboard.paused || window.mode !== BarController.Strip)
+            function showArrival(kind: int, barSide: int, accent: string): void {
+                const browsing = window.controller.browsing;
+                if (window.clipboard.paused || !browsing && window.mode !== BarController.Strip)
                     return;
-                flash.show();
                 if (window.settings.animateCopy)
-                    copyArrival.arrive(kind);
+                    copyArrival.arrive(kind, barSide, accent, browsing);
+                else
+                    flash.show();
             }
         }
         Connections {
@@ -309,14 +364,20 @@ OverlayWindow {
         id: copyArrival
         objectName: "copyArrival"
         tokens: designTokens
+        dock: barDock
+        panelSize: Qt.size(panel.width, panel.height)
+        // One size for both places: room for the open history with the card at its side.
+        width: Math.min(keys.Screen.width, window.width + 2 * besideRoom)
+        height: window.height
         onMerged: flash.show()
     }
 
-    // The open bar would be covered by the card, and already shows the new copy.
+    // The card belongs to what it came out of, which is gone now. Showing more or fewer
+    // copies only changes the size of the history, and the card follows that.
     onModeChanged: {
-        if (mode !== BarController.Strip)
+        if (!(copyArrival.besideHistory && controller.browsing))
             copyArrival.cancel();
-        if (controller.browsing)
+        if (controller.browsing || controller.activeButton >= 0)
             keyHints.close();
     }
 
@@ -324,43 +385,51 @@ OverlayWindow {
         id: copyFlight
         objectName: "copyFlight"
         tokens: designTokens
+        dock: barDock
+        style: window.settings.copyStyle
     }
 
     KeyHints {
         id: keyHints
         objectName: "keyHints"
         tokens: designTokens
+        dock: barDock
         history: window.history
         shortcuts: window.shortcuts
+        barKey: window.settings.barKey
         historyKey: window.settings.historyKey
+        showsPrivateLength: window.settings.showPrivateLength
+        pasteStyle: window.settings.pasteStyle
     }
     Connections {
         target: window.shortcuts
         function onKeysHeld(target) {
-            // The open history already shows the copies.
-            if (window.settings.showHints && !window.controller.browsing)
+            // The open history already shows the copies, and the open bar is in use.
+            if (window.settings.showHints && !window.grabsKeyboard)
                 keyHints.open(target);
         }
         function onKeysReleased() {
             keyHints.close();
         }
-        function onCopyPicked(index, target) {
-            if (window.settings.animatePaste && index < window.history.count) {
+        // Together with the paste itself, which main.cpp starts.
+        function onPasteRequested(index, target) {
+            if (index < window.history.count) {
                 if (!keyHints.opened)
                     flash.show();
-                keyHints.sendToWindow(index, target);
+                if (window.settings.animatePaste)
+                    keyHints.sendToWindow(index, target);
             }
             keyHints.close();
         }
     }
 
-    // Clicking anywhere else closes the history. It sits one layer below the bar.
+    // Clicking anywhere else closes the history, or the buttons once the keys are on them. It sits one layer below the bar.
     OverlayWindow {
         objectName: "clickAway"
         coversScreen: true
         width: keys.Screen.width
         height: keys.Screen.height
-        visible: window.controller.browsing
+        visible: window.grabsKeyboard
         // Windows puts the newest window on top.
         onVisibleChanged: if (visible)
             window.raise()

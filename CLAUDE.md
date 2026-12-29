@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Clippie is a clipboard manager: a thin bar at the top of the screen, driven by global shortcuts (`Ctrl+Alt` by default). Qt Quick front end, C++20 core. It works on Hyprland and Windows, and `android/` holds a separate Kotlin app that speaks the same sync protocol. `README.md` has the features, shortcuts and roadmap.
+Clippie is a clipboard manager: a thin bar at an edge of the screen, driven by global shortcuts (`Ctrl+Alt` by default). Qt Quick front end, C++20 core. It works on Hyprland and Windows, and `android/` holds a separate Kotlin app that speaks the same sync protocol. `README.md` has the features, shortcuts and roadmap.
 
 ## Commands
 
@@ -17,7 +17,7 @@ QT_QPA_PLATFORM=offscreen ~/.cache/clippie-build/platform_tests choosesHowToPast
 
 ~/.cache/clippie-build/clippie                   # run; a second launch toggles the history
 ~/.cache/clippie-build/clippie --quit
-bin/install                                      # install into ~/.local (or: bin/install <prefix>)
+bin/install                                      # install into ~/.local, unless pacman has it (or: bin/install <prefix>)
 bin/package                                      # Arch package of the last commit, in ~/.cache/clippie-package
 
 bin/android                                      # build the Android app; also: test, lint, install, key
@@ -32,7 +32,7 @@ Build output goes to `~/.cache/clippie-build` (override with `CLIPPIE_BUILD_DIR`
 
 `src/main.cpp` creates every object, connects them, and hands them to `src/qml/Main.qml` as required properties. The parts don't know about each other, so follow a feature from there.
 
-- `src/core/` has no platform code. `BarController` is the state machine (Strip, Buttons, Question, Row, Grid) behind hover and arrow keys. `HistoryModel` shows what `HistoryStore` (SQLite) holds and delays a clear so it can be undone.
+- `src/core/` has no platform code. `BarController` is the state machine (Strip, Buttons, Question, Row, Grid) behind hover and arrow keys. `HistoryModel` shows what `HistoryStore` (SQLite) and `PrivateCopies` (memory only) hold, by time, and delays a clear so it can be undone.
 - `src/platform/` talks to the desktop. `Shortcuts` and `TextPaster` are the shared parts; the `hyprland_*` and `windows_*` files hold a subclass of each, and CMake builds only the ones for this system. `main.cpp` picks them.
 - `src/sync/` shares copies between devices. `DeviceSync` is the coordinator: pairing, the user's devices and what to send. `DeviceFinder` (UDP broadcast) and `PeerConnection` (TLS) do the networking.
 - `src/qml/` is layout and animation. Every color, size, radius and duration comes from `Tokens.qml`.
@@ -41,23 +41,27 @@ Build output goes to `~/.cache/clippie-build` (override with `CLIPPIE_BUILD_DIR`
 
 **Shortcuts on Windows** come from a keyboard hook on its own thread (`WindowsShortcuts::Hooks`). `ChordTracker` in `src/core/` decides what a key means and has no Windows code, so it is tested everywhere. The mouse hook exists only while the shortcut keys are held.
 
-**Arrow keys on the hovered bar:** hovering does not take the keyboard, or it would swallow what the user types when the pointer rests at the top. `Shortcuts::setCatchesArrows` catches only left, right and down while the buttons show (disabled bindings on Hyprland, the hook on Windows). After left or right the bar takes the keyboard, for Enter and Esc.
+**The bar's side** is `Settings::barSide`, a `Qt::Edge`. `BarController::setSide` decides what each arrow means there, and `Dock.qml` where things go in QML: ask it (`upright`, `placeX`, `placeY`) instead of comparing edges. On the left and right the buttons show only their `Symbol.qml`; elsewhere only History has one, in front of its text.
 
-**Settings** are one object, `Settings`, that saves each change at once and emits a single `changed`. QML binds to it directly; `applySettings` in `main.cpp` passes the rest on to the shortcuts, paster and translator. The held keys and the history letter are parameters of `clippie.start(...)` in the Lua script.
+**Arrow keys on the hovered bar:** hovering does not take the keyboard, or it would swallow what the user types when the pointer rests at the edge. `Shortcuts::setCaughtArrows` catches only `BarController::usedArrows()` while the buttons show: all but the one towards the bar's own edge (disabled bindings on Hyprland, the hook on Windows). After moving along the buttons the bar takes the keyboard, for Enter and Esc. `BarController::toggleButtons` (Ctrl+Alt+Down) starts there, since no pointer has to be on the bar.
+
+**Settings** are one object, `Settings`, that saves each change at once and emits a single `changed`. QML binds to it directly; `applySettings` in `main.cpp` passes the rest on to the shortcuts, paster and translator. The held keys and the keys that open the bar and the history are parameters of `clippie.start(...)` in the Lua script. `ShortcutKeys` lists the keys that can open something, with their name, Qt key, Windows key and Linux keycode; `KeyPicker.qml` lets the user press one.
 
 **Translations:** English text is the key into `src/i18n/nl.json`. `core_tests` fails when a marked text has no Dutch, or the catalog has a leftover. C++ classes keep a problem as marked English and translate it in the getter, so it follows a language switch.
 
-**Pasting:** the script announces a paste only after all held modifiers are released, since held modifiers would turn typed letters into shortcuts. The paster then picks a method for the active window: type through `wtype` (Unicode input on Windows), or place the text on the clipboard and send Ctrl+V (Ctrl+Shift+V in terminals).
+**Pasting** starts as soon as the digit goes down, with Ctrl+Alt still held. The paster picks a method for the active window: type the letters, or place the text on the clipboard and send Ctrl+V (Ctrl+Shift+V in terminals). The held keys must not reach the app, or typed letters would be shortcuts. On Hyprland the compositor presses each key itself (`send_key_state`), with only the modifiers it is told. `HyprlandKeys` finds the key of each letter in the keymap of the active window; a text with a letter that is not on the keyboard is pasted. On Windows the hook tells the app that the keys went up (`hideModifiers`) and keeps their real release from it.
 
-**Holding the shortcut keys** for `Shortcuts::HoldMs` gives `keysHeld`, unless the pointer moves or another key is pressed; `keysReleased` ends it. A digit gives `copyPicked` when it goes down, for the animation, and `pasteRequested` only after the keys are let go. The Lua script does the timing on Hyprland, since only the compositor knows the pointer's place there, and `WindowsShortcuts` does it with a timer. `KeyHints.qml` draws the pop-up and `PasteFlight.qml` in one window that covers the screen, so a card can fly out of the pop-up. On Windows, `WindowsField::Finder` looks up the text cursor or input field as soon as the keys go down, on its own thread. `copyPicked` waits at most 100 ms for that and otherwise aims at the window.
+**Holding the shortcut keys** for `Shortcuts::HoldMs` gives `keysHeld`, unless the pointer moves or another key is pressed; `keysReleased` ends it. A digit gives `pasteRequested` when it goes down, which starts the paste and its animation together. The Lua script does the timing on Hyprland, since only the compositor knows the pointer's place there, and `WindowsShortcuts` does it with a timer. `KeyHints.qml` draws the pop-up and the flying paste in one window that covers the screen, so a paste can fly out of the pop-up. On Windows, when pastes fly as cards, `WindowsField::Finder` looks up the text cursor or input field as soon as the keys go down, on its own thread. `pasteRequested` waits at most 100 ms for that and otherwise aims at the window.
 
-**A copy from another device** is shown by `CopyArrival.qml`. It draws the sender with `DevicePicture`. It has its own window, docked like the bar, because on Windows the bar's input mask would cut off anything drawn below the panel.
+**Flying copies and pastes** have two styles, `Settings::copyStyle` and `pasteStyle`. `CopyFlight.qml` is the window for a copy and loads `CopyLetters.qml` or `CopyCard.qml`; `KeyHints.qml` shows a paste as `FlyingLetters.qml` or `PasteFlight.qml`. Each of these starts as soon as it exists and ends with `landed`. `FlightPreview.qml` plays the same ones as examples in the settings. `LetterPlaces` in `src/core/` guesses where each letter is from the text and the dragged area.
 
-**Drag to copy** on Linux sends no keys: the app under the pointer publishes its primary selection, and `ClipboardMonitor` copies that if it changed during the drag. Windows has no such thing, so there Clippie hides the held modifiers from the app, lets it select, and then sends Ctrl+C (Ctrl+Insert or Ctrl+Shift+C in terminals).
+**A copy from another device** is shown by `CopyArrival.qml`. It draws the sender with `DevicePicture`. It has its own window, docked like the bar, because on Windows the bar's input mask would cut off anything drawn below the panel. While the history is open the card is at its right side (left when the bar is at the right edge). The bar, or the border of the history, stays lit for as long as the card is there.
+
+**Drag to copy:** `dragStarted` comes with every press, also a click. `dragMoved` follows once it is really a drag, and starts the `CopyPulse` on the bar; `dragEnded` always ends it. On Linux it sends no keys: the app under the pointer publishes its primary selection, and `ClipboardMonitor` copies that if it changed during the drag. Windows has no such thing, so there Clippie hides the held modifiers from the app, lets it select, and then sends Ctrl+C (Ctrl+Insert or Ctrl+Shift+C in terminals).
 
 Terminals ignore a drag with Ctrl+Alt held, so on Hyprland the script takes that press while a terminal is active, and passes it on with Shift (or without any key where Shift extends the last selection). With `copyEveryDrag` on, plain drags are reported too. Windows then keeps its mouse hook all the time, and sends the copy keys only when the drag started over text or in a terminal.
 
-**Device sync:** each device has its own key and self-signed certificate (`device.pem`); its id is the certificate's fingerprint. Each device also tells its kind (desktop, laptop or phone), only for its picture in the settings. Discovery packets prove nothing, so `DeviceSync` trusts only the id that the TLS handshake proves. Both sides start with `hello`; the pairing messages are `commit`, `number`, `reveal`, then `accept` from both sides, or `decline`. Only `ClipboardMonitor::textCopied` is shared (and `privateTextCopied` when the user allows it), and received copies are placed with `setTextWithoutSaving` (private ones with `setPrivateText`), so nothing goes around in circles. `sync_tests` runs several `DeviceSync` objects over real connections in one process.
+**Device sync:** each device has its own key and self-signed certificate (`device.pem`); its id is the certificate's fingerprint. Each device also tells its kind (desktop, laptop or phone), where its bar is and its highlight color, only for its picture. The side and the color are in the discovery packet and in a `bar` and a `color` message, sent after the handshake and at each change. An older Clippie ignores them; one that says nothing gets its bar at the top, in the highlight color of the device that draws it. Discovery packets prove nothing, so `DeviceSync` trusts only the id that the TLS handshake proves. Both sides start with `hello`; the pairing messages are `commit`, `number`, `reveal`, then `accept` from both sides, or `decline`. Only `ClipboardMonitor::textCopied` is shared (and `privateTextCopied` when the user allows it; that signal also feeds the history, so `main.cpp` checks the setting before sharing), and received copies are placed with `setTextWithoutSaving` (private ones with `setPrivateText`), so nothing goes around in circles. `sync_tests` runs several `DeviceSync` objects over real connections in one process.
 
 **Updates:** `Updater` asks GitHub for the latest release at the start, and `UpdateQuestion.qml` shows its question in the bar. `Release` picks the file by the end of its name, so keep the names in `.github/workflows/release.yml` as they are. On Linux `pacman` installs it through `pkexec`, and `main.cpp` starts the new Clippie after everything of the old one is gone. On Windows the installer quits Clippie and starts it again (`/RELAUNCH=yes`). On Android, `update/Updates` only downloads.
 
@@ -66,7 +70,9 @@ Terminals ignore a drag with Ctrl+Alt held, so on Hyprland the script takes that
 - `sync/` is a port of `src/sync/` and has no Android code in it, so its tests run on the computer. `bin/android test` also builds `tests/sync_peer.cpp`, which runs the desktop's own `DeviceSync`, and `DesktopTest` pairs and shares with that.
 - `background/BackgroundService` runs only while there is work: receiving copies, showing the edge handle, or 20 seconds to send one copy. `Clippie.Reason` tracks why the connections are open.
 - `background/CopyWatcher` is the accessibility service that notices copies in other apps. It, the keyboard and Clippie's own screens all save through `Clippie.saveNewCopy`, which takes each copy once.
-- `quick/` has the small screens over another app, the Quick Settings tiles and the edge handle. `keyboard/` is the keyboard with copies.
+- `ui/ThemeColors.kt` makes a whole color scheme of the background and highlight color the user picked, in the steps of `Tokens.qml`, and keeps every text readable. `HandleColors` does it for the edge handle and `CopyArrival`, which are not Compose.
+- `ui/Tabs.kt` has the tabs, in the style of aDash. The settings are grouped in `SettingsPage.kt`; put a new one in the group it belongs to.
+- `quick/` has the small screens over another app, the Quick Settings tiles and the edge handle. `CopyArrival` shows a received copy there, like `CopyArrival.qml`, but only while the handle is on screen. `DeviceDrawing` in `ui/` draws the device, for that card and for the devices page. `keyboard/` is the keyboard with copies.
 
 **The bar's window keeps one size** and only the panel inside it animates. `OverlayWindow.inputArea` limits which part takes the pointer.
 

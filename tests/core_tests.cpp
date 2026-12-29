@@ -12,8 +12,10 @@
 #include "history_model.h"
 #include "chord_tracker.h"
 #include "history_store.h"
+#include "letter_places.h"
 #include "release.h"
 #include "settings.h"
+#include "shortcut_keys.h"
 #include "translator.h"
 
 class CoreTests : public QObject {
@@ -140,6 +142,78 @@ private slots:
         QVERIFY(store.recent().isEmpty());
     }
 
+    void privateCopiesStayInMemoryOnly() {
+        const QString path = newPath();
+        const QString secret = "hunter2 😀";
+        {
+            HistoryStore store;
+            QVERIFY(store.open(path));
+            HistoryModel model(store);
+            QAbstractItemModelTester tester(&model);
+            QSignalSpy added(&model, &HistoryModel::added);
+            model.add("one");
+            model.addPrivate(secret);
+            model.add("two");
+            QCOMPARE(added.count(), 3);
+            QCOMPARE(model.count(), 3);
+            QCOMPARE(model.textAt(1), secret);
+            QVERIFY(model.isPrivateAt(1) && !model.isPrivateAt(0) && !model.isPrivateAt(3));
+            const QModelIndex row = model.index(1);
+            QCOMPARE(row.data(HistoryModel::PreviewRole).toString(), QString());
+            QCOMPARE(row.data(Qt::DisplayRole).toString(), QString());
+            QCOMPARE(row.data(HistoryModel::PrivateLengthRole).toInt(), 9); // The emoji is one.
+
+            model.addPrivate(secret);
+            QCOMPARE(model.count(), 3);
+            QCOMPARE(model.textAt(0), secret);
+            QCOMPARE(previews(store), QStringList({"two", "one"}));
+
+            QDirIterator files(m_directory.path(), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+            while (files.hasNext()) {
+                QFile file(files.next());
+                QVERIFY(file.open(QIODevice::ReadOnly));
+                QVERIFY2(!file.readAll().contains("hunter2"), qPrintable(file.fileName()));
+            }
+        }
+        HistoryStore reopened;
+        QVERIFY(reopened.open(path));
+        QCOMPARE(HistoryModel(reopened).count(), 2);
+    }
+
+    void clearingAndTurningOffRemovePrivateCopies() {
+        HistoryStore store;
+        QVERIFY(store.open(newPath()));
+        HistoryModel model(store, 20);
+        model.add("old");
+        model.addPrivate("hunter2");
+        model.clear();
+        QCOMPARE(model.count(), 0);
+        model.undoClear();
+        QCOMPARE(model.textAt(0), QStringLiteral("hunter2"));
+        model.clear();
+        model.addPrivate("hunter3");
+        model.add("new");
+        QTRY_VERIFY(!model.canUndoClear());
+        QCOMPARE(model.count(), 2);
+        QCOMPARE(model.textAt(1), QStringLiteral("hunter3"));
+
+        model.setKeepsPrivate(false);
+        model.addPrivate("hunter4");
+        model.setKeepsPrivate(true);
+        QCOMPARE(model.count(), 1);
+        QCOMPARE(model.textAt(0), QStringLiteral("new"));
+    }
+
+    void onlySoManyPrivateCopiesAreKept() {
+        HistoryStore store;
+        QVERIFY(store.open(newPath()));
+        HistoryModel model(store);
+        for (int i = 0; i <= PrivateCopies::MaxCopies; ++i)
+            model.addPrivate(QString::number(i));
+        QCOMPARE(model.count(), PrivateCopies::MaxCopies);
+        QCOMPARE(model.textAt(model.count() - 1), QStringLiteral("1"));
+    }
+
     void settingsSurviveARestart() {
         const QString path = m_directory.filePath("settings.ini");
         {
@@ -147,27 +221,41 @@ private slots:
             QVERIFY(settings.takeFirstStart());
             QCOMPARE(settings.modifiers(), QStringList({"CTRL", "ALT"}));
             settings.setBarColor("#aabbcc");
+            QCOMPARE(settings.barSide(), Qt::TopEdge);
+            settings.setBarSide(Qt::LeftEdge);
             settings.setAnimateCopy(false);
             QVERIFY(settings.showHints() && settings.animatePaste());
             settings.setShowHints(false);
             settings.setAnimatePaste(false);
+            QCOMPARE(settings.copyStyle(), Settings::Letters);
+            QCOMPARE(settings.pasteStyle(), Settings::Letters);
+            settings.setPasteStyle(Settings::Card);
             settings.setLanguage("nl");
             settings.setModifiers({"ALT", "SUPER"});
-            settings.setHistoryKey("b");
+            settings.setBarKey("space");
+            settings.setHistoryKey("down"); // The default of the other key.
             QVERIFY(!settings.sharePrivate()); // Passwords stay here until the user decides otherwise.
             settings.setSharePrivate(true);
+            QVERIFY(settings.keepPrivate() && settings.showPrivateLength());
+            settings.setKeepPrivate(false);
+            settings.setShowPrivateLength(false);
             QVERIFY(!settings.copyEveryDrag());
             settings.setCopyEveryDrag(true);
         }
         Settings reopened(path);
         QVERIFY(!reopened.takeFirstStart());
         QCOMPARE(reopened.barColor(), QStringLiteral("#AABBCC"));
+        QCOMPARE(reopened.barSide(), Qt::LeftEdge);
         QVERIFY(!reopened.animateCopy() && reopened.animateBar());
         QVERIFY(!reopened.showHints() && !reopened.animatePaste());
+        QCOMPARE(reopened.copyStyle(), Settings::Letters);
+        QCOMPARE(reopened.pasteStyle(), Settings::Card);
         QCOMPARE(reopened.language(), QStringLiteral("nl"));
         QCOMPARE(reopened.modifiers(), QStringList({"SUPER", "ALT"}));
-        QCOMPARE(reopened.historyKey(), QStringLiteral("B"));
+        QCOMPARE(reopened.barKey(), QStringLiteral("Space"));
+        QCOMPARE(reopened.historyKey(), QStringLiteral("Down"));
         QVERIFY(reopened.sharePrivate() && reopened.copyEveryDrag());
+        QVERIFY(!reopened.keepPrivate() && !reopened.showPrivateLength());
     }
 
     void aRequestWaitsForTheHistoryToClose() {
@@ -195,8 +283,72 @@ private slots:
         settings.setModifiers({"CTRL", "\"}) os.exit("});
         settings.setHistoryKey("1");
         settings.setHistoryKey("");
+        settings.setHistoryKey("Down"); // Opens the bar.
+        settings.setBarKey("v");
+        settings.setBarKey("F1");
+        settings.setBarKey("\"}) os.exit(");
         QCOMPARE(changed.count(), 0);
         QCOMPARE(settings.modifiers(), QStringList({"CTRL", "ALT"}));
+    }
+
+    void guessesWhereTheLettersAre() {
+        const auto textOf = [](const QList<FlyingLetter> &letters) {
+            QString text;
+            for (const FlyingLetter &letter : letters)
+                text += letter.text;
+            return text;
+        };
+        // One row, with a drag that was not quite level.
+        const auto word = LetterPlaces::over(" two 😀\n", QRectF(100, 50, 50, 8), 60);
+        QCOMPARE(textOf(word), QStringLiteral("two😀"));
+        QCOMPARE(word.constFirst().place, QPointF(105, 54));
+        QCOMPARE(word.constLast().place, QPointF(145, 54)); // The space keeps its place.
+
+        // Lines stay lines, also with the line breaks of Windows and an empty one between.
+        const auto lines = LetterPlaces::over("abcd\r\n\r\nef", QRectF(0, 100, 40, 40), 60);
+        QCOMPARE(textOf(lines), QStringLiteral("abcdef"));
+        QCOMPARE(lines.at(0).place.y(), 100.0);
+        QCOMPARE(lines.at(4).place.y(), 140.0);
+        QCOMPARE(lines.at(4).place.x(), lines.at(0).place.x());
+
+        // One long line that an app wrapped fills the area, and nothing outside it.
+        const QRectF area(200, 300, 400, 96);
+        const auto wrapped = LetterPlaces::over(QString(200, 'x'), area, 1000);
+        QCOMPARE(wrapped.size(), 200);
+        for (const FlyingLetter &letter : wrapped)
+            QVERIFY(area.adjusted(0, 0, 0, 1).contains(letter.place));
+        QCOMPARE(wrapped.constLast().place.y(), area.bottom());
+
+        // Of a long text, letters from the start to the end.
+        const auto some = LetterPlaces::over(QString(200, 'x'), area, 50);
+        QCOMPARE(some.size(), 50);
+        QCOMPARE(some.constLast().place.y(), area.bottom());
+        QCOMPARE(LetterPlaces::over(QString(1024 * 1024, 'x'), area, 60).size(), 60);
+        QCOMPARE(LetterPlaces::over(QString(5000, '\n') + "end", area, 60).size(), 3);
+
+        // A long text in a small area does not start all over the screen.
+        for (const FlyingLetter &letter : LetterPlaces::over(QString(4000, 'x'), QRectF(500, 100, 50, 100), 60))
+            QVERIFY(QRectF(225, 100, 600, 101).contains(letter.place));
+
+        const auto gathered = LetterPlaces::at("a b", {7, 8}, 60);
+        QCOMPARE(gathered.size(), 2);
+        QCOMPARE(gathered.at(1).place, QPointF(7, 8));
+        QVERIFY(LetterPlaces::over(" \n", area, 60).isEmpty());
+    }
+
+    void knowsTheKeysByEveryName() {
+        QCOMPARE(ShortcutKeys::fromQt(Qt::Key_K), QStringLiteral("K"));
+        QCOMPARE(ShortcutKeys::fromQt(Qt::Key_PageUp), QStringLiteral("Page_Up"));
+        for (const int unusable : {int(Qt::Key_1), int(Qt::Key_F1), int(Qt::Key_Escape), int(Qt::Key_Control), 0})
+            QCOMPARE(ShortcutKeys::fromQt(unusable), QString());
+        QCOMPARE(ShortcutKeys::fromHyprland("PRIOR", 0), QStringLiteral("Page_Up"));
+        QCOMPARE(ShortcutKeys::fromHyprland("", 65), QStringLiteral("Space"));
+        QCOMPARE(ShortcutKeys::fromHyprland("mouse:272", 0), QString());
+        QCOMPARE(ShortcutKeys::hyprlandKey("K"), QStringLiteral("K"));
+        QCOMPARE(ShortcutKeys::hyprlandKey("Up"), QStringLiteral("code:111"));
+        QCOMPARE(ShortcutKeys::windowsKey("Down"), int(ChordTracker::DownKey));
+        QCOMPARE(ShortcutKeys::windowsKey("K"), int('K'));
+        QCOMPARE(ShortcutKeys::label("Down"), QStringLiteral("↓"));
     }
 
     void readsReleases() {
@@ -251,7 +403,7 @@ private slots:
         QCOMPARE(QStringList((used - translated).values()), QStringList());
         QCOMPARE(QStringList((translated - used).values()), QStringList());
         for (const QString &key : keys)
-            for (const char *placeholder : {"%1", "%2", "%3"})
+            for (const char *placeholder : {"%1", "%2", "%3", "%4"})
                 QCOMPARE(texts.value(key).toString().count(placeholder), key.count(placeholder));
     }
 
@@ -259,35 +411,32 @@ private slots:
         using Action = ChordTracker::Action;
         const auto chord = ChordTracker::Ctrl | ChordTracker::Alt;
         ChordTracker tracker;
-        QCOMPARE(tracker.press('V', {}, 0).action, Action::None); // No keys set yet.
-        tracker.setKeys(chord, 'V', {'3'});
+        QCOMPARE(tracker.press('V', {}).action, Action::None); // No keys set yet.
+        tracker.setKeys(chord, 'V', ChordTracker::DownKey, {'3'});
 
-        QCOMPARE(tracker.press('V', ChordTracker::Ctrl, 0).action, Action::None);
-        QVERIFY(!tracker.press('V', chord | ChordTracker::Shift, 0).swallow);
-        QVERIFY(!tracker.press('1', chord | ChordTracker::AltGr, 0).swallow);
-        QVERIFY(!tracker.press('3', chord, 0).swallow); // Belongs to another program.
-        QVERIFY(!tracker.press('X', chord, 0).swallow);
-        QCOMPARE(tracker.press(ChordTracker::DragKey, chord, 0).action, Action::StartDrag);
-        QCOMPARE(tracker.press('V', chord, 0).action, Action::OpenHistory);
-        const auto repeat = tracker.press('V', {}, 0);
+        QCOMPARE(tracker.press('V', ChordTracker::Ctrl).action, Action::None);
+        QVERIFY(!tracker.press('V', chord | ChordTracker::Shift).swallow);
+        QVERIFY(!tracker.press('1', chord | ChordTracker::AltGr).swallow);
+        QVERIFY(!tracker.press('3', chord).swallow); // Belongs to another program.
+        QVERIFY(!tracker.press('X', chord).swallow);
+        QCOMPARE(tracker.press(ChordTracker::DragKey, chord).action, Action::StartDrag);
+        QCOMPARE(tracker.press(ChordTracker::DownKey, chord).action, Action::OpenBar);
+        QCOMPARE(tracker.press('V', chord).action, Action::OpenHistory);
+        const auto repeat = tracker.press('V', {});
         QVERIFY(repeat.swallow && repeat.action == Action::None);
         QVERIFY(tracker.release('V') && !tracker.release('V'));
     }
 
-    void pastesWaitForTheKeysToGoUp() {
+    void eachDigitPastesOnce() {
+        using Action = ChordTracker::Action;
         const auto chord = ChordTracker::Ctrl | ChordTracker::Alt;
         ChordTracker tracker;
-        tracker.setKeys(chord, 'V', {});
-        tracker.press('2', chord, 0);
-        tracker.release('2');
-        tracker.press('1', chord, 0);
-        QCOMPARE(tracker.modifiersChanged(ChordTracker::Ctrl, 50), QList<int>());
-        QCOMPARE(tracker.modifiersChanged({}, 60), QList<int>({1, 0}));
-        QCOMPARE(tracker.modifiersChanged({}, 70), QList<int>());
-
-        tracker.release('1');
-        tracker.press('1', chord, 0);
-        QCOMPARE(tracker.modifiersChanged({}, ChordTracker::LongestWaitMs + 1), QList<int>());
+        tracker.setKeys(chord, 'V', ChordTracker::DownKey, {});
+        QCOMPARE(tracker.press('2', chord).action, Action::Paste);
+        QCOMPARE(tracker.press('2', chord).action, Action::None); // A repeat.
+        QCOMPARE(tracker.press('1', chord).action, Action::Paste); // Without letting go.
+        QVERIFY(tracker.release('2'));
+        QCOMPARE(tracker.press('2', chord).action, Action::Paste);
     }
 
     void hoverOpensAndLeavingCloses() {
@@ -300,6 +449,31 @@ private slots:
         QCOMPARE(bar.mode(), BarController::Buttons); // A brief slip does not close it.
         bar.setHovered(false);
         QTRY_COMPARE(bar.mode(), BarController::Strip);
+    }
+
+    void theShortcutOpensAndClosesTheButtons() {
+        BarController bar(10);
+        bar.toggleButtons();
+        QCOMPARE(bar.mode(), BarController::Buttons);
+        QCOMPARE(bar.activeButton(), int(BarController::HistoryButton)); // Ready for the arrow keys.
+        bar.toggleButtons();
+        QCOMPARE(bar.mode(), BarController::Strip);
+
+        bar.setHovered(true);
+        bar.setHovered(false);
+        bar.toggleButtons(); // Asked for, so the pointer that just left does not close it.
+        QTest::qWait(30);
+        QCOMPARE(bar.mode(), BarController::Buttons);
+        QCOMPARE(bar.activeButton(), int(BarController::HistoryButton));
+        bar.toggleHistory();
+        bar.toggleButtons();
+        QCOMPARE(bar.mode(), BarController::Buttons);
+
+        bar.close();
+        bar.setQuestionWaiting(true);
+        bar.toggleButtons();
+        bar.setHovered(false);
+        QTRY_COMPARE(bar.mode(), BarController::Question); // It still needs an answer.
     }
 
     void leavingDoesNotCloseTheHistory() {
@@ -329,6 +503,67 @@ private slots:
         bar.moveUp();
         QCOMPARE(bar.mode(), BarController::Row);
         bar.moveUp();
+        QCOMPARE(bar.mode(), BarController::Strip);
+    }
+
+    void arrowsFollowTheSideOfTheBar_data() {
+        QTest::addColumn<Qt::Edge>("side");
+        QTest::addColumn<Qt::Edge>("away");
+        QTest::addColumn<Qt::Edge>("next");
+        QTest::addColumn<Qt::Edge>("previous");
+        QTest::newRow("top") << Qt::TopEdge << Qt::BottomEdge << Qt::RightEdge << Qt::LeftEdge;
+        QTest::newRow("bottom") << Qt::BottomEdge << Qt::TopEdge << Qt::RightEdge << Qt::LeftEdge;
+        QTest::newRow("left") << Qt::LeftEdge << Qt::RightEdge << Qt::BottomEdge << Qt::TopEdge;
+        QTest::newRow("right") << Qt::RightEdge << Qt::LeftEdge << Qt::BottomEdge << Qt::TopEdge;
+    }
+
+    void arrowsFollowTheSideOfTheBar() {
+        QFETCH(Qt::Edge, side);
+        QFETCH(Qt::Edge, away);
+        QFETCH(Qt::Edge, next);
+        QFETCH(Qt::Edge, previous);
+        BarController bar;
+        const auto press = [&bar](Qt::Edge arrow) {
+            if (arrow == Qt::LeftEdge)
+                bar.moveLeft();
+            else if (arrow == Qt::RightEdge)
+                bar.moveRight();
+            else if (arrow == Qt::TopEdge)
+                bar.moveUp();
+            else
+                bar.moveDown();
+        };
+        bar.setClipCount(12);
+        bar.setSide(side);
+        QCOMPARE(bar.usedArrows(), Qt::Edges(away) | next | previous); // The app keeps the fourth.
+
+        bar.setHovered(true);
+        press(next);
+        QCOMPARE(bar.activeButton(), int(BarController::PauseButton));
+        press(previous);
+        press(away);
+        QCOMPARE(bar.mode(), BarController::Row);
+        press(next);
+        QCOMPARE(bar.selected(), 1);
+        press(away);
+        press(away);
+        QCOMPARE(bar.mode(), BarController::Grid);
+        QCOMPARE(bar.selected(), 6);
+        press(previous);
+        press(side);
+        QCOMPARE(bar.selected(), 0);
+        press(side);
+        QCOMPARE(bar.mode(), BarController::Row);
+        press(side);
+        QCOMPARE(bar.mode(), BarController::Strip);
+    }
+
+    void movingTheBarClosesIt() {
+        BarController bar;
+        bar.setHovered(true);
+        bar.setSide(Qt::TopEdge); // Where it is already.
+        QCOMPARE(bar.mode(), BarController::Buttons);
+        bar.setSide(Qt::LeftEdge);
         QCOMPARE(bar.mode(), BarController::Strip);
     }
 
@@ -362,21 +597,22 @@ private slots:
     void arrowsAreCaughtOnlyWhenAsked() {
         using Action = ChordTracker::Action;
         ChordTracker tracker;
-        tracker.setKeys(ChordTracker::Ctrl | ChordTracker::Alt, 'V', {});
-        QVERIFY(!tracker.press(ChordTracker::DownKey, {}, 0).swallow);
-        tracker.setCatchesArrows(true);
+        tracker.setKeys(ChordTracker::Ctrl | ChordTracker::Alt, 'V', ChordTracker::DownKey, {});
+        QVERIFY(!tracker.press(ChordTracker::DownKey, {}).swallow);
+        tracker.setCaughtArrows(Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge);
         for (int repeat = 0; repeat < 2; ++repeat)
-            QCOMPARE(tracker.press(ChordTracker::LeftKey, {}, 0).action, Action::MoveInBar);
-        QVERIFY(!tracker.press(ChordTracker::RightKey, ChordTracker::Shift, 0).swallow);
-        QVERIFY(!tracker.press('A', {}, 0).swallow);
-        tracker.setCatchesArrows(false);
+            QCOMPARE(tracker.press(ChordTracker::LeftKey, {}).action, Action::MoveInBar);
+        QVERIFY(!tracker.press(ChordTracker::RightKey, ChordTracker::Shift).swallow);
+        QVERIFY(!tracker.press(ChordTracker::UpKey, {}).swallow); // Not one of those asked for.
+        QVERIFY(!tracker.press('A', {}).swallow);
+        tracker.setCaughtArrows({});
         QVERIFY(tracker.release(ChordTracker::LeftKey)); // The app never saw it go down.
-        QVERIFY(!tracker.press(ChordTracker::LeftKey, {}, 0).swallow);
+        QVERIFY(!tracker.press(ChordTracker::LeftKey, {}).swallow);
 
-        tracker.setCatchesArrows(true); // While the user holds the key to scroll.
-        QVERIFY(!tracker.press(ChordTracker::DownKey, {}, 0, true).swallow);
+        tracker.setCaughtArrows(Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge); // While the user holds the key to scroll.
+        QVERIFY(!tracker.press(ChordTracker::DownKey, {}, true).swallow);
         QVERIFY(!tracker.release(ChordTracker::DownKey));
-        QVERIFY(tracker.press(ChordTracker::DownKey, {}, 0).swallow);
+        QVERIFY(tracker.press(ChordTracker::DownKey, {}).swallow);
     }
 
     void selectionStaysInRange() {

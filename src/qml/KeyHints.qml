@@ -9,17 +9,27 @@ OverlayWindow {
     id: hints
 
     required property Tokens tokens
+    required property Dock dock
     required property HistoryModel history
     required property Shortcuts shortcuts
+    required property string barKey
     required property string historyKey
+    required property bool showsPrivateLength
+    // One of Settings.FlightStyle.
+    required property int pasteStyle
 
     readonly property int cardsShown: 5
     readonly property int digits: 9
-    property bool opened: false
-    // { number, preview } for each copy in the pop-up.
+    // The keys are held, or a paste is still leaving its card.
+    readonly property bool opened: held || leaving > 0
+    property bool held: false
+    // How many pastes still have letters on their card.
+    property int leaving: 0
+    // { number, preview, isPrivate, privateLength, copiedAt } for each copy in the pop-up.
     property var copies: []
     // The digits after those, as the user reads them: "6–9".
     property string olderDigits: ""
+    property bool canOpenBar: false
     property bool canOpenHistory: false
     property bool canDrag: false
 
@@ -29,29 +39,45 @@ OverlayWindow {
         if (!moveToScreenOf(target))
             return;
         refresh();
-        opened = true;
+        held = true;
     }
 
     function close(): void {
-        opened = false;
+        held = false;
     }
 
-    // From its card in the pop-up when that is open, and otherwise from the bar.
+    // The text flies from its card in the pop-up when that is open, and otherwise from
+    // the bar, to the middle of `target`, the window it is pasted in.
     function sendToWindow(index: int, target: rect): void {
         if (target.width <= 0 || !moveToScreenOf(target))
             return;
         const number = index + 1;
         const place = opened ? copies.findIndex(copy => copy.number === number) : -1;
         const card = place >= 0 ? cards.itemAt(place) as HintCard : null;
-        const strip = Qt.rect((scene.width - tokens.stripActiveWidth) / 2, tokens.flightTargetY, tokens.stripActiveWidth, tokens.stripHeight);
-        const from = card ? scene.mapFromItem(card, 0, 0, card.width, card.height) : strip;
+        // The scene has no size yet when the window shows for the first time.
+        const start = card ? scene.mapFromItem(card, 0, 0, card.width, card.height) : dock.litStrip(width, height);
+        const middle = Qt.point(target.x + target.width / 2 - scene.Screen.virtualX, target.y + target.height / 2 - scene.Screen.virtualY);
+        const copy = history.index(index, 0);
+        // Nobody may read a private copy, so it always flies as a card.
+        if (pasteStyle === Settings.Letters && !history.data(copy, HistoryModel.IsPrivateRole)) {
+            const area = card ? scene.mapFromItem(card, card.textArea) : Qt.rect(start.x + start.width / 2, start.y + start.height / 2, 0, 0);
+            if (card)
+                ++leaving;
+            letterFlights.append({
+                text: card ? card.shownText : history.data(copy, HistoryModel.PreviewRole),
+                area: area,
+                rowHeight: card ? card.rowHeight : 0,
+                to: middle
+            });
+            return;
+        }
         if (card)
             card.opacity = 0; // It is the one that flies now.
         flights.append({
             number: number,
             preview: card ? card.preview : "",
-            from: from,
-            target: Qt.point(target.x + target.width / 2 - scene.Screen.virtualX, target.y + target.height / 2 - scene.Screen.virtualY)
+            from: start,
+            target: middle
         });
     }
 
@@ -61,16 +87,22 @@ OverlayWindow {
         for (let number = 1; number <= Math.min(digits, history.count); ++number) {
             if (shortcuts.isTaken(String(number)))
                 continue;
-            if (number > cardsShown)
+            if (number > cardsShown) {
                 older.push(number);
-            else
-                shown.push({
-                    number: number,
-                    preview: history.data(history.index(number - 1, 0), HistoryModel.PreviewRole)
-                });
+                continue;
+            }
+            const copy = history.index(number - 1, 0);
+            shown.push({
+                number: number,
+                preview: history.data(copy, HistoryModel.PreviewRole),
+                isPrivate: history.data(copy, HistoryModel.IsPrivateRole),
+                privateLength: history.data(copy, HistoryModel.PrivateLengthRole),
+                copiedAt: history.data(copy, HistoryModel.CopiedAtRole)
+            });
         }
         copies = shown;
         olderDigits = older.length > 1 ? older[0] + "–" + older[older.length - 1] : older.join("");
+        canOpenBar = !shortcuts.isTaken(barKey);
         canOpenHistory = !shortcuts.isTaken(historyKey);
         canDrag = shortcuts.canDrag();
     }
@@ -81,7 +113,7 @@ OverlayWindow {
     aboveFullscreen: true
     width: scene.Screen.width
     height: scene.Screen.height
-    visible: opened || panel.opacity > 0 || flights.count > 0
+    visible: opened || panel.opacity > 0 || flights.count > 0 || letterFlights.count > 0
     // No copied text stays in memory for a pop-up nobody sees.
     onVisibleChanged: if (!visible)
         copies = []
@@ -102,10 +134,20 @@ OverlayWindow {
             id: panel
             objectName: "hintsPanel"
 
-            readonly property int cardWidth: Math.floor((Math.min(hints.tokens.maxPanelWidth, scene.width - 2 * hints.tokens.spaceExtraLarge) - 2 * hints.tokens.spaceLarge + hints.tokens.spaceMedium) / hints.cardsShown) - hints.tokens.spaceMedium
+            readonly property int cardWidth: hints.dock.upright ? hints.tokens.uprightCardWidth : Math.floor((Math.min(hints.tokens.maxPanelWidth, scene.width - 2 * hints.tokens.spaceExtraLarge) - 2 * hints.tokens.spaceLarge + hints.tokens.spaceMedium) / hints.cardsShown) - hints.tokens.spaceMedium
 
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: hints.tokens.hintsTop - (hints.opened ? 0 : hints.tokens.spaceMedium)
+            // Below each other they may not fit a small screen at full height.
+            readonly property int cardHeight: {
+                if (!hints.dock.upright)
+                    return hints.tokens.cardHeight;
+                const room = scene.height - 2 * hints.tokens.spaceSection - keyList.height - 3 * hints.tokens.spaceLarge;
+                return Math.min(hints.tokens.cardHeight, Math.floor((room + hints.tokens.spaceMedium) / hints.cardsShown) - hints.tokens.spaceMedium);
+            }
+            // It slides a little way out of the bar.
+            property real gap: hints.dock.panelGap + hints.tokens.spaceSection - (hints.opened ? 0 : hints.tokens.spaceMedium)
+
+            x: hints.dock.placeX(scene.width, width, gap)
+            y: hints.dock.placeY(scene.height, height, gap)
             width: content.width + 2 * hints.tokens.spaceLarge
             height: content.height + 2 * hints.tokens.spaceLarge
             opacity: hints.opened ? 1 : 0
@@ -122,7 +164,7 @@ OverlayWindow {
                     easing.type: Easing.OutCubic
                 }
             }
-            Behavior on y {
+            Behavior on gap {
                 NumberAnimation {
                     duration: hints.opened ? hints.tokens.durationPanel : hints.tokens.durationFast
                     easing.type: Easing.OutCubic
@@ -135,8 +177,9 @@ OverlayWindow {
                 y: hints.tokens.spaceLarge
                 spacing: hints.tokens.spaceLarge
 
-                Row {
+                Grid {
                     anchors.horizontalCenter: parent.horizontalCenter
+                    columns: hints.dock.upright ? 1 : hints.cardsShown
                     spacing: hints.tokens.spaceMedium
                     visible: hints.copies.length > 0
 
@@ -151,8 +194,11 @@ OverlayWindow {
                             tokens: hints.tokens
                             number: modelData.number
                             preview: modelData.preview
+                            isPrivate: modelData.isPrivate
+                            privateLength: hints.showsPrivateLength ? modelData.privateLength : 0
+                            copiedAt: modelData.copiedAt
                             width: panel.cardWidth
-                            height: hints.tokens.cardHeight
+                            height: panel.cardHeight
                         }
                     }
                 }
@@ -164,10 +210,15 @@ OverlayWindow {
                     textFormat: Text.PlainText
                     color: hints.tokens.text
                     font.pixelSize: hints.tokens.fontBody
+                    width: hints.dock.upright ? panel.cardWidth : implicitWidth
+                    wrapMode: Text.WordWrap
                 }
-                Row {
+                Grid {
+                    id: keyList
                     anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: hints.tokens.spaceExtraLarge
+                    columns: hints.dock.upright ? 1 : 4
+                    columnSpacing: hints.tokens.spaceExtraLarge
+                    rowSpacing: hints.tokens.spaceMedium
 
                     KeyHint {
                         objectName: "hintOlder"
@@ -176,9 +227,15 @@ OverlayWindow {
                         action: qsTr("Older copies")
                     }
                     KeyHint {
+                        objectName: "hintBar"
+                        visible: hints.canOpenBar
+                        key: hints.shortcuts.keyLabel(hints.barKey)
+                        action: qsTr("Bar")
+                    }
+                    KeyHint {
                         objectName: "hintHistory"
                         visible: hints.canOpenHistory
-                        key: hints.historyKey
+                        key: hints.shortcuts.keyLabel(hints.historyKey)
                         action: qsTr("History")
                     }
                     KeyHint {
@@ -203,6 +260,30 @@ OverlayWindow {
                 tokens: hints.tokens
                 // They all take equally long, so the first one always lands first.
                 onLanded: Qt.callLater(() => flights.remove(0))
+            }
+        }
+        ListModel {
+            id: letterFlights
+            dynamicRoles: true
+        }
+        Repeater {
+            model: letterFlights
+
+            delegate: FlyingLetters {
+                required property int index
+                required property string text
+                required property rect area
+                // 0 for one that leaves from the bar, all from the same place.
+                required property real rowHeight
+
+                objectName: "pasteLetters"
+                tokens: hints.tokens
+                letters: rowHeight > 0 ? LetterPlaces.over(text, area, tokens.mostLetters, rowHeight) : LetterPlaces.at(text, Qt.point(area.x, area.y), tokens.mostLetters)
+                // The pop-up stays until then, or the rest would come out of nowhere.
+                onDeparted: if (rowHeight > 0)
+                    --hints.leaving
+                // A short text can overtake a long one, so it looks up its own place.
+                onLanded: Qt.callLater(() => letterFlights.remove(index))
             }
         }
     }

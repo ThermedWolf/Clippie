@@ -3,13 +3,31 @@
 #include <algorithm>
 #include <utility>
 
+namespace {
+
+Qt::Edge oppositeOf(Qt::Edge side) {
+    switch (side) {
+    case Qt::BottomEdge:
+        return Qt::TopEdge;
+    case Qt::LeftEdge:
+        return Qt::RightEdge;
+    case Qt::RightEdge:
+        return Qt::LeftEdge;
+    case Qt::TopEdge:
+        break;
+    }
+    return Qt::BottomEdge;
+}
+
+} // namespace
+
 BarController::BarController(int collapseDelayMs, QObject *parent) : QObject(parent) {
     // The pointer may slip off the edge for a moment without the bar closing.
     m_collapse.setSingleShot(true);
     m_collapse.setInterval(collapseDelayMs);
     connect(&m_collapse, &QTimer::timeout, this, [this] {
         if (m_mode == Buttons)
-            setMode(Strip);
+            close();
     });
 }
 
@@ -26,6 +44,13 @@ void BarController::setQuestionWaiting(bool waiting) {
         setMode(Strip);
 }
 
+void BarController::setSide(Qt::Edge side) {
+    if (m_side == side)
+        return;
+    close(); // What is open belongs to the old place, and so do its arrow keys.
+    m_side = side;
+}
+
 void BarController::setHovered(bool hovered) {
     if (!hovered) {
         m_collapse.start();
@@ -34,6 +59,18 @@ void BarController::setHovered(bool hovered) {
     m_collapse.stop();
     if (m_mode == Strip)
         setMode(Buttons);
+}
+
+// No pointer has to be there, so the bar needs the keyboard at once: the arrow keys,
+// Enter and Esc are the way on and the way out.
+void BarController::toggleButtons() {
+    m_collapse.stop();
+    if (m_mode == Buttons && m_activeButton >= 0)
+        close();
+    else if (m_mode == Buttons)
+        activateButton(HistoryButton);
+    else
+        setMode(Buttons, HistoryButton);
 }
 
 void BarController::toggleHistory() {
@@ -55,22 +92,41 @@ void BarController::openSettings() {
 }
 
 void BarController::moveLeft() {
-    if (m_mode == Buttons)
-        activateButton(m_activeButton - 1);
-    else
-        select(m_selected - 1);
+    move(Qt::LeftEdge);
 }
 
 void BarController::moveRight() {
-    // The history button is the colored one, so the first press moves on from there.
-    if (m_mode == Buttons)
-        activateButton(std::max(m_activeButton, int(HistoryButton)) + 1);
-    else
-        select(m_selected + 1);
+    move(Qt::RightEdge);
 }
 
-// Down opens what the active button opens. Pausing and clearing take Enter.
+void BarController::moveUp() {
+    move(Qt::TopEdge);
+}
+
 void BarController::moveDown() {
+    move(Qt::BottomEdge);
+}
+
+void BarController::move(Qt::Edge direction) {
+    if (direction == m_side)
+        goBack();
+    else if (direction == oppositeOf(m_side))
+        showMore();
+    else
+        step(direction == Qt::LeftEdge || direction == Qt::TopEdge ? -1 : 1);
+}
+
+void BarController::step(int distance) {
+    if (m_mode != Buttons)
+        select(m_selected + distance);
+    else if (distance < 0)
+        activateButton(m_activeButton - 1);
+    else // The history button is the colored one, so the first press moves on from there.
+        activateButton(std::max(m_activeButton, int(HistoryButton)) + 1);
+}
+
+// Opens what the active button opens. Pausing and clearing take Enter.
+void BarController::showMore() {
     if (m_mode == Buttons && m_activeButton <= HistoryButton)
         toggleHistory();
     else if (m_mode == Buttons && m_activeButton == SettingsButton)
@@ -81,8 +137,8 @@ void BarController::moveDown() {
         select(m_selected + Columns);
 }
 
-// Up walks back through the rows, then to the single row, then closes the bar.
-void BarController::moveUp() {
+// Walks back through the rows, then to the single row, then closes the bar.
+void BarController::goBack() {
     if (m_mode == Row)
         close();
     else if (m_mode == Grid && m_selected < Columns)
@@ -102,11 +158,11 @@ void BarController::choose(int index) {
     close();
 }
 
-void BarController::setMode(Mode mode) {
+void BarController::setMode(Mode mode, int activeButton) {
     if (m_mode == mode)
         return;
     m_mode = mode;
-    if (std::exchange(m_activeButton, -1) != -1)
+    if (std::exchange(m_activeButton, activeButton) != activeButton)
         emit activeButtonChanged();
     emit modeChanged();
 }

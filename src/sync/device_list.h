@@ -14,6 +14,8 @@ struct DeviceEntry {
     bool sync = false;
     bool sharesPrivate = false;
     DeviceKind::Kind kind = DeviceKind::Unknown;
+    Qt::Edge barSide = Qt::TopEdge;
+    QString accent; // "#RRGGBB", or empty when it did not tell.
 };
 
 // Updates lines in place, so a switch in the settings keeps its focus.
@@ -24,7 +26,7 @@ class DeviceList : public QAbstractListModel {
     Q_PROPERTY(int count READ count NOTIFY countChanged)
 
 public:
-    enum Role { DeviceIdRole = Qt::UserRole + 1, NameRole, StatusRole, SyncRole, SharesPrivateRole, KindRole };
+    enum Role { DeviceIdRole = Qt::UserRole + 1, NameRole, StatusRole, SyncRole, SharesPrivateRole, KindRole, BarSideRole, AccentRole };
     enum Status { NotConnected, Connected, TurnedOffThere };
     Q_ENUM(Status)
 

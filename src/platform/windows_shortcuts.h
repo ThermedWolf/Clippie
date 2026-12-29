@@ -31,9 +31,10 @@ private:
     void endHold();
     void lookForField();
     void pick(int index);
-    void announcePicks();
+    void sendPicks();
     void startDrag();
     void finishDrag(int distance, bool keysHeld = true);
+    static bool plainDragCopies(bool startedOverText);
     void finishPlainDrag(int distance, bool startedOverText);
 
     std::unique_ptr<Hooks> m_hooks;

@@ -1,13 +1,18 @@
 import QtQuick
 
-// A small drawing of a device with Clippie's bar at the top of its screen. The bar
-// is lit while the device is connected. An unknown kind is only a screen.
+// A small drawing of a device, with Clippie's bar where that device has it and in its
+// color. A phone always shows it at the top. The bar is grey while the device is away.
+// An unknown kind is only a screen.
 Item {
     id: picture
 
     required property Tokens tokens
     required property int kind
     property bool lit: false
+    // The edge of that device's screen its bar is on.
+    property int barSide: Qt.TopEdge
+    // The color of that device's lit bar, or empty when it did not tell: an older Clippie.
+    property string accent: ""
 
     readonly property bool isPhone: kind === DeviceKind.Phone
     readonly property bool isLaptop: kind === DeviceKind.Laptop
@@ -24,6 +29,12 @@ Item {
         return isDesktop ? qsTr("Desktop computer") : qsTr("Device");
     }
 
+    Dock {
+        id: place
+        tokens: picture.tokens
+        side: picture.isPhone ? Qt.TopEdge : picture.barSide
+    }
+
     Rectangle {
         id: screen
         width: picture.isPhone ? 18 : picture.isLaptop ? 32 : 38
@@ -37,12 +48,16 @@ Item {
 
         Rectangle {
             objectName: "pictureBar"
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: 4
-            width: picture.isPhone ? 6 : 12
-            height: 3
-            radius: height / 2
-            color: picture.lit ? picture.tokens.accent : picture.tokens.border
+
+            readonly property int length: picture.isPhone ? 6 : 12
+            readonly property int thickness: 3
+
+            x: place.placeX(parent.width, width, 4)
+            y: place.placeY(parent.height, height, 4)
+            width: place.upright ? thickness : length
+            height: place.upright ? length : thickness
+            radius: thickness / 2
+            color: picture.lit ? picture.accent || picture.tokens.accent : picture.tokens.border
         }
     }
     // The neck of a monitor.

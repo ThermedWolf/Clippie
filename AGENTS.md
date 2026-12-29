@@ -16,21 +16,29 @@ Commands and architecture are in `CLAUDE.md`.
 - The settings window ignores the chosen bar color, so an unreadable choice can always be undone there.
 - Start on boot is turned on once, at the first start of an installed copy. A build folder cannot turn it on, because it may be gone at the next login.
 - Dates and times follow the system region, not the chosen language.
-- The pop-up for held keys never takes the pointer or the keyboard, and closes when the pointer moves, so dragging to copy keeps working. A paste that starts from the bar shows its number and never the text.
+- The pop-up for held keys never takes the pointer or the keyboard, and closes when the pointer moves, so dragging to copy keeps working. As a card, a paste that starts from the bar shows its number and never the text.
+- Copies and pastes fly as letters by default, or as one card; each has its own switch and style. Letters of a paste go to the middle of the window, also on Windows, so no app is asked for its text cursor. A private copy never flies as letters, since those can be read.
+- A paste and its animation start together, as soon as the digit goes down. They never wait for the keys to go up. The pop-up stays until the last letter has left its card, or the letters would come out of nowhere.
+- Where the letters of a copy start is a guess from the dragged area (`LetterPlaces`), the same on every system. Asking the app would be exact, but only possible on Windows, and has the cost described below.
 - The animation of a paste may ask an app only where the text cursor or field is, never what it contains. Hyprland aims at the middle of the window: finding the field there means turning on the accessibility of every app, which can slow them down. On Windows, asking may turn it on in Chromium apps only, and `WindowsField` first tries the text cursor of Windows itself, which asks the app nothing.
+- Digits 1 to 9 and the function keys cannot open the bar or the history: the digits paste, and Ctrl+Alt with a function key switches away from a Linux desktop.
 - Text only. No images or files.
 - `share/clippie.svg` is the logo. `share/windows/clippie.ico` is made from it (16 to 256 px), so change both together.
 - A new version number goes into both `CMakeLists.txt` and `share/arch/PKGBUILD`; `bin/package` stops when they differ.
 - Sync is automatic between devices the user added; there is no share button. A device is added only after someone accepts it on that device and then confirms the code on the asking one. Without that second step a stranger can pose as the device and accept itself.
 - A received copy is never passed on to a third device, and clearing the history stays on that device.
 - The firewall is only opened after the user agrees, in the bar at the first start or later in the settings. `Firewall` reads the rules of `ufw`, so it does not ask when the port is open already.
-- Private copies (marked by a password manager) are shared only when the user turns that on, and each device can be left out. They are never saved, never wait for a device that is away, and leave the receiving clipboard after 30 seconds. A connection can look alive while the other device sleeps, so Clippie sends an `offer` first and the text (`private`) only after a quick `want`. The receiver refuses a text that comes long after its `want`, in case it slept in between.
+- Private copies (marked by a password manager) are shared only when the user turns that on, and each device can be left out. They never wait for a device that is away, and leave the receiving clipboard after 30 seconds. A connection can look alive while the other device sleeps, so Clippie sends an `offer` first and the text (`private`) only after a quick `want`. The receiver refuses a text that comes long after its `want`, in case it slept in between.
+- Private copies made on a computer stay in its history until Clippie ends, unless the user turns that off. They exist only in memory (`PrivateCopies`): never write them to a file, also not encrypted. The history and the pop-up never get their text, only the length, which the user can hide. Received ones are not kept, and Android keeps none.
+- A private copy is pasted, never typed, and leaves the clipboard after 30 seconds. Choosing one in the history does not send it to other devices.
 - Copies a device missed go into its history only, never on its clipboard.
 - Copying every drag is off by default, since it replaces the clipboard with each selection. It rests while Clippie is paused.
 - Windows: accept only the left Alt key for Ctrl+Alt. AltGr is also delivered as Ctrl+Alt, and AltGr+5 types € on US-International. That is why shortcuts use a hook and not `RegisterHotKey`, which only probes for taken keys.
 - Windows: never send plain Ctrl+C to a terminal. Without a selection it stops the running program. Windows Terminal passes on Ctrl+Shift+C as well then, so it gets Ctrl+Insert. A copy nobody asked for (`copyEveryDrag`) uses Ctrl+Insert in ordinary apps too, since they can contain a terminal.
-- Android: an accessibility service (`CopyWatcher`) notices copies, off until the user turns it on. It may only look for signs of a copy, and never keeps or sends anything else it can see. It misses some copies, so the selection menu, Share, the button and the Clippie keyboard stay.
-- Android: the app follows the phone's language and colors, so it has no settings for them.
+- Android: an accessibility service (`CopyWatcher`) notices copies, off until the user turns it on. The first start asks once, since many would otherwise miss it. It may only look for signs of a copy, and never keeps or sends anything else it can see. It misses some copies, so the selection menu, Share, the button and the Clippie keyboard stay.
+- Android: the app follows the phone's language, so it has no setting for that. It follows the phone's colors too, until the user picks a background or highlights, with the same ready-made colors as the desktop.
+- The bar in the picture of a device has the color of its lit bar (the highlights), not of the resting one, which can be nearly the same as the screen it is drawn on. It is grey while one of the user's devices is away.
+- A phone's picture always has the bar at the top, in the color of its edge handle: showing the side of the handle looked bad. Other devices show their bar where it is.
 - Android: the signing key and its password live in `~/.local/share/clippie-android-key`, never in the project, which Syncthing and GitHub share. GitHub has them only as secrets, for release builds of a tag. Never read or replace them: installed apps can only be updated with that key.
 - Updates: nothing is downloaded before the user agrees. On a computer Clippie then installs it; on Android it only downloads, and the user installs it. Copies somebody built are never checked, since no release can replace them.
 - Updates: a file without a matching SHA-256 from GitHub is never installed. On Linux the administrator's part checks it again on a copy of its own, since any program of the user can change the download while the password is asked.
@@ -38,7 +46,9 @@ Commands and architecture are in `CLAUDE.md`.
 
 ## Traps
 
+- The content of a window that shows for the first time has no size yet. An animation that starts right then must take the size of the window itself, or it starts at the wrong place.
 - No answer from the running Clippie does not mean that none runs: on Windows a command only arrives once its main thread reads it. Only the lock file (`SingleInstance::becomeFirst`) decides whether a launch may start.
+- A crash report contains the private copies, so on Linux `main.cpp` sets `RLIMIT_CORE` to 1. To debug a crash, take that out of your own build. `PR_SET_DUMPABLE` is no replacement: the desktop portal then refuses Clippie.
 - Hyprland keeps the release of a mouse button from the app after a binding took the press. Whoever takes it must also send the release, or the drag never ends.
 - Windows: `setMask` also cuts off what is drawn, so `OverlayWindow` shrinks it only after the panel has closed.
 - Windows: a hook that answers slowly delays every key in every app, and Windows then drops it. Do nothing in it but decide and post to the main thread.
@@ -47,15 +57,18 @@ Commands and architecture are in `CLAUDE.md`.
 - Windows: Alt or Win released on its own opens a menu. When a key in between is held back from the app, send `tapUnusedKey()`.
 - Shortcut digits are bound by key position (`code:10`…): with Shift held, the 1 key no longer produces "1". Alt likewise turns into `Meta_L` under Shift.
 - Inside a component with a `tokens` property, `tokens: tokens` binds to itself. The shared object has the id `designTokens`.
-- Hyprland sends `input.keyboard.key` before it runs the binding of that key, and finds key names such as `Control_L` through the keymap of the config. Keys typed by `wtype` use a keymap of their own, so they do not trigger those bindings.
+- Hyprland sends `input.keyboard.key` before it runs the binding of that key, and finds key names such as `Control_L` through the keymap of the config.
+- Hyprland adds the modifiers the user holds to every keyboard, also to a virtual one such as that of `wtype`, and matches bindings by keycode with them. Letters typed that way while Ctrl+Alt is held act as shortcuts, and no setting prevents it. Keys sent with `send_key_state` go straight to the app.
+- `hyprctl eval` puts the script in its arguments, which other users can read. Send anything about a copied text over `.socket.sock`, as `HyprlandPaster` does.
 - While a text field has the focus, an input method such as `fcitx5` (Omarchy runs it) sends every key a second time through a virtual keyboard, so Hyprland reports it twice. Test shortcuts with it running and a text field focused as well.
+- Hyprland fires no release binding for keys that were down when their keyboard goes away, such as the virtual one of `fcitx5`. Before trusting a remembered key, ask `hl.is_key_down`. It still says yes inside the release binding of that key.
 - `hyprland_session.lua` must not start with a comment: hyprctl reads `--` as a flag.
 - Remove bindings through their handles, as `clippie.stop()` does. `hl.unbind(key)` also removes the user's own binding on that key.
 - A layer surface shown before it has a size ends the app. `Main.qml` sets `visible` in `Component.onCompleted`. The offscreen tests cannot catch this, so also start the app on Hyprland after changing a window.
 - A hidden layer surface comes back on its old monitor after `setScreen` alone. Tell LayerShellQt the screen too, as `OverlayWindow::moveToScreenOf` does.
 - Pairing: the other side's number counts only after our own commitment went out, or it can pick one that forges the code. When changing the protocol, test it with the `Attacker` in `sync_tests`, not only with two honest devices.
 - Pairing: the rest after a failed request (`RefusalRestMs`) counts for everyone, also when no question was shown. It stops someone in between from trying until two codes are equal, so never make it depend on the address or the message.
-- Ids, names and kinds in discovery packets can be faked. Never send anything because of one alone; check `peerId()` after the handshake.
+- Ids, names, kinds, bar sides and colors in discovery packets can be faked. Never send anything because of one alone; check `peerId()` after the handshake.
 - Omarchy's firewall drops broadcasts, also those from this computer itself. `DeviceFinder` therefore also calls on `127.255.255.255`, which the tests rely on.
 - Windows: `windeployqt` leaves out Qt's OpenSSL plugin and DLLs, and a missing one shows no error until the first connection. `installer_test.ps1` checks it.
 - The sync protocol exists twice: `src/sync/` and `android/.../sync/`. Change both, and run `bin/test` and `bin/android test`.
@@ -66,6 +79,7 @@ Commands and architecture are in `CLAUDE.md`.
 - Android: `CopyWatcher` reads the clipboard by taking the focus with an invisible window. Without `FLAG_ALT_FOCUSABLE_IM` that could close the keyboard the user is typing on.
 - Android: what Clippie places on the clipboard has the label `Clippie`. That is how it recognises its own copies, so they are not sent around again.
 - Android: the system draws a bar of its own below a keyboard, higher than the usual navigation bar. Without room for all system bars, the bottom keys end up under its back button.
+- Android: since Android 12, a touch does not reach the app below another app's window that ignores touches, unless that window is see-through enough. `CopyArrival` therefore uses `maximumObscuringOpacityForTouch`.
 - Android: before Android 12, windows of other apps cannot be hidden. A button that adds a device therefore needs `CoveredTouches`. On Android 10 the edge handle counts as covering too, so it stays away while Clippie is on screen.
 - Android: many phones drop broadcasts unless the app holds a `MulticastLock`, and then a search finds nothing. The emulator may not show this. `Clippie.kt` holds it only while the app is on screen or sending.
 - Android: the newest Compose may need a newer SDK than the installed one. `checkDebugAarMetadata` tells which.
