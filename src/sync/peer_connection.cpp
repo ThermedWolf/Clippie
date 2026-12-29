@@ -67,6 +67,9 @@ void PeerConnection::configure(const DeviceIdentity &identity) {
 
 void PeerConnection::connectTo(const QHostAddress &address, quint16 port) {
     m_outgoing = true;
+    m_calledAddress = address;
+    m_calledPort = port;
+    m_since.start();
     m_handshakeLimit.start();
     m_socket.connectToHostEncrypted(address.toString(), port);
 }

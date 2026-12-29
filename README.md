@@ -80,13 +80,13 @@ Each device has its own switch to stop syncing, in both directions, and **Remove
 
 Finding and connecting uses port 47653 (TCP and UDP) on your local network, so a firewall must allow it on every device. Clippie takes care of that at its first start:
 
-- **Linux with `ufw`**, such as Omarchy: when the port is closed, the bar asks whether to open it. That needs your password. After **Not now**, you can still do it in the settings, under **Devices**.
+- **Linux with `ufw`**, such as Omarchy: when the port is closed, the bar asks whether to open it. That needs your password. It opens only for addresses that home and office networks use: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `169.254.0.0/16`. After **Not now**, you can still do it in the settings, under **Devices**. If Clippie opened the port before this version, that wider rule stays until you remove it.
 - **Windows** asks by itself: allow Clippie on private networks.
 
-With another firewall, open the port yourself. To do it by hand with `ufw`:
+With another firewall, open the port yourself. To do it by hand with `ufw`, run this for the addresses your network uses:
 
 ```bash
-pkexec ufw allow 47653 comment clippie
+pkexec ufw allow from 192.168.0.0/16 to any port 47653 comment clippie
 ```
 
 ## Install
@@ -151,9 +151,9 @@ The Android app looks when you open it. It only downloads the new version: tap t
 
 Copies go only to the devices you added yourself, directly and encrypted, without a server in between. On each device they are saved unencrypted in `~/.local/share/clippie/history.db`, which only your user account can read. The key that identifies the device is beside it in `device.pem`; don't copy that file to another device.
 
-While **Let other devices find this one** is on, anyone on your network can see the name of your computer, whether it is a laptop or a desktop, where its bar is and its highlight color, in their Clippie. With it off and no devices of your own, Clippie uses the network only while you search for devices in the settings, and to look for [updates](#updates). GitHub then sees your IP address, but nothing about you or your copies.
+While **Let other devices find this one** is on, anyone on your network can see the name of your computer, whether it is a laptop or a desktop, where its bar is and its highlight color, in their Clippie. With it off, only your own devices and one you are adding get that name. With no devices of your own either, Clippie uses the network only while you search for devices in the settings, and to look for [updates](#updates). GitHub then sees your IP address, but nothing about you or your copies.
 
-Your settings are in `~/.config/clippie/settings.ini`. On Windows these files are in `%LOCALAPPDATA%\clippie`; uninstalling leaves them there. Clearing the history overwrites the deleted text.
+Your settings are in `~/.config/clippie/settings.ini`. On Windows these files are in `%LOCALAPPDATA%\clippie`; uninstalling leaves them there. Clearing the history overwrites the deleted text in that file. Some file systems, such as btrfs, write that in another place, so the old text can stay on the disk for a while.
 
 On Android, the history and settings are in the app's own storage, are not part of backups, and disappear when you uninstall it. The key of the phone is in Android's keystore, which it cannot leave.
 

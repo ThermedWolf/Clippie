@@ -186,7 +186,10 @@ private slots:
 
     void opensTheFirewallOnlyWhenNeeded() {
         QTemporaryDir directory;
-        const QString elevate = fakeHyprctl(directory, {});
+        const QByteArray log = "'" + directory.filePath("log").toUtf8() + "'";
+        const QString ufw = writeScript(directory.filePath("ufw"), "echo \"$@\" >> " + log + "\n");
+        // Runs the script it is given, but with that stand-in for ufw.
+        const QString elevate = writeScript(directory.filePath("elevate"), "exec \"$1\" \"$2\" \"$3\" \"$4\" '" + ufw.toUtf8() + "' \"$6\"\n");
         Firewall firewall(47653, directory.path(), elevate);
         QSignalSpy opened(&firewall, &Firewall::opened), answered(&firewall, &Firewall::answered);
         firewall.ask(); // No ufw here.
@@ -207,7 +210,10 @@ private slots:
         QTRY_COMPARE(opened.count(), 1);
         QCOMPARE(answered.count(), 1);
         QVERIFY(!firewall.asking() && !firewall.blocks() && !firewall.failed() && !firewall.working());
-        QVERIFY(logOf(directory).endsWith("allow 47653 comment clippie\n"));
+        QCOMPARE(logOf(directory), QByteArray("allow from 10.0.0.0/8 to any port 47653 comment clippie\n"
+                                              "allow from 172.16.0.0/12 to any port 47653 comment clippie\n"
+                                              "allow from 192.168.0.0/16 to any port 47653 comment clippie\n"
+                                              "allow from 169.254.0.0/16 to any port 47653 comment clippie\n"));
 
         Firewall refused(47653, directory.path(), "false");
         refused.ask();
@@ -442,6 +448,7 @@ private slots:
         QTRY_VERIFY(!paster.busy());
         QCOMPARE(paster.problem(), QString());
         QVERIFY(hyprland.strokes.isEmpty() && logOf(directory).contains("send_key_state"));
+        QVERIFY(logOf(directory).contains("window.address ~= \"0x1\"")); // Hyprland refuses it in another one.
         QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("hi 😀"));
     }
 

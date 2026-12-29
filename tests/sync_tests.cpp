@@ -5,6 +5,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QUdpSocket>
 #include <QtTest>
 #include <memory>
 
@@ -184,6 +185,32 @@ private slots:
         for (const QByteArray &bad : {QByteArray("no json"), QByteArray(5000, 'x'), DeviceFinder::packetFor({"short", "x", {}, 5}, false),
                                       DeviceFinder::packetFor({id, "x", {}, 0}, false)})
             QVERIFY(DeviceFinder::readPacket(bad).id.isEmpty());
+    }
+
+    // It would stand still for as long as they keep coming.
+    void aFloodOfPacketsLeavesTheInterfaceAlone() {
+        constexpr quint16 port = 47997;
+        DeviceFinder finder(port);
+        QVERIFY(finder.start(QString(64, 'a'), 1111));
+        const QByteArray packet = DeviceFinder::packetFor({QString(64, 'b'), "b", {}, 5}, false);
+        QUdpSocket flood;
+        // As many as one sees when more keep arriving than it can handle.
+        connect(&finder, &DeviceFinder::found, this, [&] { flood.writeDatagram(packet, QHostAddress::LocalHost, port); });
+        QSignalSpy found(&finder, &DeviceFinder::found);
+        bool isOver = false;
+        QTimer::singleShot(500, this, [&] { isOver = true; });
+        for (int i = 0; i < 100; ++i)
+            flood.writeDatagram(packet, QHostAddress::LocalHost, port);
+        QElapsedTimer time;
+        qint64 longest = 0;
+        while (!isOver) {
+            time.start();
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 0);
+            longest = std::max(longest, time.elapsed());
+            QVERIFY(found.count() < 1000);
+        }
+        QVERIFY(found.count() > 50); // It goes on with the rest later.
+        QVERIFY2(longest < 200, qPrintable(QString::number(longest)));
     }
 
     void devicesFindEachOtherOnTheNetwork() {
@@ -499,6 +526,61 @@ private slots:
         QTRY_COMPARE(open(), 3);
     }
 
+    // One that asks and then says nothing. Without a limit it would keep others away.
+    void aSilentStrangerDoesNotKeepOthersFromAsking() {
+        Computer orko("Orko");
+        QTemporaryDir folder;
+        const auto identity = DeviceIdentity::loadOrCreate(folder.filePath("device.pem"));
+        PeerConnection stranger(identity);
+        QSignalSpy closed(&stranger, &PeerConnection::closed), received(&stranger, &PeerConnection::received);
+        connect(&stranger, &PeerConnection::secured, this, [&] {
+            stranger.send(Attacker::hello());
+            stranger.send({{"type", "commit"}, {"value", QByteArray(PairingCode::NumberSize, 'x')}});
+        });
+        stranger.connectTo(QHostAddress::LocalHost, orko.sync->port());
+        QTRY_COMPARE(received.count(), 2); // Hello and a number.
+        QCOMPARE(closed.count(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 8000);
+        QVERIFY(orko.sync->requestName().isEmpty());
+    }
+
+    void aFakePacketDoesNotKeepADeviceAway() {
+        Computer orko("Orko"), wiz("Wiz");
+        pair(orko, wiz);
+        wiz.stop();
+        QTRY_VERIFY(!orko.connected());
+        wiz.start();
+        QTcpServer silent;
+        QVERIFY(silent.listen(QHostAddress::LocalHost));
+        FoundDevice fake = wiz.asFound();
+        fake.port = silent.serverPort();
+        orko.sync->deviceFound(fake);
+        QTRY_VERIFY(silent.hasPendingConnections());
+        const auto callAndLook = [&] {
+            orko.sync->deviceFound(wiz.asFound());
+            return orko.connected();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(callAndLook(), 5000);
+    }
+
+    void strangersHearTheNameOnlyWhenItMayBeFound() {
+        Computer orko("Orko", DeviceKind::Laptop), wiz("Wiz");
+        pair(orko, wiz); // Keeps it on the network.
+        const auto helloToStranger = [&] {
+            QTemporaryDir folder;
+            const auto identity = DeviceIdentity::loadOrCreate(folder.filePath("device.pem"));
+            PeerConnection stranger(identity);
+            QSignalSpy received(&stranger, &PeerConnection::received);
+            stranger.connectTo(QHostAddress::LocalHost, orko.sync->port());
+            return received.wait() ? received.at(0).at(0).value<QCborMap>() : QCborMap();
+        };
+        QCOMPARE(helloToStranger().value("name").toString(), QStringLiteral("Orko"));
+        orko.sync->setDiscoverable(false);
+        const QCborMap hello = helloToStranger();
+        QCOMPARE(hello.value("type").toString(), QStringLiteral("hello"));
+        QVERIFY(!hello.contains(QStringLiteral("name")) && !hello.contains(QStringLiteral("kind")));
+    }
+
     void anUnreachableDeviceIsReported() {
         Computer orko("Orko"), wiz("Wiz");
         FoundDevice gone = wiz.asFound();
@@ -521,6 +603,43 @@ private slots:
         QTRY_VERIFY(orko.connected());
         orko.sync->share("three");
         QTRY_COMPARE(wiz.received(), QStringList("three"));
+    }
+
+    // Not confirmed yet, so it would go again once the connection is back.
+    void aCopyOnItsWayIsNotSentAgainOnceSyncIsOff() {
+        Computer orko("Orko");
+        Attacker device; // Never confirms a copy.
+        PeerConnection *connected = nullptr;
+        bool known = false;
+        device.onSecured = [&](PeerConnection &connection) {
+            connected = &connection;
+            QCborMap hello = Attacker::hello();
+            hello.insert(QStringLiteral("known"), known);
+            connection.send(hello);
+        };
+        device.onMessage = [](PeerConnection &connection, const QCborMap &message) {
+            const QString type = message.value("type").toString();
+            if (type == "commit")
+                connection.send({{"type", "number"}, {"value", QByteArray(PairingCode::NumberSize, 'x')}});
+            else if (type == "reveal")
+                connection.send({{"type", "accept"}});
+            else if (type == "sync")
+                connection.send({{"type", "sync"}, {"value", true}});
+        };
+        orko.sync->deviceFound(device.asFound("Wiz"));
+        orko.sync->add(device.identity.id());
+        QTRY_VERIFY(orko.sync->confirming());
+        orko.sync->confirmAdding();
+        QTRY_VERIFY(orko.connected());
+        known = true;
+        orko.sync->share("one");
+        QTRY_COMPARE(device.messages.count("copy"), 1);
+        orko.sync->setSync(device.identity.id(), false);
+        QTRY_COMPARE(device.messages.count("sync"), 2);
+        connected->abort();
+        QTRY_COMPARE(device.messages.count("sync"), 3); // It is back.
+        QTest::qWait(200);
+        QCOMPARE(device.messages.count("copy"), 1);
     }
 
     void devicesAreRememberedAndMissedCopiesArriveLate() {

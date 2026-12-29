@@ -6,7 +6,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 
 class DeviceSyncTest {
     private val open = mutableListOf<AutoCloseable>()
@@ -148,15 +151,19 @@ class DeviceSyncTest {
     }
 
     // Speaks the protocol by hand, to do what a real Clippie never would.
-    private inner class Attacker(private val act: Attacker.(Message) -> Unit) : PeerConnection.Listener {
+    private inner class Attacker(
+        private val identity: DeviceIdentity = newIdentity(),
+        private val act: Attacker.(Message) -> Unit,
+    ) : PeerConnection.Listener {
         private val loop = SyncLoop().also { open += AutoCloseable { it.close() } }
         val heard = CopyOnWriteArrayList<String>()
+        val hello = CompletableFuture<Message>()
         @Volatile var isClosed = false
         lateinit var connection: PeerConnection
 
         fun call(victim: TestPhone) = apply {
             val address = InetAddress.getLoopbackAddress()
-            loop.runAndWait { connection = PeerConnection.connect(newIdentity(), loop, this, address, victim.sync.port) }
+            loop.runAndWait { connection = PeerConnection.connect(identity, loop, this, address, victim.sync.port) }
         }
 
         override fun secured(connection: PeerConnection) = connection.send(
@@ -165,6 +172,8 @@ class DeviceSyncTest {
 
         override fun received(connection: PeerConnection, message: Message) {
             heard += message.type.orEmpty()
+            if (message.type == Type.HELLO)
+                hello.complete(message)
             act(message)
         }
 
@@ -213,6 +222,91 @@ class DeviceSyncTest {
         }.call(victim)
         eventually("it is cut off") { attacker.isClosed }
         assertTrue(victim.state.yours.isEmpty())
+    }
+
+    @Test
+    fun tellsStrangersItsNameOnlyWhileItMayBeFound() {
+        val (victim, own) = phone("Victim") to phone("Own")
+        assertEquals("Victim", helloTo(victim)[Field.NAME])
+        pair(victim, own) // Keeps it on the network.
+        victim.sync.setDiscoverable(false)
+        assertEquals(setOf(Field.TYPE, Field.VERSION, Field.KNOWN), helloTo(victim).keys)
+    }
+
+    private fun helloTo(victim: TestPhone) = Attacker {}.call(victim).hello.get(5, TimeUnit.SECONDS)
+
+    @Test
+    fun aHiddenPhoneCanStillAdd() {
+        val (a, b) = phone("A") to phone("B")
+        a.sync.setDiscoverable(false)
+        a.sync.search() // As its devices page does.
+        ask(a, b)
+        assertEquals("A", b.state.request!!.name)
+    }
+
+    @Test
+    fun aSilentStrangerDoesNotKeepOthersFromAsking() {
+        val victim = phone("Victim")
+        val attacker = Attacker { message ->
+            if (message.type == Type.HELLO)
+                connection.send(messageOf(Type.COMMIT, PairingCode.commitment(ByteArray(32))))
+        }.call(victim)
+        eventually("it is answered") { Type.NUMBER in attacker.heard }
+        eventually("it is cut off") { attacker.isClosed }
+    }
+
+    @Test
+    fun aFakePacketDoesNotKeepADeviceAway() {
+        val (a, b) = phone("A") to phone("B")
+        pair(a, b)
+        b.sync.setActive(false)
+        eventually("the connection ends") { !a.isConnected }
+        a.restart() // On another port, so b cannot find it by itself.
+        b.sync.setActive(true)
+        eventually("b listens") { b.sync.port != 0 }
+        ServerSocket(0, 9, InetAddress.getLoopbackAddress()).use { silent ->
+            eventually("a calls the silent server") {
+                a.sync.deviceFound(b.asFound().copy(port = silent.localPort))
+                silent.soTimeout = 100
+                runCatching { silent.accept() }.isSuccess
+            }
+            assertEquals(false, a.isConnected)
+            eventually("the real one gets through", limitMs = 5_000) {
+                a.sync.deviceFound(b.asFound())
+                a.isConnected
+            }
+        }
+    }
+
+    @Test
+    fun aCopyOnItsWayIsNotSentAgainOnceSyncIsOff() {
+        val phone = phone("Phone")
+        val identity = newIdentity()
+        val number = ByteArray(32) { 7 }
+        // Becomes one of the phone's devices, and never confirms a copy.
+        val device = Attacker(identity) { message ->
+            when (message.type) {
+                Type.HELLO -> connection.send(messageOf(Type.COMMIT, PairingCode.commitment(number)))
+                Type.NUMBER -> connection.send(messageOf(Type.REVEAL, number))
+                Type.ACCEPT -> connection.send(messageOf(Type.ACCEPT))
+            }
+        }.call(phone)
+        eventually("the question appears") { phone.state.request != null }
+        phone.sync.acceptRequest(phone.state.request!!.code)
+        eventually("it is connected") { phone.isConnected }
+        phone.sync.share("one")
+        eventually("the copy arrives") { Type.COPY in device.heard }
+        phone.sync.setSync(phone.state.yours.single().id, false)
+        device.connection.abort()
+        eventually("the connection ends") { !phone.isConnected && phone.state.yours.single().status == DeviceStatus.NOT_CONNECTED }
+
+        val again = Attacker(identity) { message ->
+            if (message.type == Type.SYNC)
+                connection.send(messageOf(Type.SYNC, true))
+        }.call(phone)
+        eventually("it is back") { Type.SYNC in again.heard }
+        aMoment()
+        assertTrue(Type.COPY !in again.heard)
     }
 
     @Test

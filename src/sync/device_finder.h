@@ -54,6 +54,8 @@ private:
     Qt::Edge m_barSide = Qt::TopEdge;
     QString m_accent;
     QUdpSocket m_socket;
+    // Runs while packets wait because too many came at once.
+    QTimer m_rest;
     QString m_id;
     QString m_name;
     quint16 m_connectionPort = 0;

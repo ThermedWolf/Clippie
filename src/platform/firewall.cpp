@@ -5,6 +5,15 @@
 
 namespace {
 
+// Runs as administrator, with ufw and the port. Clippie refuses other addresses itself, so
+// the port only opens for those that local networks use. After a failure, the rules that
+// were made stay: they do no harm, and trying again skips them.
+constexpr auto AllowScript = R"(set -e
+for network in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16; do
+  "$1" allow from "$network" to any port "$2" comment clippie
+done
+)";
+
 // Empty when there is no such file or it cannot be read.
 QString contentOf(const QString &path) {
     QFile file(path);
@@ -37,7 +46,7 @@ void Firewall::allow() {
     m_failed = false;
     // Its full path, because this runs as administrator.
     const QString ufw = QStandardPaths::findExecutable(QStringLiteral("ufw"), {"/usr/bin", "/usr/sbin"});
-    m_process.start(m_elevate, {ufw, "allow", QString::number(m_port), "comment", "clippie"});
+    m_process.start(m_elevate, {"/bin/sh", "-c", AllowScript, "clippie-firewall", ufw, QString::number(m_port)});
     emit changed();
 }
 

@@ -38,9 +38,10 @@ class PeerConnection private constructor(
         private set
     /** What the other side says it is; for its picture only. */
     var kind = DeviceKind.UNKNOWN
-    val age get() = (System.nanoTime() - securedAt) / 1_000_000
+    /** Since it was secured, and before that since it started. */
+    val age get() = (System.nanoTime() - since) / 1_000_000
 
-    private var securedAt = 0L
+    private var since = System.nanoTime()
     private var isClosed = false
     private val outgoing = LinkedBlockingQueue<ByteArray>()
     @Volatile private var largestMessage = LARGEST_FROM_STRANGER
@@ -81,7 +82,7 @@ class PeerConnection private constructor(
             handshakeLimit.cancel()
             if (!isClosed) {
                 peerId = provenId
-                securedAt = System.nanoTime()
+                since = System.nanoTime()
                 thread(name = "clippie-sender", isDaemon = true) { sendMessages(secure) }
                 listener.secured(this)
             }

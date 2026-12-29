@@ -150,6 +150,7 @@ private:
     void takeConnection(qintptr descriptor);
     PeerConnection *newConnection();
     void greet(PeerConnection *connection);
+    bool mayKnowOurName(const PeerConnection *connection) const;
     void handle(PeerConnection *connection, const QCborMap &message);
     void handleHello(PeerConnection *connection, const QCborMap &message);
     void handlePairing(PeerConnection *connection, const QCborMap &message);
@@ -157,9 +158,11 @@ private:
     void connectionClosed(PeerConnection *connection);
 
     void connectDevice(const QString &id);
+    static void dropStuckAttempt(Device &device, const FoundDevice &found);
     void adopt(const QString &id, PeerConnection *connection);
     bool keepsNew(const PeerConnection &current, const PeerConnection &other) const;
     void sendWaiting(Device &device);
+    static void forgetCopies(Device &device);
     static bool mayHavePrivate(const Device &device);
     void sendCopy(Device &device, const QString &text, bool late);
     void addDevice(PeerConnection *connection, const QString &name);
