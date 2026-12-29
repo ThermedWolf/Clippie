@@ -4,7 +4,7 @@
 
 A clipboard manager for Linux, Windows and Android: a thin bar at the edge of your screen that keeps every text you copy within reach, on all your devices.
 
-Everything below works on Hyprland and Windows. The [Android app](#on-your-phone) works a little differently.
+Everything below works on Hyprland, Windows and Ubuntu, with a few [differences on Ubuntu](#ubuntu). The [Android app](#on-your-phone) works a little differently.
 
 ## What works now
 
@@ -30,7 +30,7 @@ These are the default shortcuts. The keys you hold and the keys that open the ba
 | Hold `Ctrl+Alt` and drag | Copy the selected text on release |
 | Hold `Ctrl+Alt` | Show the latest copies and what to press |
 | `Ctrl+Alt+1` … `9` | Paste the most recent copy, the second most recent, and so on. You can keep the keys held for the next one |
-| `Ctrl+Alt+↓` | Open or close the bar |
+| `Ctrl+Alt+↓` (Ubuntu: `Ctrl+Alt+Space`) | Open or close the bar |
 | `Ctrl+Alt+V` | Open or close the history |
 | `←` / `→` | Select a newer or older copy |
 | `↓` | Show more copies, then move down |
@@ -98,6 +98,36 @@ Run `ClippieSetup` from the latest [release](https://github.com/ThermedWolf/Clip
 - Only the left `Alt` key counts, so `AltGr` keeps typing characters such as €.
 - Windows keeps Clippie's shortcuts out of apps that run as administrator.
 
+### Ubuntu
+
+Needs Ubuntu 26.04 or newer, with its usual GNOME desktop.
+
+1. Download the file that ends in `_amd64.deb` from the latest [release](https://github.com/ThermedWolf/Clippie/releases/latest).
+2. Install it from the folder it is in:
+
+   ```bash
+   sudo apt install ./clippie_*_amd64.deb
+   ```
+
+3. Start Clippie from the app menu.
+4. Log out and in again, once. GNOME only then finds the extension that came with Clippie.
+
+GNOME gives an app no global shortcuts, so that extension does it. Clippie turns it on by itself, and it does nothing while Clippie is not running. Check it with `gnome-extensions info clippie@thermedwolf.github.io`, which must say `State: ACTIVE`.
+
+What is different from the other systems:
+
+- `Ctrl+Alt+Space` opens the bar, because GNOME uses `Ctrl+Alt` with the arrow keys for workspaces. You can pick another key in the settings.
+- Text is typed while you still hold `Ctrl+Alt`. A paste of several lines, into a terminal, or into an older app that runs on XWayland arrives when you let go of the keys.
+- In a terminal, dragging with `Ctrl+Alt` held selects a rectangle, because GNOME's terminals do that with `Ctrl`.
+- The open bar and history take only the arrow keys, `Enter` and `Esc`. Everything else you type goes to your app.
+
+| Problem | Cause and solution |
+|---|---|
+| The bar asks to log out and in again | GNOME has not found the extension yet, or still runs the one from before an update. Log out and in. |
+| Shortcuts stop after you installed a newer Clippie by hand | The old one is still running, and the extension only answers the installed one. Quit Clippie and start it again. |
+| Shortcuts do nothing after a GNOME upgrade | The extension may not support that GNOME version yet: `gnome-extensions info clippie@thermedwolf.github.io` says `OUT OF DATE`. Update Clippie. |
+| Shortcuts do nothing, and the extension is `INACTIVE` | Extensions may be turned off as a whole. Turn them on in the Extensions app, or with `gsettings set org.gnome.shell disable-user-extensions false`. |
+
 ### Omarchy and Arch Linux
 
 Download the file that ends in `.pkg.tar.zst` from the latest [release](https://github.com/ThermedWolf/Clippie/releases/latest) and install it with `sudo pacman -U <file>`. Or build it yourself:
@@ -124,6 +154,8 @@ Changing the key means removing the app from the phone first, which also removes
 
 ### Other Linux
 
+The shortcuts and pasting need Hyprland, or GNOME 50 or newer.
+
 Needs CMake, Ninja, a C++20 compiler, Qt 6.9 or newer, OpenSSL 3 or newer, `layer-shell-qt`, `kguiaddons`, `libsecret`, `libxkbcommon` and `wayland`.
 
 ```bash
@@ -141,7 +173,7 @@ Start Clippie from the app menu. From its first start on, it also starts when yo
 At each start, Clippie asks GitHub whether there is a newer release. If so, the bar asks whether to install it. After **Update** it downloads the file, checks that it arrived unchanged, installs it and starts again:
 
 - **Windows**: with Clippie's own installer, which shows its progress.
-- **Omarchy and Arch Linux**: with `pacman`, after your password. If the release needs newer versions of packages you have, such as Qt, Clippie changes nothing and asks you to update your system first.
+- **Omarchy, Arch Linux and Ubuntu**: with `pacman` or `apt`, after your password. If the release needs newer versions of packages you have, such as Qt, Clippie changes nothing and asks you to update your system first.
 
 After **Not now**, it asks again at the next start. A copy you built with `bin/build` or `bin/install` does not look for updates.
 
@@ -162,7 +194,7 @@ On Android, the history and settings are in the app's own storage, are not part 
 1. Put the new version in `CMakeLists.txt` and `share/arch/PKGBUILD`, and merge that into `main`.
 2. Push a tag with that version, such as `v0.5.0`.
 
-[GitHub](.github/workflows/release.yml) then builds the Windows installer, the Arch package and the Android app, and publishes the release once all three are there. If a release for the tag exists already, it adds the files to that one.
+[GitHub](.github/workflows/release.yml) then builds the Windows installer, the packages for Arch and Ubuntu and the Android app, and publishes the release once all four are there. If a release for the tag exists already, it adds the files to that one.
 
 The Android app needs your signing key, as two secrets of the repository. Set them once, on the computer that has the key:
 
@@ -182,6 +214,7 @@ gh secret set CLIPPIE_ANDROID_PASSWORD --repo ThermedWolf/Clippie < ~/.local/sha
 4. **Windows** (done)
 5. **Device sync** (done)
 6. **Android** (done)
+7. **Ubuntu** (done)
 
 ## License
 

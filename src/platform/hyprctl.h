@@ -15,9 +15,6 @@ QString executable();
 // A socket of that session, such as ".socket.sock" for commands.
 QString socket(const QString &name);
 
-// Parts of the names terminals go by, in lower case.
-const QStringList &terminalNames();
-
 // Runs hyprctl without blocking. `finished` is dropped if `context` is destroyed first.
 void run(QObject *context, const QString &executable, const QStringList &arguments, const Finished &finished);
 

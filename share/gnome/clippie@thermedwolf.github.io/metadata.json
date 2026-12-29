@@ -1,0 +1,7 @@
+{
+    "uuid": "clippie@thermedwolf.github.io",
+    "name": "Clippie",
+    "description": "Gives Clippie its shortcuts and lets it paste. Comes with Clippie, which turns it on by itself.",
+    "url": "https://github.com/ThermedWolf/Clippie",
+    "shell-version": ["50", "51"]
+}

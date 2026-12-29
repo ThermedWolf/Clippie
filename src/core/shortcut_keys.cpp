@@ -79,6 +79,22 @@ QString ShortcutKeys::hyprlandKey(const QString &name) {
     return key ? QStringLiteral("code:%1").arg(key->keycode) : name;
 }
 
+namespace {
+QString gnomeKeycode(int keycode) {
+    return QStringLiteral("0x%1").arg(keycode, 2, 16, QLatin1Char('0'));
+}
+} // namespace
+
+QString ShortcutKeys::gnomeKey(const QString &name) {
+    const NamedKey *key = named(name);
+    return key ? gnomeKeycode(key->keycode) : name.toLower();
+}
+
+QString ShortcutKeys::gnomeDigit(int digit) {
+    constexpr int BeforeFirstDigit = 9;
+    return gnomeKeycode(BeforeFirstDigit + digit);
+}
+
 int ShortcutKeys::windowsKey(const QString &name) {
     if (const NamedKey *key = named(name))
         return key->windowsKey;

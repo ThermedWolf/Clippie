@@ -11,7 +11,17 @@ on:
       - .github/workflows/release.yml
       - bin/android
       - bin/package
+      - bin/ubuntu
       - share/arch/**
+      - share/gnome/**
+      - share/ubuntu/**
+      - CMakeLists.txt
+      - src/main.cpp
+      - src/platform/clipboard_monitor.*
+      - src/platform/gnome_*
+      - src/platform/overlay_window.*
+      - src/platform/updater.*
+      - tests/gnome/**
 
 permissions:
   contents: read
@@ -68,6 +78,26 @@ jobs:
           path: output/*
           if-no-files-found: error
 
+  ubuntu:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Build the package
+        run: bin/ubuntu
+      - name: Use it in GNOME
+        run: bin/ubuntu test
+      - name: Collect the package
+        run: |
+          mkdir output
+          cp ~/.cache/clippie-ubuntu/clippie_*_amd64.deb output/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ubuntu
+          path: output/*
+          if-no-files-found: error
+
   android:
     needs: version
     runs-on: ubuntu-latest
@@ -110,7 +140,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [windows, arch, android]
+    needs: [windows, arch, ubuntu, android]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 10

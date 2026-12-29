@@ -159,6 +159,16 @@ void Theme::followWindows() {
     apply(palette);
 }
 
+// The surfaces and text of GNOME's own dark and light mode.
+void Theme::followGnome(bool light, const QColor &accent) {
+    m_debounce.stop();
+    m_debounce.disconnect(this);
+    apply({.colors = {{"background", light ? QColor("#FAFAFB") : QColor("#222226")},
+                      {"foreground", light ? QColor("#2E2E33") : QColor("#FFFFFF")},
+                      {"accent", accent}},
+           .light = light});
+}
+
 bool Theme::eventFilter(QObject *watched, QEvent *event) {
     if (event->type() == QEvent::ApplicationPaletteChange && watched == QCoreApplication::instance())
         followWindows();

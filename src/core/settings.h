@@ -54,7 +54,8 @@ public:
     enum FlightStyle { Letters, Card };
     Q_ENUM(FlightStyle)
 
-    explicit Settings(const QString &path, QObject *parent = nullptr);
+    // `barKey` opens the bar until the user picks another key.
+    explicit Settings(const QString &path, const QString &barKey = QStringLiteral("Down"), QObject *parent = nullptr);
 
     QString barColor() const { return m_barColor; }
     void setBarColor(const QString &color);
@@ -121,7 +122,7 @@ private:
     bool m_showHints = true;
     QString m_language;
     QStringList m_modifiers{QStringLiteral("CTRL"), QStringLiteral("ALT")};
-    QString m_barKey = QStringLiteral("Down");
+    QString m_barKey;
     QString m_historyKey = QStringLiteral("V");
     bool m_discoverable = true;
     bool m_sharePrivate = false;

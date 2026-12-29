@@ -15,7 +15,7 @@
 class QNetworkReply;
 
 // Looks for a newer Clippie on GitHub, and installs it when the user agrees: through
-// pacman on Arch Linux, and with Clippie's own installer on Windows.
+// pacman on Arch Linux, apt on Ubuntu, and with Clippie's own installer on Windows.
 class Updater : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -36,10 +36,13 @@ public:
         QString currentVersion;
         // For the download. Emptied at every check.
         QString folder;
-        // Tests pass their own server, and stand-ins for pacman and pkexec.
+        // Tests pass their own server, and stand-ins for pacman, apt-get and pkexec.
         QUrl latestRelease{QStringLiteral("https://api.github.com/repos/ThermedWolf/Clippie/releases/latest")};
         QString elevate = QStringLiteral("pkexec");
-        // Its full path, because it also runs as administrator.
+        // Whether packages are Debian's, as on Ubuntu, and not pacman's.
+        bool debian = usesDebianPackages();
+        // Their full paths, because they also run as administrator.
+        QString aptGet = QStringLiteral("/usr/bin/apt-get");
         QString pacman = QStringLiteral("/usr/bin/pacman");
         // Where pacman keeps a folder for each installed package.
         QString packages = QStringLiteral("/var/lib/pacman/local");
@@ -50,11 +53,12 @@ public:
     explicit Updater(const Options &options, QObject *parent = nullptr);
     ~Updater() override;
 
-    // Only a copy from the Arch package or the Windows installer can be replaced by a
+    static bool usesDebianPackages();
+    // Only a copy from the Arch or Ubuntu package or the Windows installer can be replaced by a
     // newer one of those, and not one that somebody built.
     static bool canInstall(const QString &program, const QString &version);
     // How the names end of the files that install Clippie on this system.
-    static QString fileSuffix();
+    static QString fileSuffix(bool debian = usesDebianPackages());
 
     State state() const { return m_state; }
     bool asking() const { return m_state != Idle; }
@@ -80,7 +84,7 @@ private:
     void install();
     // Only on Linux: the part that needs the password.
     void installChecked();
-    bool upgradesOthers(const QByteArray &names) const;
+    bool upgradesOthers(const QByteArray &plan) const;
     void setState(State state);
 
     Options m_options;
@@ -89,7 +93,7 @@ private:
     QPointer<QNetworkReply> m_download;
     QFile m_file;
     QCryptographicHash m_hash{QCryptographicHash::Sha256};
-    // Asks pacman what it would do, without doing it.
+    // Asks pacman or apt what it would do, without doing it.
     QProcess m_plan;
     QProcess m_process;
     State m_state = Idle;

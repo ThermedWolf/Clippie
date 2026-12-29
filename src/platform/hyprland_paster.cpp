@@ -3,9 +3,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <algorithm>
 
 #include "hyprctl.h"
+#include "terminal_names.h"
 
 namespace {
 
@@ -36,11 +36,7 @@ bool isTerminal(const QJsonObject &window) {
     const QJsonArray tags = window.value("tags").toArray();
     if (tags.contains(QStringLiteral("terminal")) || tags.contains(QStringLiteral("terminal*")))
         return true;
-    const QStringList &names = Hyprctl::terminalNames();
-    const QString windowClass = window.value("class").toString();
-    return std::any_of(names.begin(), names.end(), [&](const QString &name) {
-        return windowClass.contains(name, Qt::CaseInsensitive);
-    });
+    return TerminalNames::isTerminal(window.value("class").toString());
 }
 
 } // namespace

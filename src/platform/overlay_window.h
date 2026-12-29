@@ -7,7 +7,8 @@
 
 // A frameless window that floats above other apps without taking focus. On
 // Wayland it is a layer-shell surface, elsewhere an always-on-top tool window
-// that places itself.
+// that places itself. On GNOME, which has no layers, it is one on XWayland that the
+// desktop leaves alone, and Clippie's extension passes it the keys.
 class OverlayWindow : public QQuickWindow {
     Q_OBJECT
     QML_ELEMENT
@@ -59,11 +60,16 @@ signals:
     void ignoresPointerChanged();
 
 protected:
+    bool event(QEvent *event) override;
     bool nativeEvent(const QByteArray &type, void *message, qintptr *result) override;
 
 private:
     void placeOnScreen();
     void applyAnchors();
+    void applyMask();
+    void updateMask();
+    // On GNOME: whether an app fills this screen and the window has to make way.
+    bool isBehindFullscreen() const;
     void takeKeyboard();
     void returnKeyboard();
     // Windows only: goes behind an app that fills the screen, such as a video.

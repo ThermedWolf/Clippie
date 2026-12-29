@@ -25,7 +25,7 @@ Commands and architecture are in `CLAUDE.md`.
 - Text only. No images or files.
 - The saved history is encrypted. Without a keyring it stays readable rather than being lost, and an encrypted history whose key cannot be read is left untouched: never make a new key for it, or write readable text into it.
 - `share/clippie.svg` is the logo. `share/windows/clippie.ico` is made from it (16 to 256 px), so change both together.
-- A new version number goes into both `CMakeLists.txt` and `share/arch/PKGBUILD`; `bin/package` stops when they differ.
+- A new version number goes into both `CMakeLists.txt` (which the Ubuntu package uses too) and `share/arch/PKGBUILD`; `bin/package` stops when they differ.
 - Sync is automatic between devices the user added; there is no share button. A device is added only after someone accepts it on that device and then confirms the code on the asking one. Without that second step a stranger can pose as the device and accept itself.
 - A received copy is never passed on to a third device, and clearing the history stays on that device.
 - The firewall is only opened after the user agrees, in the bar at the first start or later in the settings. `Firewall` reads the rules of `ufw`, so it does not ask when the port is open already. The rules let in only the private address ranges, not the network of that moment, since a laptop moves between networks.
@@ -35,6 +35,11 @@ Commands and architecture are in `CLAUDE.md`.
 - Copies a device missed go into its history only, never on its clipboard.
 - A device that is not discoverable gives its name and kind only to the user's own devices and to one the user is adding, also in `hello`.
 - Copying every drag is off by default, since it replaces the clipboard with each selection. It rests while Clippie is paused.
+- Ubuntu: 26.04 and newer only. 24.04 has a Qt that is too old, and would need a package with a Qt of its own.
+- Ubuntu: full features through an extension for GNOME Shell, at the cost of logging out once and of checking it with every new GNOME (`shell-version` in `metadata.json`). Without one there is no holding, no dragging and no typing.
+- Ubuntu: the extension answers only the Clippie installed beside it, which it checks by the file of the calling process. Anyone else on the session bus could use it to type or to follow keys. Never loosen that. It does not stop a hostile program of the same user, which can load itself into Clippie, so the extension also catches only the few keys Clippie needs. Clippie reaches it through the name of GNOME Shell, since its own name can be taken by others while the screen is locked.
+- Ubuntu: `Ctrl+Alt+Space` opens the bar, since GNOME uses Ctrl+Alt with the arrow keys.
+- Ubuntu: a paste through the clipboard waits until the held keys are up, unlike elsewhere. GNOME adds them to every key, also to those of an extension, and offers no way around it. Typed text does not wait: it goes through the input method.
 - Windows: accept only the left Alt key for Ctrl+Alt. AltGr is also delivered as Ctrl+Alt, and AltGr+5 types € on US-International. That is why shortcuts use a hook and not `RegisterHotKey`, which only probes for taken keys.
 - Windows: never send plain Ctrl+C to a terminal. Without a selection it stops the running program. Windows Terminal passes on Ctrl+Shift+C as well then, so it gets Ctrl+Insert. A copy nobody asked for (`copyEveryDrag`) uses Ctrl+Insert in ordinary apps too, since they can contain a terminal.
 - Android: an accessibility service (`CopyWatcher`) notices copies, off until the user turns it on. The first start asks once, since many would otherwise miss it. It may only look for signs of a copy, and never keeps or sends anything else it can see. It misses some copies, so the selection menu, Share, the button and the Clippie keyboard stay.
@@ -66,6 +71,15 @@ Commands and architecture are in `CLAUDE.md`.
 - While a text field has the focus, an input method such as `fcitx5` (Omarchy runs it) sends every key a second time through a virtual keyboard, so Hyprland reports it twice. Test shortcuts with it running and a text field focused as well.
 - Hyprland fires no release binding for keys that were down when their keyboard goes away, such as the virtual one of `fcitx5`. Before trusting a remembered key, ask `hl.is_key_down`. It still says yes inside the release binding of that key.
 - `hyprland_session.lua` must not start with a comment: hyprctl reads `--` as a flag.
+- GNOME: Mutter handles key and button events before any filter of an extension, so `Clutter.Event.add_filter` sees nothing while a Wayland app is active. Use the signals of the keymap and the cursor tracker.
+- GNOME: a running session keeps the old extension until the next login, also after an update. When the D-Bus interface changes, raise `PROTOCOL` in `extension.js` and `gnome_shell.cpp` together.
+- GNOME: `gnome-shell` turns every extension off while the screen is locked. `GnomeShell` then waits for its name to come back.
+- GNOME: `Clutter.get_default_backend` is gone in GNOME 51; `seat.js` has the way that works in both. Run the GNOME tests on each new version of Ubuntu before adding it to `shell-version`.
+- GNOME: GTK 4.24 (Ubuntu 26.10) loses every second change of its primary selection, so after a drag the app may offer nothing. `ClipboardMonitor::selectionVanished` then has the extension press Ctrl+Insert.
+- GNOME: `QScreen::availableGeometry` starts at a scaled place only some of the time. Use `GnomeShell::workArea`, which the extension tells.
+- GNOME: a window exactly as large as the screen counts as a fullscreen app, also one it does not manage. The panel then hides, and a notification under the pointer takes the keyboard. `OverlayWindow` therefore stays one line smaller.
+- X11: `setMask` also cuts off what is drawn, as on Windows. Qt turns it into real pixels once, so `OverlayWindow` sets it again when the scale changes.
+- The GNOME tests publish the scale themselves (`publish_scale.py`): in a container the service that does it hangs. Keep the pointer out of the top left corner there, since that opens the overview.
 - Remove bindings through their handles, as `clippie.stop()` does. `hl.unbind(key)` also removes the user's own binding on that key.
 - A layer surface shown before it has a size ends the app. `Main.qml` sets `visible` in `Component.onCompleted`. The offscreen tests cannot catch this, so also start the app on Hyprland after changing a window.
 - A hidden layer surface comes back on its old monitor after `setScreen` alone. Tell LayerShellQt the screen too, as `OverlayWindow::moveToScreenOf` does.
