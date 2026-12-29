@@ -4,7 +4,7 @@
 
 A clipboard manager for Linux, Windows and Android: a thin bar at the edge of your screen that keeps every text you copy within reach, on all your devices.
 
-**Status: in development.** Everything below works on Hyprland and Windows. The [Android app](#on-your-phone) works a little differently.
+Everything below works on Hyprland and Windows. The [Android app](#on-your-phone) works a little differently.
 
 ## What works now
 
@@ -149,7 +149,7 @@ The Android app looks when you open it. It only downloads the new version: tap t
 
 Copies go only to the devices you added yourself, directly and encrypted, without a server in between. On each device they are saved unencrypted in `~/.local/share/clippie/history.db`, which only your user account can read. The key that identifies the device is beside it in `device.pem`; don't copy that file to another device.
 
-While **Let other devices find this one** is on, anyone on your network can see the name of your computer, and whether it is a laptop or a desktop, in their Clippie. With it off and no devices of your own, Clippie uses the network only while you search for devices in the settings, and to look for [updates](#updates). GitHub then sees your IP address, but nothing about you or your copies.
+While **Let other devices find this one** is on, anyone on your network can see the name of your computer, whether it is a laptop or a desktop, where its bar is and its highlight color, in their Clippie. With it off and no devices of your own, Clippie uses the network only while you search for devices in the settings, and to look for [updates](#updates). GitHub then sees your IP address, but nothing about you or your copies.
 
 Your settings are in `~/.config/clippie/settings.ini`. On Windows these files are in `%LOCALAPPDATA%\clippie`; uninstalling leaves them there. Clearing the history overwrites the deleted text.
 

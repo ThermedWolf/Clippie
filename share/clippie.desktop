@@ -2,7 +2,7 @@
 Type=Application
 Name=Clippie
 Comment=Clipboard history in a bar at the edge of your screen
-Comment[nl]=Klembordgeschiedenis in een balk boven aan je scherm
+Comment[nl]=Klembordgeschiedenis in een balk aan de rand van je scherm
 Exec=clippie
 Icon=clippie
 Terminal=false
