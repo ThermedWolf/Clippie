@@ -126,7 +126,7 @@ Needs CMake, Ninja, a C++20 compiler, Qt 6.9 or newer, OpenSSL 3 or newer, `laye
 bin/install    # builds, then installs into ~/.local with an app menu entry
 ```
 
-Use one of the two: a copy in `~/.local` hides the packaged one.
+Use one of the two: a copy in `~/.local` hides the packaged one. `bin/install` therefore stops when Clippie is installed through `pacman`.
 
 Start Clippie from the app menu. From its first start on, it also starts when you log in; you can turn that off in the settings.
 

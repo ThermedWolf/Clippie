@@ -2,6 +2,12 @@
 # Installs Clippie for this user, with its app menu entry. No root needed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# A copy in ~/.local would hide the packaged one, and the two then get mixed up.
+if [ $# -eq 0 ] && pacman -Q clippie &> /dev/null; then
+    echo "Clippie is already installed through pacman, so nothing was changed." >&2
+    echo "To update it, commit your changes, run bin/package, and then the command it prints." >&2
+    exit 1
+fi
 bin/build
 build="${CLIPPIE_BUILD_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/clippie-build}"
 cmake --install "$build" --prefix "${1:-$HOME/.local}"

@@ -17,7 +17,7 @@ QT_QPA_PLATFORM=offscreen ~/.cache/clippie-build/platform_tests choosesHowToPast
 
 ~/.cache/clippie-build/clippie                   # run; a second launch toggles the history
 ~/.cache/clippie-build/clippie --quit
-bin/install                                      # install into ~/.local (or: bin/install <prefix>)
+bin/install                                      # install into ~/.local, unless pacman has it (or: bin/install <prefix>)
 bin/package                                      # Arch package of the last commit, in ~/.cache/clippie-package
 
 bin/android                                      # build the Android app; also: test, lint, install, key
