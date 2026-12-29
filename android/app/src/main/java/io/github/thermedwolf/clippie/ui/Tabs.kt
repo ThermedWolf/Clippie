@@ -13,7 +13,6 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -145,30 +144,33 @@ private fun Modifier.slidingLine(selected: Int, count: Int): Modifier {
     }
 }
 
-/** The parts of a page, as buttons next to each other. They continue below when the text is large. */
+/** The parts of a page, as buttons that share one row. The icon goes above the name, so they fit a narrow screen. */
 @Composable
-fun <T : Tab> ChipTabs(tabs: List<T>, selected: T, modifier: Modifier = Modifier, onSelect: (T) -> Unit) = FlowRow(
-    modifier.selectableGroup(), Arrangement.spacedBy(Space.small), Arrangement.spacedBy(Space.small),
+fun <T : Tab> ChipTabs(tabs: List<T>, selected: T, modifier: Modifier = Modifier, onSelect: (T) -> Unit) = Row(
+    modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(), Arrangement.spacedBy(Space.small),
 ) {
     for (tab in tabs)
-        ChipTab(tab, tab == selected) { onSelect(tab) }
+        ChipTab(tab, tab == selected, Modifier.weight(1f).fillMaxHeight()) { onSelect(tab) }
 }
 
 @Composable
-private fun ChipTab(tab: Tab, isSelected: Boolean, onSelect: () -> Unit) {
+private fun ChipTab(tab: Tab, isSelected: Boolean, modifier: Modifier, onSelect: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val touches = remember { MutableInteractionSource() }
     val isFocused by touches.collectIsFocusedAsState()
     Surface(
-        isSelected, onSelect, Modifier.semantics { role = Role.Tab }.heightIn(min = 48.dp).focusRing(isFocused),
+        isSelected, onSelect, modifier.semantics { role = Role.Tab }.heightIn(min = 48.dp).focusRing(isFocused),
         shape = MaterialTheme.shapes.medium, interactionSource = touches,
         color = if (isSelected) colors.primary else colors.surfaceContainerHigh,
         contentColor = if (isSelected) colors.onPrimary else colors.onSurface,
         border = BorderStroke(1.dp, if (isSelected) colors.primary else colors.outlineVariant),
     ) {
-        Row(Modifier.padding(horizontal = Space.medium), Arrangement.spacedBy(Space.small), Alignment.CenterVertically) {
+        Column(
+            Modifier.padding(horizontal = Space.small, vertical = Space.small),
+            Arrangement.spacedBy(Space.small, Alignment.CenterVertically), Alignment.CenterHorizontally,
+        ) {
             Icon(painterResource(tab.icon), null, Modifier.size(16.dp))
-            Text(stringResource(tab.title), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(tab.title), fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         }
     }
 }
