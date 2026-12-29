@@ -520,6 +520,33 @@ private slots:
         QTRY_COMPARE(copied.count(), 1);
     }
 
+    // Clipboard keepers, such as that of Omarchy, put a text back as if it were copied again.
+    // Sharing it then would send it around between the devices without end.
+    void aPlacedTextIsNotNewWhenReportedAgain() {
+        constexpr int PlacedTextMs = 300;
+        ClipboardMonitor clipboard(nullptr, ClipboardMonitor::PrivateTextMs, PlacedTextMs);
+        QSignalSpy copied(&clipboard, &ClipboardMonitor::textCopied);
+        const auto copyElsewhere = [](const QString &text) { QGuiApplication::clipboard()->setText(text); };
+        clipboard.setTextWithoutSaving("first");
+        clipboard.setTextWithoutSaving("second");
+        for (const char *text : {"second", "first", "second"}) {
+            QGuiApplication::clipboard()->clear();
+            copyElsewhere(text);
+        }
+        QTest::qWait(50);
+        QCOMPARE(copied.count(), 0);
+
+        clipboard.setText("second"); // Chosen in the history.
+        QTRY_COMPARE(copied.count(), 1);
+        copyElsewhere("something else");
+        QTRY_COMPARE(copied.count(), 2);
+
+        clipboard.setTextWithoutSaving("third");
+        QTest::qWait(PlacedTextMs + 100);
+        copyElsewhere("third"); // By the user, who may want it on the other devices.
+        QTRY_COMPARE(copied.count(), 3);
+    }
+
     static void copyAsPasswordManager(const QString &text) {
         auto *data = new QMimeData;
         data->setText(text);

@@ -1,6 +1,6 @@
 #include "clipboard_monitor.h"
 
-#include <utility>
+#include <algorithm>
 
 #ifdef CLIPPIE_LINUX_DESKTOP
 // Wayland only tells the focused window about the clipboard. KDE's wrapper uses
@@ -58,7 +58,8 @@ auto *systemClipboard() {
 
 } // namespace
 
-ClipboardMonitor::ClipboardMonitor(QObject *parent, int privateTextMs) : QObject(parent) {
+ClipboardMonitor::ClipboardMonitor(QObject *parent, int privateTextMs, int placedTextMs)
+    : QObject(parent), m_placedTextMs(placedTextMs) {
     auto *clipboard = systemClipboard();
     connect(clipboard, &std::remove_pointer_t<decltype(clipboard)>::changed, this, [this](QClipboard::Mode mode) {
         if (mode == QClipboard::Clipboard)
@@ -93,14 +94,28 @@ void ClipboardMonitor::setPaused(bool paused) {
 }
 
 void ClipboardMonitor::setText(const QString &text) {
+    m_placedTexts.clear();
+    place(text);
+}
+
+void ClipboardMonitor::setTextWithoutSaving(const QString &text) {
+    m_placedTexts.removeIf([](const PlacedText &placed) { return placed.limit.hasExpired(); });
+    m_placedTexts.append({text, QDeadlineTimer(m_placedTextMs)});
+    place(text);
+}
+
+void ClipboardMonitor::place(const QString &text) {
     auto *data = new QMimeData;
     data->setText(text);
     systemClipboard()->setMimeData(data, QClipboard::Clipboard);
 }
 
-void ClipboardMonitor::setTextWithoutSaving(const QString &text) {
-    m_textNotToSave = text;
-    setText(text);
+// The system can report one text several times, and a clipboard keeper may put it back
+// as if it were copied again. Sharing that would send it around without end.
+bool ClipboardMonitor::wasJustPlaced(const QString &text) const {
+    return std::any_of(m_placedTexts.begin(), m_placedTexts.end(), [&](const PlacedText &placed) {
+        return !placed.limit.hasExpired() && isSameText(placed.text, text);
+    });
 }
 
 void ClipboardMonitor::setPrivateText(const QString &text) {
@@ -160,7 +175,6 @@ bool ClipboardMonitor::isSameText(QString placed, QString text) {
 }
 
 void ClipboardMonitor::readClipboard() {
-    const auto notToSave = std::exchange(m_textNotToSave, std::nullopt);
     const bool dragged = m_copyRequested.isActive();
     m_copyRequested.stop();
     // A password placed here still has to be followed, or it could stay forever.
@@ -175,8 +189,11 @@ void ClipboardMonitor::readClipboard() {
     const auto text = textToKeep(data);
     if (text && dragged)
         emit selectionCopied(*text, m_selectionArea);
-    if (text && !m_paused && !(notToSave && isSameText(*notToSave, *text)))
-        emit textCopied(*text);
+    // What the user drags over is copied on purpose, also when it was just placed.
+    if (!text || m_paused || (!dragged && wasJustPlaced(*text)))
+        return;
+    m_placedTexts.clear();
+    emit textCopied(*text);
 }
 
 void ClipboardMonitor::privateTextFound(const QMimeData &data) {
