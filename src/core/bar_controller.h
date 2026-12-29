@@ -6,7 +6,7 @@
 
 // What the bar shows and which copy is selected:
 //   Strip   -> the thin resting bar
-//   Buttons -> opened by hovering
+//   Buttons -> opened by hovering or with the shortcut
 //   Question -> a new device, the firewall or an update needs an answer
 //   Row     -> one row of recent copies, opened with the shortcut or a button
 //   Grid    -> several rows of copies
@@ -46,6 +46,8 @@ public:
     Qt::Edges usedArrows() const { return Qt::Edges(Qt::TopEdge | Qt::BottomEdge | Qt::LeftEdge | Qt::RightEdge) & ~Qt::Edges(m_side); }
 
     Q_INVOKABLE void setHovered(bool hovered);
+    // Opens the buttons for the arrow keys, or closes them again.
+    void toggleButtons();
     Q_INVOKABLE void toggleHistory();
     Q_INVOKABLE void close();
     Q_INVOKABLE void openSettings();
@@ -68,7 +70,7 @@ private:
     void step(int distance);
     void showMore();
     void goBack();
-    void setMode(Mode mode);
+    void setMode(Mode mode, int activeButton = -1);
     void select(int index);
     void activateButton(int button);
 

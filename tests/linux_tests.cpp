@@ -178,7 +178,7 @@ private slots:
 
     void findsKeysUsedByOthers() {
         const auto taken = [](const QByteArray &binds, const QStringList &modifiers = {"CTRL", "ALT"}) {
-            return HyprlandShortcuts::takenKeys(binds, modifiers, "V");
+            return HyprlandShortcuts::takenKeys(binds, modifiers, {"V", "Down"});
         };
         QCOMPARE(taken("not json"), QStringList());
         QCOMPARE(taken(R"([{"modmask":68,"key":"V","description":"Other"}])"), QStringList());
@@ -187,7 +187,8 @@ private slots:
         QCOMPARE(taken(R"([{"modmask":12,"key":"V","submap":"resize","description":"Other"}])"), QStringList());
         QCOMPARE(taken(R"([{"modmask":12,"key":"V","description":"Clippie: clipboard history"}])"), QStringList());
         QCOMPARE(taken(R"([{"modmask":0,"key":"LEFT"},{"modmask":0,"key":"","keycode":116},{"modmask":12,"key":"right"}])"),
-                 QStringList({"Left", "Down"}));
+                 QStringList({"plain Left", "plain Down"}));
+        QCOMPARE(taken(R"([{"modmask":12,"key":"DOWN"},{"modmask":0,"key":"Down"}])"), QStringList({"Down", "plain Down"}));
         QCOMPARE(taken(R"([{"modmask":12,"key":"v"},{"modmask":12,"key":"","keycode":12},{"modmask":12,"key":"mouse:272"}])"),
                  QStringList({"V", "3", "mouse:272"}));
     }
@@ -198,9 +199,9 @@ private slots:
         QVERIFY(hyprland.listen(directory.filePath("events")));
         HyprlandShortcuts shortcuts(fakeHyprctl(directory, R"([{"modmask":12,"key":"3","description":"Mine"}])"),
                                     hyprland.fullServerName());
-        shortcuts.setKeys({"CTRL", "ALT"}, "V");
+        shortcuts.setKeys({"CTRL", "ALT"}, "V", "Down");
         QTRY_VERIFY(logOf(directory).contains(
-            R"(clippie.start({ modifiers = { "CTRL", "ALT" }, history = "V", taken = { ["3"] = true, }, every_drag = false, terminals = { "foot", )"));
+            R"(clippie.start({ modifiers = { "CTRL", "ALT" }, history = { name = "V", key = "V" }, bar = { name = "Down", key = "code:116" }, taken = { ["3"] = true, }, every_drag = false, terminals = { "foot", )"));
         QTRY_VERIFY(shortcuts.problem().contains("Ctrl+Alt+3"));
 
         QVERIFY(hyprland.hasPendingConnections() || hyprland.waitForNewConnection(1000));
@@ -211,15 +212,15 @@ private slots:
         QTRY_COMPARE(logOf(directory).count("clippie.start({"), before + 1);
 
         // Changes made faster than Hyprland answers still end on the last one.
-        shortcuts.setKeys({"SUPER", "ALT"}, "V");
-        shortcuts.setKeys({"SUPER", "ALT"}, "B");
+        shortcuts.setKeys({"SUPER", "ALT"}, "V", "Down");
+        shortcuts.setKeys({"SUPER", "ALT"}, "B", "Down");
         const auto lastStart = [&] {
             const QByteArray log = logOf(directory);
             return log.mid(log.lastIndexOf("clippie.start({ "));
         };
-        QTRY_VERIFY(lastStart().contains(R"(modifiers = { "SUPER", "ALT" }, history = "B", taken = { }, every_drag = false)"));
+        QTRY_VERIFY(lastStart().contains(R"(modifiers = { "SUPER", "ALT" }, history = { name = "B", key = "B" }, bar = { name = "Down", key = "code:116" }, taken = { }, every_drag = false)"));
         shortcuts.setCopiesEveryDrag(true);
-        QTRY_VERIFY(lastStart().contains(R"(history = "B", taken = { }, every_drag = true)"));
+        QTRY_VERIFY(lastStart().contains(R"(taken = { }, every_drag = true)"));
         QTRY_COMPARE(shortcuts.problem(), QString());
     }
 
@@ -230,11 +231,11 @@ private slots:
         HyprlandShortcuts shortcuts(fakeHyprctl(directory, R"([{"modmask":0,"key":"left","description":"Mine"}])"),
                                     hyprland.fullServerName());
         QSignalSpy left(&shortcuts, &Shortcuts::leftPressed), down(&shortcuts, &Shortcuts::downPressed), up(&shortcuts, &Shortcuts::upPressed);
-        shortcuts.setKeys({"CTRL", "ALT"}, "V");
+        shortcuts.setKeys({"CTRL", "ALT"}, "V", "Down");
         shortcuts.setCaughtArrows(AtTheTop); // Before Hyprland has the script.
         const auto calls = [&](const char *state) { return logOf(directory).count(QByteArray("catch_arrows(") + state + ")"); };
         QTRY_COMPARE(calls("{ Left = true, Right = true, Down = true, }"), 1);
-        QVERIFY(logOf(directory).contains(R"(["Left"] = true)"));
+        QVERIFY(logOf(directory).contains(R"(["plain Left"] = true)"));
         QCOMPARE(shortcuts.problem(), QString());
         // The last wish wins, however fast the user moves.
         shortcuts.setCaughtArrows({});
@@ -259,7 +260,7 @@ private slots:
         QVERIFY(hyprland.listen(directory.filePath("events")));
         const QString hyprctl = fakeHyprctl(directory, "[]");
         HyprlandShortcuts shortcuts(hyprctl, hyprland.fullServerName());
-        shortcuts.setKeys({"CTRL", "ALT"}, "V");
+        shortcuts.setKeys({"CTRL", "ALT"}, "V", "Down");
         shortcuts.setCaughtArrows(AtTheTop);
         QTRY_VERIFY(logOf(directory).contains("catch_arrows({ Left = true"));
         QTest::qWait(100);
@@ -285,20 +286,21 @@ private slots:
         QLocalServer hyprland;
         QVERIFY(hyprland.listen(directory.filePath("events")));
         HyprlandShortcuts shortcuts(fakeHyprctl(directory, "[]"), hyprland.fullServerName());
-        QSignalSpy history(&shortcuts, &HyprlandShortcuts::historyRequested);
+        QSignalSpy history(&shortcuts, &HyprlandShortcuts::historyRequested), bar(&shortcuts, &Shortcuts::barRequested);
         QSignalSpy paste(&shortcuts, &HyprlandShortcuts::pasteRequested);
         QSignalSpy started(&shortcuts, &HyprlandShortcuts::dragStarted);
         QSignalSpy finished(&shortcuts, &HyprlandShortcuts::dragFinished);
         QSignalSpy moved(&shortcuts, &Shortcuts::dragMoved), ended(&shortcuts, &Shortcuts::dragEnded);
         QVERIFY(hyprland.hasPendingConnections() || hyprland.waitForNewConnection(1000));
         QLocalSocket *events = hyprland.nextPendingConnection();
-        events->write("workspace>>2\ncustom>>clippie:history\ncustom>>other:history\ncustom>>clippie:paste 2\n"
+        events->write("workspace>>2\ncustom>>clippie:history\ncustom>>clippie:bar\ncustom>>other:history\ncustom>>clippie:paste 2\n"
                       "custom>>clippie:paste 0\ncustom>>clippie:paste 10\ncustom>>clippie:paste\n"
                       "custom>>clippie:drag-start\ncustom>>clippie:drag-cancel\n"
                       "custom>>clippie:drag-start\ncustom>>clippie:drag-move\ncustom>>clippie:drag-end 300 200 100 180\n");
         events->flush();
         QTRY_COMPARE(finished.count(), 1);
         QCOMPARE(history.count(), 1);
+        QCOMPARE(bar.count(), 1);
         QCOMPARE(paste.count(), 1);
         QCOMPARE(paste.at(0).at(0).toInt(), 1);
         QCOMPARE(started.count(), 2);

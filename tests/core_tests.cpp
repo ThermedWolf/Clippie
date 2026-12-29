@@ -14,6 +14,7 @@
 #include "history_store.h"
 #include "release.h"
 #include "settings.h"
+#include "shortcut_keys.h"
 #include "translator.h"
 
 class CoreTests : public QObject {
@@ -155,7 +156,8 @@ private slots:
             settings.setAnimatePaste(false);
             settings.setLanguage("nl");
             settings.setModifiers({"ALT", "SUPER"});
-            settings.setHistoryKey("b");
+            settings.setBarKey("space");
+            settings.setHistoryKey("down"); // The default of the other key.
             QVERIFY(!settings.sharePrivate()); // Passwords stay here until the user decides otherwise.
             settings.setSharePrivate(true);
             QVERIFY(!settings.copyEveryDrag());
@@ -169,7 +171,8 @@ private slots:
         QVERIFY(!reopened.showHints() && !reopened.animatePaste());
         QCOMPARE(reopened.language(), QStringLiteral("nl"));
         QCOMPARE(reopened.modifiers(), QStringList({"SUPER", "ALT"}));
-        QCOMPARE(reopened.historyKey(), QStringLiteral("B"));
+        QCOMPARE(reopened.barKey(), QStringLiteral("Space"));
+        QCOMPARE(reopened.historyKey(), QStringLiteral("Down"));
         QVERIFY(reopened.sharePrivate() && reopened.copyEveryDrag());
     }
 
@@ -198,8 +201,27 @@ private slots:
         settings.setModifiers({"CTRL", "\"}) os.exit("});
         settings.setHistoryKey("1");
         settings.setHistoryKey("");
+        settings.setHistoryKey("Down"); // Opens the bar.
+        settings.setBarKey("v");
+        settings.setBarKey("F1");
+        settings.setBarKey("\"}) os.exit(");
         QCOMPARE(changed.count(), 0);
         QCOMPARE(settings.modifiers(), QStringList({"CTRL", "ALT"}));
+    }
+
+    void knowsTheKeysByEveryName() {
+        QCOMPARE(ShortcutKeys::fromQt(Qt::Key_K), QStringLiteral("K"));
+        QCOMPARE(ShortcutKeys::fromQt(Qt::Key_PageUp), QStringLiteral("Page_Up"));
+        for (const int unusable : {int(Qt::Key_1), int(Qt::Key_F1), int(Qt::Key_Escape), int(Qt::Key_Control), 0})
+            QCOMPARE(ShortcutKeys::fromQt(unusable), QString());
+        QCOMPARE(ShortcutKeys::fromHyprland("PRIOR", 0), QStringLiteral("Page_Up"));
+        QCOMPARE(ShortcutKeys::fromHyprland("", 65), QStringLiteral("Space"));
+        QCOMPARE(ShortcutKeys::fromHyprland("mouse:272", 0), QString());
+        QCOMPARE(ShortcutKeys::hyprlandKey("K"), QStringLiteral("K"));
+        QCOMPARE(ShortcutKeys::hyprlandKey("Up"), QStringLiteral("code:111"));
+        QCOMPARE(ShortcutKeys::windowsKey("Down"), int(ChordTracker::DownKey));
+        QCOMPARE(ShortcutKeys::windowsKey("K"), int('K'));
+        QCOMPARE(ShortcutKeys::label("Down"), QStringLiteral("↓"));
     }
 
     void readsReleases() {
@@ -254,7 +276,7 @@ private slots:
         QCOMPARE(QStringList((used - translated).values()), QStringList());
         QCOMPARE(QStringList((translated - used).values()), QStringList());
         for (const QString &key : keys)
-            for (const char *placeholder : {"%1", "%2", "%3"})
+            for (const char *placeholder : {"%1", "%2", "%3", "%4"})
                 QCOMPARE(texts.value(key).toString().count(placeholder), key.count(placeholder));
     }
 
@@ -263,7 +285,7 @@ private slots:
         const auto chord = ChordTracker::Ctrl | ChordTracker::Alt;
         ChordTracker tracker;
         QCOMPARE(tracker.press('V', {}, 0).action, Action::None); // No keys set yet.
-        tracker.setKeys(chord, 'V', {'3'});
+        tracker.setKeys(chord, 'V', ChordTracker::DownKey, {'3'});
 
         QCOMPARE(tracker.press('V', ChordTracker::Ctrl, 0).action, Action::None);
         QVERIFY(!tracker.press('V', chord | ChordTracker::Shift, 0).swallow);
@@ -271,6 +293,7 @@ private slots:
         QVERIFY(!tracker.press('3', chord, 0).swallow); // Belongs to another program.
         QVERIFY(!tracker.press('X', chord, 0).swallow);
         QCOMPARE(tracker.press(ChordTracker::DragKey, chord, 0).action, Action::StartDrag);
+        QCOMPARE(tracker.press(ChordTracker::DownKey, chord, 0).action, Action::OpenBar);
         QCOMPARE(tracker.press('V', chord, 0).action, Action::OpenHistory);
         const auto repeat = tracker.press('V', {}, 0);
         QVERIFY(repeat.swallow && repeat.action == Action::None);
@@ -280,7 +303,7 @@ private slots:
     void pastesWaitForTheKeysToGoUp() {
         const auto chord = ChordTracker::Ctrl | ChordTracker::Alt;
         ChordTracker tracker;
-        tracker.setKeys(chord, 'V', {});
+        tracker.setKeys(chord, 'V', ChordTracker::DownKey, {});
         tracker.press('2', chord, 0);
         tracker.release('2');
         tracker.press('1', chord, 0);
@@ -303,6 +326,31 @@ private slots:
         QCOMPARE(bar.mode(), BarController::Buttons); // A brief slip does not close it.
         bar.setHovered(false);
         QTRY_COMPARE(bar.mode(), BarController::Strip);
+    }
+
+    void theShortcutOpensAndClosesTheButtons() {
+        BarController bar(10);
+        bar.toggleButtons();
+        QCOMPARE(bar.mode(), BarController::Buttons);
+        QCOMPARE(bar.activeButton(), int(BarController::HistoryButton)); // Ready for the arrow keys.
+        bar.toggleButtons();
+        QCOMPARE(bar.mode(), BarController::Strip);
+
+        bar.setHovered(true);
+        bar.setHovered(false);
+        bar.toggleButtons(); // Asked for, so the pointer that just left does not close it.
+        QTest::qWait(30);
+        QCOMPARE(bar.mode(), BarController::Buttons);
+        QCOMPARE(bar.activeButton(), int(BarController::HistoryButton));
+        bar.toggleHistory();
+        bar.toggleButtons();
+        QCOMPARE(bar.mode(), BarController::Buttons);
+
+        bar.close();
+        bar.setQuestionWaiting(true);
+        bar.toggleButtons();
+        bar.setHovered(false);
+        QTRY_COMPARE(bar.mode(), BarController::Question); // It still needs an answer.
     }
 
     void leavingDoesNotCloseTheHistory() {
@@ -426,7 +474,7 @@ private slots:
     void arrowsAreCaughtOnlyWhenAsked() {
         using Action = ChordTracker::Action;
         ChordTracker tracker;
-        tracker.setKeys(ChordTracker::Ctrl | ChordTracker::Alt, 'V', {});
+        tracker.setKeys(ChordTracker::Ctrl | ChordTracker::Alt, 'V', ChordTracker::DownKey, {});
         QVERIFY(!tracker.press(ChordTracker::DownKey, {}, 0).swallow);
         tracker.setCaughtArrows(Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge);
         for (int repeat = 0; repeat < 2; ++repeat)

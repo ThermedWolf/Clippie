@@ -21,9 +21,10 @@ Qt::Edges directionOf(int key) {
 
 } // namespace
 
-void ChordTracker::setKeys(Modifiers chord, int historyKey, const QSet<int> &taken) {
+void ChordTracker::setKeys(Modifiers chord, int historyKey, int barKey, const QSet<int> &taken) {
     m_chord = chord;
     m_historyKey = historyKey;
+    m_barKey = barKey;
     m_taken = taken;
     m_waiting.clear();
 }
@@ -44,6 +45,8 @@ ChordTracker::Outcome ChordTracker::press(int key, Modifiers held, qint64 now, b
     Action action = Action::None;
     if (key == m_historyKey) {
         action = Action::OpenHistory;
+    } else if (key == m_barKey) {
+        action = Action::OpenBar;
     } else if (key >= '1' && key <= '9') {
         action = Action::QueuePaste;
         m_waiting << key - '1';

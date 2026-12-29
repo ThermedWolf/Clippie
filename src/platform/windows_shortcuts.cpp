@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "chord_tracker.h"
+#include "shortcut_keys.h"
 #include "windows_input.h"
 
 namespace {
@@ -124,9 +125,9 @@ public:
 
     bool installed() const { return m_keyboard != nullptr; }
 
-    void setKeys(ChordTracker::Modifiers chord, int historyKey, const QSet<int> &taken) {
+    void setKeys(ChordTracker::Modifiers chord, int historyKey, int barKey, const QSet<int> &taken) {
         const QMutexLocker locker(&m_mutex);
-        m_tracker.setKeys(chord, historyKey, taken);
+        m_tracker.setKeys(chord, historyKey, barKey, taken);
     }
 
     void setCaughtArrows(Qt::Edges arrows) {
@@ -197,6 +198,8 @@ private:
         }
         if (outcome.action != ChordTracker::Action::None)
             WindowsInput::Sequence().tapUnusedKey().send();
+        if (outcome.action == ChordTracker::Action::OpenBar)
+            tellOwner([](WindowsShortcuts &owner) { emit owner.barRequested(); });
         if (outcome.action == ChordTracker::Action::OpenHistory)
             tellOwner([](WindowsShortcuts &owner) { emit owner.historyRequested(); });
         if (outcome.action == ChordTracker::Action::QueuePaste)
@@ -385,19 +388,21 @@ WindowsShortcuts::~WindowsShortcuts() = default;
 
 void WindowsShortcuts::applyKeys() {
     const auto chord = modifiersFrom(modifiers());
-    const int history = historyKey().at(0).unicode();
+    const int history = ShortcutKeys::windowsKey(historyKey());
+    const int bar = ShortcutKeys::windowsKey(barKey());
     QSet<int> taken;
     QStringList takenNames;
-    QList<int> keys{history};
-    for (int digit = 1; digit <= PasteShortcuts; ++digit)
-        keys << '0' + digit;
-    for (const int key : keys) {
+    const auto check = [&](int key, const QString &name) {
         if (isUsedElsewhere(chord, key)) {
             taken << key;
-            takenNames << QChar(key);
+            takenNames << name;
         }
-    }
-    m_hooks->setKeys(chord, history, taken);
+    };
+    check(history, historyKey());
+    check(bar, barKey());
+    for (int digit = 1; digit <= PasteShortcuts; ++digit)
+        check('0' + digit, QString::number(digit));
+    m_hooks->setKeys(chord, history, bar, taken);
     m_hooks->setEveryDrag(copiesEveryDrag());
     if (m_hooks->installed())
         setTakenKeys(takenNames);

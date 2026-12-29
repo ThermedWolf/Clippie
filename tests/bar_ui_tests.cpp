@@ -194,6 +194,26 @@ private slots:
         QCOMPARE(bar.warnings, QStringList());
     }
 
+    void theShortcutOpensTheBarForTheKeyboard() {
+        Bar bar(3);
+        QVERIFY(QTest::qWaitForWindowExposed(bar.window));
+        emit bar.shortcuts.keysHeld({});
+        auto *hints = bar.window->findChild<OverlayWindow *>("keyHints");
+        QVERIFY(findVisual(hints->contentItem(), "hintBar")->isVisible());
+        bar.controller.toggleButtons();
+        QVERIFY(bar.window->grabsKeyboard() && bar.item("historyButton")->property("active").toBool());
+        QVERIFY(bar.window->findChild<OverlayWindow *>("clickAway")->isVisible()); // No pointer has to leave it.
+        QTRY_VERIFY(!hints->isVisible());
+        emit bar.shortcuts.keysHeld({});
+        QVERIFY(!hints->isVisible());
+        bar.window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(bar.window));
+        QTest::keyClick(bar.window, Qt::Key_Escape);
+        QCOMPARE(bar.controller.mode(), BarController::Strip);
+        QVERIFY(!bar.window->grabsKeyboard() && !bar.window->findChild<OverlayWindow *>("clickAway")->isVisible());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
     void everySideHasItsOwnLayout_data() {
         QTest::addColumn<Qt::Edge>("side");
         QTest::newRow("top") << Qt::TopEdge;
@@ -681,11 +701,38 @@ private slots:
 
         window->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(window));
-        Bar::click(window, find("historyKey"));
-        QTest::keyClick(window, Qt::Key_1);
+        // Both keys have the same pop-up, and only the open one is in the window.
+        const auto popup = [&](const char *name) { return findVisual(window->contentItem(), name); };
+        const auto open = [&](const char *picker) {
+            Bar::click(window, findVisual(find(picker), "keyButton"));
+            QTRY_VERIFY(popup("keyCatcher") && popup("keyCatcher")->hasActiveFocus());
+        };
+        const auto closed = [&] { return !popup("keyCatcher") || !popup("keyCatcher")->isVisible(); };
+        open("historyKey");
+        for (const int unusable : {Qt::Key_1, Qt::Key_F5, Qt::Key_Tab, Qt::Key_Down}) { // The last one opens the bar.
+            QTest::keyClick(window, Qt::Key(unusable));
+            QVERIFY(popup("keyProblem")->property("text").toString().startsWith(u'⚠') && !closed());
+        }
+        QTest::keyClick(window, Qt::Key_Control);
+        QVERIFY(!closed());
         QCOMPARE(bar.settings.historyKey(), QStringLiteral("V"));
         QTest::keyClick(window, Qt::Key_B);
         QCOMPARE(bar.settings.historyKey(), QStringLiteral("B"));
+        QTRY_VERIFY(closed());
+        open("barKey");
+        QTest::keyClick(window, Qt::Key_Space);
+        QCOMPARE(bar.settings.barKey(), QStringLiteral("Space"));
+        QTest::qWait(50);
+        QVERIFY(closed()); // Letting go of Space does not press the button again.
+        QCOMPARE(findVisual(find("barKey"), "keyButton")->property("text").toString(), bar.shortcuts.keyLabel("Space"));
+        open("barKey");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(closed());
+        open("barKey");
+        Bar::click(window, popup("keyCancel"));
+        QTRY_VERIFY(closed());
+        QVERIFY(window->isVisible());
+        QCOMPARE(bar.settings.barKey(), QStringLiteral("Space"));
 
         openTab(window, "tab-appearance");
         QQuickItem *color = findVisual(find("barColor"), "customColor");

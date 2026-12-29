@@ -2,6 +2,8 @@
 
 #include <QRegularExpression>
 
+#include "shortcut_keys.h"
+
 Settings::Settings(const QString &path, QObject *parent) : QObject(parent), m_file(path, QSettings::IniFormat) {
     setBarColor(m_file.value("barColor").toString());
     setAccentColor(m_file.value("accentColor").toString());
@@ -13,7 +15,13 @@ Settings::Settings(const QString &path, QObject *parent) : QObject(parent), m_fi
     setShowHints(m_file.value("showHints", m_showHints).toBool());
     setLanguage(m_file.value("language").toString());
     setModifiers(m_file.value("modifiers", m_modifiers).toStringList());
-    setHistoryKey(m_file.value("historyKey", m_historyKey).toString());
+    // Both at once: after a swap, each on its own would clash with the default of the other.
+    const QString savedBarKey = ShortcutKeys::canonical(m_file.value("barKey", m_barKey).toString());
+    const QString savedHistoryKey = ShortcutKeys::canonical(m_file.value("historyKey", m_historyKey).toString());
+    if (!savedBarKey.isEmpty() && !savedHistoryKey.isEmpty() && savedBarKey != savedHistoryKey) {
+        m_barKey = savedBarKey;
+        m_historyKey = savedHistoryKey;
+    }
     setDiscoverable(m_file.value("discoverable", m_discoverable).toBool());
     setSharePrivate(m_file.value("sharePrivate", m_sharePrivate).toBool());
     setCopyEveryDrag(m_file.value("copyEveryDrag", m_copyEveryDrag).toBool());
@@ -73,10 +81,16 @@ void Settings::setModifiers(const QStringList &modifiers) {
         store(m_modifiers, ordered, "modifiers");
 }
 
+void Settings::setBarKey(const QString &key) {
+    const QString name = ShortcutKeys::canonical(key);
+    if (!name.isEmpty() && name != m_historyKey)
+        store(m_barKey, name, "barKey");
+}
+
 void Settings::setHistoryKey(const QString &key) {
-    const QString upper = key.toUpper();
-    if (upper.size() == 1 && upper.at(0) >= u'A' && upper.at(0) <= u'Z')
-        store(m_historyKey, upper, "historyKey");
+    const QString name = ShortcutKeys::canonical(key);
+    if (!name.isEmpty() && name != m_barKey)
+        store(m_historyKey, name, "historyKey");
 }
 
 void Settings::setSharePrivate(bool share) {

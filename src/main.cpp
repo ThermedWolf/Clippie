@@ -149,7 +149,7 @@ int main(int argc, char *argv[]) {
         bar.setSide(settings.barSide());
         // While paused, only a drag with the keys held is a request to copy.
         shortcuts.setCopiesEveryDrag(settings.copyEveryDrag() && !clipboard.paused());
-        shortcuts.setKeys(settings.modifiers(), settings.historyKey());
+        shortcuts.setKeys(settings.modifiers(), settings.historyKey(), settings.barKey());
         shortcuts.setAimsAtField(settings.animatePaste());
         paster.setTypingAnimated(settings.animateTyping());
         devices.setBarSide(settings.barSide());
@@ -197,6 +197,7 @@ int main(int argc, char *argv[]) {
     QObject::connect(&firewall, &Firewall::opened, &devices, &DeviceSync::search);
     if (!settings.firewallAnswered())
         firewall.ask();
+    QObject::connect(&shortcuts, &Shortcuts::barRequested, &bar, &BarController::toggleButtons);
     QObject::connect(&shortcuts, &Shortcuts::historyRequested, &bar, &BarController::toggleHistory);
     QObject::connect(&bar, &BarController::chosen, &clipboard, [&](int index) {
         const QString text = history.textAt(index);

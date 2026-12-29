@@ -27,7 +27,7 @@ BarController::BarController(int collapseDelayMs, QObject *parent) : QObject(par
     m_collapse.setInterval(collapseDelayMs);
     connect(&m_collapse, &QTimer::timeout, this, [this] {
         if (m_mode == Buttons)
-            setMode(Strip);
+            close();
     });
 }
 
@@ -59,6 +59,18 @@ void BarController::setHovered(bool hovered) {
     m_collapse.stop();
     if (m_mode == Strip)
         setMode(Buttons);
+}
+
+// No pointer has to be there, so the bar needs the keyboard at once: the arrow keys,
+// Enter and Esc are the way on and the way out.
+void BarController::toggleButtons() {
+    m_collapse.stop();
+    if (m_mode == Buttons && m_activeButton >= 0)
+        close();
+    else if (m_mode == Buttons)
+        activateButton(HistoryButton);
+    else
+        setMode(Buttons, HistoryButton);
 }
 
 void BarController::toggleHistory() {
@@ -146,11 +158,11 @@ void BarController::choose(int index) {
     close();
 }
 
-void BarController::setMode(Mode mode) {
+void BarController::setMode(Mode mode, int activeButton) {
     if (m_mode == mode)
         return;
     m_mode = mode;
-    if (std::exchange(m_activeButton, -1) != -1)
+    if (std::exchange(m_activeButton, activeButton) != activeButton)
         emit activeButtonChanged();
     emit modeChanged();
 }

@@ -12,23 +12,22 @@ public:
     enum Modifier { Super = 1, Ctrl = 2, Alt = 4, Shift = 8, AltGr = 16 };
     Q_DECLARE_FLAGS(Modifiers, Modifier)
 
-    // Keys are 'A' to 'Z', '1' to '9', or this one for the left mouse button.
+    // Keys are numbered as Windows does, with this one for the left mouse button.
     static constexpr int DragKey = 1;
     // A paste waits for the keys to be let go. When that never arrives, such as
     // after locking the screen, it must not go off much later.
     static constexpr qint64 LongestWaitMs = 10000;
 
-    // Numbered as Windows does.
     enum Arrow { LeftKey = 0x25, UpKey = 0x26, RightKey = 0x27, DownKey = 0x28 };
 
-    enum class Action { None, OpenHistory, QueuePaste, StartDrag, MoveInBar };
+    enum class Action { None, OpenBar, OpenHistory, QueuePaste, StartDrag, MoveInBar };
     struct Outcome {
         Action action = Action::None;
         bool swallow = false; // The app must not see this key.
     };
 
     // `taken` keys belong to another program and are left alone.
-    void setKeys(Modifiers chord, int historyKey, const QSet<int> &taken);
+    void setKeys(Modifiers chord, int historyKey, int barKey, const QSet<int> &taken);
     // These arrow keys go to the bar, repeats included. Each is named by the edge it points to.
     void setCaughtArrows(Qt::Edges arrows) { m_caughtArrows = arrows; }
     bool isChord(Modifiers held) const { return m_chord && held == m_chord; }
@@ -45,6 +44,7 @@ public:
 private:
     Modifiers m_chord;
     int m_historyKey = 0;
+    int m_barKey = 0;
     Qt::Edges m_caughtArrows;
     QSet<int> m_taken;
     QSet<int> m_swallowed;

@@ -27,6 +27,7 @@ qt_add_qml_module(clippie_core
         src/core/private_file.h src/core/private_file.cpp
         src/core/release.h src/core/release.cpp
         src/core/settings.h src/core/settings.cpp
+        src/core/shortcut_keys.h src/core/shortcut_keys.cpp
         src/core/theme.h src/core/theme.cpp
         src/core/translator.h src/core/translator.cpp
         src/platform/autostart.h src/platform/autostart.cpp
@@ -68,6 +69,7 @@ qt_add_qml_module(clippie_core
         src/qml/HistoryView.qml
         src/qml/KeyCap.qml
         src/qml/KeyHints.qml
+        src/qml/KeyPicker.qml
         src/qml/PasteFlight.qml
         src/qml/SettingsSection.qml
         src/qml/SettingsTab.qml

@@ -12,6 +12,7 @@ OverlayWindow {
     required property Dock dock
     required property HistoryModel history
     required property Shortcuts shortcuts
+    required property string barKey
     required property string historyKey
 
     readonly property int cardsShown: 5
@@ -21,6 +22,7 @@ OverlayWindow {
     property var copies: []
     // The digits after those, as the user reads them: "6–9".
     property string olderDigits: ""
+    property bool canOpenBar: false
     property bool canOpenHistory: false
     property bool canDrag: false
 
@@ -71,6 +73,7 @@ OverlayWindow {
         }
         copies = shown;
         olderDigits = older.length > 1 ? older[0] + "–" + older[older.length - 1] : older.join("");
+        canOpenBar = !shortcuts.isTaken(barKey);
         canOpenHistory = !shortcuts.isTaken(historyKey);
         canDrag = shortcuts.canDrag();
     }
@@ -181,7 +184,7 @@ OverlayWindow {
                 Grid {
                     id: keyList
                     anchors.horizontalCenter: parent.horizontalCenter
-                    columns: hints.dock.upright ? 1 : 3
+                    columns: hints.dock.upright ? 1 : 4
                     columnSpacing: hints.tokens.spaceExtraLarge
                     rowSpacing: hints.tokens.spaceMedium
 
@@ -192,9 +195,15 @@ OverlayWindow {
                         action: qsTr("Older copies")
                     }
                     KeyHint {
+                        objectName: "hintBar"
+                        visible: hints.canOpenBar
+                        key: hints.shortcuts.keyLabel(hints.barKey)
+                        action: qsTr("Bar")
+                    }
+                    KeyHint {
                         objectName: "hintHistory"
                         visible: hints.canOpenHistory
-                        key: hints.historyKey
+                        key: hints.shortcuts.keyLabel(hints.historyKey)
                         action: qsTr("History")
                     }
                     KeyHint {

@@ -440,7 +440,7 @@ private slots:
         connect(&shortcuts, &Shortcuts::dragFinished, &monitor, &ClipboardMonitor::finishSelection);
         QSignalSpy finished(&shortcuts, &Shortcuts::dragFinished);
         QSignalSpy moved(&shortcuts, &Shortcuts::dragMoved), ended(&shortcuts, &Shortcuts::dragEnded);
-        shortcuts.setKeys({"CTRL", "ALT", "SHIFT"}, "B");
+        shortcuts.setKeys({"CTRL", "ALT", "SHIFT"}, "B", "Down");
         RECT area{};
         GetWindowRect(m_editor, &area);
         const auto drag = [](int x, int y, int distance) {
@@ -623,10 +623,10 @@ private slots:
     void reportsAShortcutOfAnotherProgram() {
         QVERIFY(RegisterHotKey(nullptr, 77, MOD_CONTROL | MOD_ALT | MOD_SHIFT, '3'));
         WindowsShortcuts shortcuts;
-        shortcuts.setKeys({"CTRL", "ALT", "SHIFT"}, "V");
+        shortcuts.setKeys({"CTRL", "ALT", "SHIFT"}, "V", "Down");
         QVERIFY2(shortcuts.problem().contains("Ctrl+Alt+Shift+3"), qPrintable(shortcuts.problem()));
         UnregisterHotKey(nullptr, 77);
-        shortcuts.setKeys({"CTRL", "ALT", "SHIFT"}, "B");
+        shortcuts.setKeys({"CTRL", "ALT", "SHIFT"}, "B", "Down");
         QCOMPARE(shortcuts.problem(), QString());
     }
 

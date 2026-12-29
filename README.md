@@ -21,13 +21,14 @@ A clipboard manager for Linux, Windows and Android: a thin bar at the edge of yo
 - The bar sits at the top, left, right or bottom of the screen. At the left and right it is a little thicker, and its buttons are icons without text. Elsewhere only History has an icon, in front of its text.
 - In the settings you can also turn off each animation, change the shortcuts, choose Dutch or English, start Clippie when you log in, and quit it.
 
-These are the default shortcuts. The keys you hold and the history letter can be changed.
+These are the default shortcuts. The keys you hold and the keys that open the bar and the history can be changed.
 
 | Shortcut | Action |
 |---|---|
 | Hold `Ctrl+Alt` and drag | Copy the selected text on release |
 | Hold `Ctrl+Alt` | Show the latest copies and what to press |
 | `Ctrl+Alt+1` … `9` | Paste the most recent copy, the second most recent, and so on, once you let go of the keys |
+| `Ctrl+Alt+↓` | Open or close the bar |
 | `Ctrl+Alt+V` | Open or close the history |
 | `←` / `→` | Select a newer or older copy |
 | `↓` | Show more copies, then move down |
@@ -35,7 +36,7 @@ These are the default shortcuts. The keys you hold and the history letter can be
 | `Enter` or click | Paste the selected text |
 | `Esc` or click elsewhere | Close |
 
-With the pointer on the bar, `←` and `→` move along its buttons, `↓` opens the history or the settings, and `Enter` presses the button. Everything else you type still goes to your app until you press one of those arrows.
+With the pointer on the bar, `←` and `→` move along its buttons, `↓` opens the history or the settings, and `Enter` presses the button. Everything else you type still goes to your app until you press one of those arrows. Opened with its shortcut, the bar takes the keyboard at once, and `Esc`, the shortcut again or a click elsewhere closes it.
 
 That is for a bar at the top. Elsewhere the arrows turn with it: the arrow away from the bar opens the history and shows more, the one towards it goes back, and the other two move along the buttons and copies.
 

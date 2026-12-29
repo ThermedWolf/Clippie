@@ -22,6 +22,8 @@ QtObject {
     readonly property color card: Qt.tint(surface, Qt.alpha(text, 0.07))
     readonly property color cardHover: Qt.tint(surface, Qt.alpha(text, 0.14))
     readonly property color border: Qt.tint(surface, Qt.alpha(text, 0.22))
+    // Over what a pop-up keeps out of reach.
+    readonly property color scrim: Qt.alpha(surface, 0.75)
     readonly property color text: customSurface ? readableOn(surface) : theme.foreground
     readonly property color textMuted: Qt.tint(surface, Qt.alpha(text, 0.75))
     readonly property color accent: customAccent || theme.accent
@@ -70,6 +72,7 @@ QtObject {
     readonly property int panelHeight: 400
     readonly property int uprightPanelHeight: 600
     readonly property int maxSettingsWidth: 640
+    readonly property int dialogWidth: 360
 
     readonly property int flightMinWidth: 72
     readonly property int flightMinHeight: 36

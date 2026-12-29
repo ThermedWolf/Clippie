@@ -18,6 +18,7 @@ Commands and architecture are in `CLAUDE.md`.
 - Dates and times follow the system region, not the chosen language.
 - The pop-up for held keys never takes the pointer or the keyboard, and closes when the pointer moves, so dragging to copy keeps working. A paste that starts from the bar shows its number and never the text.
 - The animation of a paste may ask an app only where the text cursor or field is, never what it contains. Hyprland aims at the middle of the window: finding the field there means turning on the accessibility of every app, which can slow them down. On Windows, asking may turn it on in Chromium apps only, and `WindowsField` first tries the text cursor of Windows itself, which asks the app nothing.
+- Digits 1 to 9 and the function keys cannot open the bar or the history: the digits paste, and Ctrl+Alt with a function key switches away from a Linux desktop.
 - Text only. No images or files.
 - `share/clippie.svg` is the logo. `share/windows/clippie.ico` is made from it (16 to 256 px), so change both together.
 - A new version number goes into both `CMakeLists.txt` and `share/arch/PKGBUILD`; `bin/package` stops when they differ.

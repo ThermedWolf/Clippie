@@ -1,5 +1,7 @@
 #include "shortcuts.h"
 
+#include "shortcut_keys.h"
+
 QString Shortcuts::problem() const {
     if (!m_problem)
         return {};
@@ -8,15 +10,16 @@ QString Shortcuts::problem() const {
         held += keyLabel(modifier) + u'+';
     QStringList shown;
     for (const QString &key : m_taken)
-        shown << held + (key == QLatin1String(DragKey) ? tr("drag") : key);
+        shown << held + (key == QLatin1String(DragKey) ? tr("drag") : keyLabel(key));
     return shown.isEmpty() ? tr(m_problem) : tr(m_problem).arg(shown.join(QStringLiteral(", ")));
 }
 
-void Shortcuts::setKeys(const QStringList &modifiers, const QString &historyKey) {
-    if (m_modifiers == modifiers && m_historyKey == historyKey)
+void Shortcuts::setKeys(const QStringList &modifiers, const QString &historyKey, const QString &barKey) {
+    if (m_modifiers == modifiers && m_historyKey == historyKey && m_barKey == barKey)
         return;
     m_modifiers = modifiers;
     m_historyKey = historyKey;
+    m_barKey = barKey;
     applyKeys();
 }
 
@@ -35,12 +38,20 @@ void Shortcuts::setCaughtArrows(Qt::Edges arrows) {
     applyArrows();
 }
 
-QString Shortcuts::keyLabel(const QString &modifier) const {
+QString Shortcuts::keyLabel(const QString &key) const {
 #ifdef Q_OS_WIN
-    if (modifier == QLatin1String("SUPER"))
+    if (key == QLatin1String("SUPER"))
         return QStringLiteral("Win");
 #endif
-    return modifier.left(1) + modifier.mid(1).toLower();
+    if (key == QLatin1String("Space"))
+        return tr("Space");
+    if (!ShortcutKeys::canonical(key).isEmpty())
+        return ShortcutKeys::label(key);
+    return key.left(1) + key.mid(1).toLower();
+}
+
+QString Shortcuts::keyName(int qtKey) const {
+    return ShortcutKeys::fromQt(qtKey);
 }
 
 void Shortcuts::setProblem(const char *problem, const QStringList &takenKeys) {

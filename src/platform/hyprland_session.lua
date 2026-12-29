@@ -194,8 +194,9 @@ local function modifiers_for(window, terminals)
 end
 
 -- options.modifiers: the keys held for every shortcut
--- options.history: the letter that opens the history
--- options.taken: which of the keys (letter, digits, "mouse:272") are in use elsewhere
+-- options.history, options.bar: the keys that open those, as { name = "Down", key = "code:116" }
+-- options.taken: which of the keys (by name, digits, "mouse:272") are in use elsewhere,
+--   with "plain Down" for an arrow key on its own
 -- options.pid: the process of Clippie
 -- options.every_drag: whether dragging copies without the keys, too
 -- options.terminals: parts of the names of terminals
@@ -222,7 +223,7 @@ function clippie.start(options)
   local function on_release(key, run) on_key(key, run, { release = true }) end
 
   for _, key in ipairs({ "Left", "Right", "Up", "Down" }) do
-    if not options.taken[key] then
+    if not options.taken["plain " .. key] then
       local bind = hl.bind(key, function()
         -- After a crash while hovering, nobody else would give the keys back.
         if is_running(options.pid) then send("arrow " .. key) else clippie.stop() end
@@ -233,7 +234,8 @@ function clippie.start(options)
     end
   end
 
-  chord(options.history, options.history, "clipboard history", function() send("history") end)
+  chord(options.history.name, options.history.key, "clipboard history", function() send("history") end)
+  chord(options.bar.name, options.bar.key, "open the bar", function() send("bar") end)
 
   -- Letters typed while the modifiers are down would act as shortcuts, so a
   -- paste is only announced once all of them are up. Digits go by key position:

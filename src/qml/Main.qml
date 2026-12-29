@@ -375,7 +375,7 @@ OverlayWindow {
     onModeChanged: {
         if (!(copyArrival.besideHistory && controller.browsing))
             copyArrival.cancel();
-        if (controller.browsing)
+        if (controller.browsing || controller.activeButton >= 0)
             keyHints.close();
     }
 
@@ -393,13 +393,14 @@ OverlayWindow {
         dock: barDock
         history: window.history
         shortcuts: window.shortcuts
+        barKey: window.settings.barKey
         historyKey: window.settings.historyKey
     }
     Connections {
         target: window.shortcuts
         function onKeysHeld(target) {
-            // The open history already shows the copies.
-            if (window.settings.showHints && !window.controller.browsing)
+            // The open history already shows the copies, and the open bar is in use.
+            if (window.settings.showHints && !window.grabsKeyboard)
                 keyHints.open(target);
         }
         function onKeysReleased() {
@@ -415,13 +416,13 @@ OverlayWindow {
         }
     }
 
-    // Clicking anywhere else closes the history. It sits one layer below the bar.
+    // Clicking anywhere else closes the history, or the buttons once the keys are on them. It sits one layer below the bar.
     OverlayWindow {
         objectName: "clickAway"
         coversScreen: true
         width: keys.Screen.width
         height: keys.Screen.height
-        visible: window.controller.browsing
+        visible: window.grabsKeyboard
         // Windows puts the newest window on top.
         onVisibleChanged: if (visible)
             window.raise()

@@ -35,6 +35,9 @@ class Settings : public QObject {
     Q_PROPERTY(bool sharePrivate READ sharePrivate WRITE setSharePrivate NOTIFY changed)
     // Whether dragging over text copies it without the keys held.
     Q_PROPERTY(bool copyEveryDrag READ copyEveryDrag WRITE setCopyEveryDrag NOTIFY changed)
+    // The key that opens the bar and the one that opens the history, together with the
+    // held ones. Named as in ShortcutKeys, and never the same.
+    Q_PROPERTY(QString barKey READ barKey WRITE setBarKey NOTIFY changed)
     Q_PROPERTY(QString historyKey READ historyKey WRITE setHistoryKey NOTIFY changed)
 
 public:
@@ -62,6 +65,8 @@ public:
     void setLanguage(const QString &language);
     QStringList modifiers() const { return m_modifiers; }
     void setModifiers(const QStringList &modifiers);
+    QString barKey() const { return m_barKey; }
+    void setBarKey(const QString &key);
     QString historyKey() const { return m_historyKey; }
     void setHistoryKey(const QString &key);
     bool discoverable() const { return m_discoverable; }
@@ -95,6 +100,7 @@ private:
     bool m_showHints = true;
     QString m_language;
     QStringList m_modifiers{QStringLiteral("CTRL"), QStringLiteral("ALT")};
+    QString m_barKey = QStringLiteral("Down");
     QString m_historyKey = QStringLiteral("V");
     bool m_discoverable = true;
     bool m_sharePrivate = false;
