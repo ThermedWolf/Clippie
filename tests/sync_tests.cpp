@@ -21,6 +21,10 @@
 
 // Two or three Clippies in one process, talking over real encrypted
 // connections on this computer. Only finding each other is done by hand.
+// For a device that comes back at another port. Windows needs seconds to find out that
+// nobody answers at the old one, and only then the new one is tried.
+constexpr int ReturnMs = 10000;
+
 class SyncTests : public QObject {
     Q_OBJECT
 
@@ -742,7 +746,7 @@ private slots:
         QCOMPARE(wiz.sync->yours()->count(), 1);
         QCOMPARE(wiz.yours(DeviceList::KindRole).toInt(), int(DeviceKind::Laptop)); // Also before it is connected.
         orko.sync->deviceFound(wiz.asFound());
-        QTRY_VERIFY(orko.connected() && wiz.connected());
+        QTRY_VERIFY_WITH_TIMEOUT(orko.connected() && wiz.connected(), ReturnMs);
         QTRY_COMPARE(wiz.copies->count(), DeviceSync::MostWaitingCopies);
         QCOMPARE(wiz.received().first(), QStringLiteral("2"));
         QVERIFY(wiz.copies->at(0).at(1).toBool());
@@ -757,7 +761,7 @@ private slots:
         orko.sync->forgetWaitingCopies();
         wiz.start();
         orko.sync->deviceFound(wiz.asFound());
-        QTRY_VERIFY(orko.connected());
+        QTRY_VERIFY_WITH_TIMEOUT(orko.connected(), ReturnMs);
         QTest::qWait(200);
         QCOMPARE(wiz.copies->count(), 0);
     }
@@ -938,7 +942,7 @@ private slots:
         orko.sync->shareFiles(*ClipFiles::fromPaths({makeFile(folder, "a.txt", "a")}));
         wiz.start();
         orko.sync->deviceFound(wiz.asFound());
-        QTRY_COMPARE(wiz.images->count(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(wiz.images->count(), 2, ReturnMs);
         QCOMPARE(wiz.images->at(0).at(0).value<ClipImage>().png, second);
         QCOMPARE(wiz.images->at(1).at(0).value<ClipImage>().png, first);
         QVERIFY(wiz.images->at(1).at(1).toBool());

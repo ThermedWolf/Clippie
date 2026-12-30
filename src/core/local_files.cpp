@@ -103,7 +103,7 @@ LocalFiles::Opened LocalFiles::openRegular(const QString &path, QFile &file) {
                                       OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
     if (handle == INVALID_HANDLE_VALUE)
         return Opened::Failed;
-    BY_HANDLE_FILE_INFORMATION found;
+    BY_HANDLE_FILE_INFORMATION found{};
     const bool isKnown = GetFileType(handle) == FILE_TYPE_DISK && GetFileInformationByHandle(handle, &found);
     if (!isKnown || found.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) {
         CloseHandle(handle);
