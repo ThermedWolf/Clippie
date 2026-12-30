@@ -25,7 +25,7 @@ OverlayWindow {
     property bool held: false
     // How many pastes still have letters on their card.
     property int leaving: 0
-    // { number, preview, isPrivate, privateLength, copiedAt } for each copy in the pop-up.
+    // { number, preview, isPrivate, privateLength, copiedAt, image, imageSize } for each copy in the pop-up.
     property var copies: []
     // The digits after those, as the user reads them: "6–9".
     property string olderDigits: ""
@@ -58,8 +58,9 @@ OverlayWindow {
         const start = card ? scene.mapFromItem(card, 0, 0, card.width, card.height) : dock.litStrip(width, height);
         const middle = Qt.point(target.x + target.width / 2 - scene.Screen.virtualX, target.y + target.height / 2 - scene.Screen.virtualY);
         const copy = history.index(index, 0);
-        // Nobody may read a private copy, so it always flies as a card.
-        if (pasteStyle === Settings.Letters && !history.data(copy, HistoryModel.IsPrivateRole)) {
+        // Nobody may read a private copy, and an image has no letters, so those fly as a card.
+        const hasLetters = !history.data(copy, HistoryModel.IsPrivateRole) && history.data(copy, HistoryModel.ImageRole) === "";
+        if (pasteStyle === Settings.Letters && hasLetters) {
             const area = card ? scene.mapFromItem(card, card.textArea) : Qt.rect(start.x + start.width / 2, start.y + start.height / 2, 0, 0);
             if (card)
                 ++leaving;
@@ -76,6 +77,7 @@ OverlayWindow {
         flights.append({
             number: number,
             preview: card ? card.preview : "",
+            image: card ? card.image : "",
             from: start,
             target: middle
         });
@@ -97,7 +99,9 @@ OverlayWindow {
                 preview: history.data(copy, HistoryModel.PreviewRole),
                 isPrivate: history.data(copy, HistoryModel.IsPrivateRole),
                 privateLength: history.data(copy, HistoryModel.PrivateLengthRole),
-                copiedAt: history.data(copy, HistoryModel.CopiedAtRole)
+                copiedAt: history.data(copy, HistoryModel.CopiedAtRole),
+                image: history.data(copy, HistoryModel.ImageRole),
+                imageSize: history.data(copy, HistoryModel.ImageSizeRole)
             });
         }
         copies = shown;
@@ -197,6 +201,8 @@ OverlayWindow {
                             isPrivate: modelData.isPrivate
                             privateLength: hints.showsPrivateLength ? modelData.privateLength : 0
                             copiedAt: modelData.copiedAt
+                            image: modelData.image
+                            imageSize: modelData.imageSize
                             width: panel.cardWidth
                             height: panel.cardHeight
                         }
@@ -206,7 +212,7 @@ OverlayWindow {
                     objectName: "hintsEmpty"
                     anchors.horizontalCenter: parent.horizontalCenter
                     visible: hints.history.count === 0
-                    text: qsTr("Nothing saved yet. Copy some text and it appears here.")
+                    text: qsTr("Nothing saved yet. What you copy appears here.")
                     textFormat: Text.PlainText
                     color: hints.tokens.text
                     font.pixelSize: hints.tokens.fontBody
@@ -256,7 +262,10 @@ OverlayWindow {
             model: flights
 
             delegate: PasteFlight {
+                required property var model
+
                 objectName: "pasteFlight"
+                image: model.image
                 tokens: hints.tokens
                 // They all take equally long, so the first one always lands first.
                 onLanded: Qt.callLater(() => flights.remove(0))

@@ -5,14 +5,19 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QSignalSpy>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTemporaryDir>
+#include <QtEndian>
 #include <QtTest>
 
 #include "bar_controller.h"
 #include "history_model.h"
 #include "chord_tracker.h"
 #include "history_store.h"
+#include "image_previews.h"
 #include "letter_places.h"
+#include "pictures.h"
 #include "release.h"
 #include "settings.h"
 #include "shortcut_keys.h"
@@ -176,6 +181,208 @@ private slots:
         QCOMPARE(cipher.decrypt(sealed), std::optional(QByteArray("text")));
         sealed[sealed.size() - 1] = char(sealed.back() ^ 1);
         QVERIFY(!cipher.decrypt(sealed));
+    }
+
+    void onlyUsableImagesAreAccepted() {
+        const auto image = ClipImage::check(Pictures::plain(1000, 100));
+        QVERIFY(image);
+        QCOMPARE(image->size, QSize(1000, 100));
+        QCOMPARE(QImage::fromData(image->preview).size(), QSize(480, 48));
+        // A small one is not blown up, and a thin one does not disappear.
+        QCOMPARE(QImage::fromData(ClipImage::check(Pictures::plain(10, 20))->preview).size(), QSize(10, 20));
+        QCOMPARE(QImage::fromData(ClipImage::check(Pictures::plain(5000, 1))->preview).size(), QSize(480, 1));
+
+        QImage picture(10, 10, QImage::Format_RGB32);
+        picture.fill(Qt::red);
+        QVERIFY(!ClipImage::check(Pictures::fileOf(picture, "jpg")));
+        QVERIFY(!ClipImage::check(Pictures::fileOf(picture, "bmp")));
+        QVERIFY(!ClipImage::check("<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/>"));
+        QVERIFY(!ClipImage::check({}));
+        const QByteArray large = Pictures::noise(200, 200, 1);
+        QVERIFY(!ClipImage::check(large.first(large.size() / 2)));
+        QVERIFY(!ClipImage::check(Pictures::plain(10, 10) + QByteArray(ClipImage::MaxBytes, 'x')));
+    }
+
+    // A few bytes that say they are an image of many gigabytes.
+    void imagesThatUnpackToGigabytesAreRefused() {
+        for (const QSize size : {QSize(60000, 60000), QSize(50'000'001, 1), QSize(0x7fffffff, 0x7fffffff)}) {
+            QByteArray png = Pictures::plain(1, 1);
+            // The size is at the start, followed by a checksum.
+            for (int i = 0; i < 4; ++i) {
+                png[16 + i] = char(size.width() >> (24 - 8 * i));
+                png[20 + i] = char(size.height() >> (24 - 8 * i));
+            }
+            const quint32 checksum = crcOf(png.sliced(12, 17));
+            for (int i = 0; i < 4; ++i)
+                png[29 + i] = char(checksum >> (24 - 8 * i));
+            QElapsedTimer time;
+            time.start();
+            QVERIFY(!ClipImage::check(png));
+            QVERIFY(time.elapsed() < 500);
+        }
+    }
+
+    static QByteArray partOf(const QByteArray &nameAndData) {
+        const auto number = [](quint32 value) {
+            QByteArray bytes(4, Qt::Uninitialized);
+            qToBigEndian(value, bytes.data());
+            return bytes;
+        };
+        return number(quint32(nameAndData.size() - 4)) + nameAndData + number(crcOf(nameAndData));
+    }
+
+    // They are compressed, so many of them in a small file would fill the memory.
+    void notesInAnImageAreNeverUnpacked() {
+        const QByteArray png = Pictures::plain(10, 10);
+        const QByteArray compressed = qCompress(QByteArray(1'000'000, 'x')).sliced(4); // Qt puts the length in front.
+        const qsizetype start = 33; // After the signature and the size.
+        QByteArray notes;
+        for (int i = 0; i < 50; ++i)
+            notes += partOf(QByteArray("zTXtnote\0\0", 10) + compressed);
+        notes += partOf(QByteArray("tEXtplace\0home", 14)) + partOf(QByteArray("iTXtplace\0\0\0\0\0home", 18));
+        const auto image = ClipImage::check(QByteArray(png).insert(start, notes));
+        QVERIFY(image);
+        QCOMPARE(image->png, png);
+        QVERIFY(QImage::fromData(image->preview).textKeys().isEmpty());
+
+        // A part that says it is longer than the file, and something behind the end.
+        QVERIFY(!ClipImage::check(QByteArray(png).insert(start, QByteArray("\xff\xff\xff\xffzTXt", 8))));
+        QCOMPARE(ClipImage::check(png + "more")->png, png);
+    }
+
+    static quint32 crcOf(const QByteArray &data) {
+        quint32 crc = 0xffffffff;
+        for (const char byte : data) {
+            crc ^= uchar(byte);
+            for (int bit = 0; bit < 8; ++bit)
+                crc = crc & 1 ? (crc >> 1) ^ 0xedb88320 : crc >> 1;
+        }
+        return ~crc;
+    }
+
+    void imagesAreSavedEncrypted() {
+        const QString path = newPath();
+        const ClipImage red = *ClipImage::check(Pictures::plain(300, 200));
+        {
+            HistoryStore store;
+            QVERIFY(store.open(path, keyOf('a')));
+            QVERIFY(store.addImage(red));
+            QVERIFY(store.add("text"));
+            QVERIFY(store.addImage(red)); // Again: it moves to the front.
+        }
+        QVERIFY(!contentOf(path).contains("IHDR"));
+        HistoryStore store;
+        QVERIFY(store.open(path, keyOf('a')));
+        const auto clips = store.recent();
+        QCOMPARE(clips.size(), 2);
+        QCOMPARE(clips.at(0).imageSize, QSize(300, 200));
+        QCOMPARE(store.image(clips.at(0).id), red.png);
+        QCOMPARE(store.imagePreview(clips.at(0).id), red.preview);
+        QCOMPARE(store.text(clips.at(0).id), QString());
+        QVERIFY(!clips.at(1).isImage());
+        QCOMPARE(store.image(clips.at(1).id), QByteArray());
+
+        ImagePreviews previews(store);
+        QCOMPARE(previews.requestImage(clips.at(0).id, nullptr, {}).size(), QSize(300, 200));
+        QVERIFY(previews.requestImage("no such copy", nullptr, {}).isNull());
+
+        HistoryModel model(store);
+        QCOMPARE(model.data(model.index(0, 0), HistoryModel::ImageRole).toString(), "image://copies/" + clips.at(0).id);
+        QCOMPARE(model.data(model.index(1, 0), HistoryModel::ImageRole).toString(), QString());
+        model.moveToFront(1);
+        QCOMPARE(model.textAt(0), QStringLiteral("text"));
+        QCOMPARE(model.imageAt(1), red.png);
+        QCOMPARE(model.imageAt(0), QByteArray());
+    }
+
+    void withoutAKeyImagesAreNotSaved() {
+        HistoryStore store;
+        QVERIFY(store.open(newPath()));
+        QVERIFY(!store.keepsImages());
+        const ClipImage image = *ClipImage::check(Pictures::plain(10, 10));
+        QVERIFY(!store.addImage(image));
+        HistoryModel model(store);
+        model.addImage(image);
+        QVERIFY(!model.problem().isEmpty());
+        QCOMPARE(model.count(), 0);
+        model.add("text");
+        QCOMPARE(model.problem(), QString());
+        QCOMPARE(model.count(), 1);
+    }
+
+    static void changeFile(const QString &path, const QStringList &statements) {
+        {
+            auto database = QSqlDatabase::addDatabase("QSQLITE", "change");
+            database.setDatabaseName(path);
+            QVERIFY(database.open());
+            for (const QString &statement : statements) {
+                QSqlQuery query(database);
+                QVERIFY(query.exec(statement));
+            }
+        }
+        QSqlDatabase::removeDatabase("change");
+    }
+
+    void anImageMovedToAnotherCopyDoesNotOpen() {
+        const QString path = newPath();
+        {
+            HistoryStore store;
+            QVERIFY(store.open(path, keyOf('a')));
+            QVERIFY(store.addImage(*ClipImage::check(Pictures::plain(10, 10, Qt::red))));
+            QVERIFY(store.addImage(*ClipImage::check(Pictures::plain(10, 10, Qt::blue))));
+        }
+        changeFile(path, {"UPDATE images SET picture = (SELECT picture FROM images LIMIT 1), preview = picture"});
+        HistoryStore store;
+        QVERIFY(store.open(path, keyOf('a')));
+        const auto clips = store.recent();
+        QCOMPARE(int(store.image(clips.at(0).id).isEmpty()) + int(store.image(clips.at(1).id).isEmpty()), 1);
+        QVERIFY(store.imagePreview(clips.at(0).id).isEmpty() && store.imagePreview(clips.at(1).id).isEmpty());
+    }
+
+    void anEarlierEncryptedHistoryGetsRoomForImages() {
+        const QString path = newPath();
+        {
+            HistoryStore store;
+            QVERIFY(store.open(path, keyOf('a')));
+            QVERIFY(store.add("written before"));
+        }
+        // As Clippie 1.0.1 left it.
+        changeFile(path, {"DROP TRIGGER image_goes_with_clip", "DROP TABLE images", "PRAGMA user_version = 2"});
+        for (int start = 1; start <= 2; ++start) {
+            HistoryStore store;
+            QVERIFY(store.open(path, keyOf('a')));
+            QVERIFY(store.keepsImages());
+            QCOMPARE(store.recent().constLast().preview, QStringLiteral("written before"));
+            QVERIFY(store.addImage(*ClipImage::check(Pictures::plain(10, 10))));
+            QCOMPARE(store.recent().size(), 2);
+        }
+    }
+
+    void theOldestImagesMakeRoomAndTheFileShrinks() {
+        constexpr qint64 Limit = 1024 * 1024;
+        const QString path = newPath();
+        HistoryStore store(Limit);
+        QVERIFY(store.open(path, keyOf('a')));
+        QVERIFY(store.add("oldest text"));
+        QStringList ids;
+        for (quint32 i = 0; i < 4; ++i) {
+            QVERIFY(store.addImage(*ClipImage::check(Pictures::noise(300, 300, i)))); // About 360 KB with its preview.
+            ids << store.recent().constFirst().id;
+        }
+        const auto clips = store.recent();
+        QCOMPARE(clips.constLast().preview, QStringLiteral("oldest text"));
+        QCOMPARE(clips.constFirst().id, ids.constLast());
+        QVERIFY(clips.size() >= 2 && clips.size() < 5);
+        QVERIFY(store.image(ids.constFirst()).isEmpty());
+        QVERIFY(QFileInfo(path).size() < Limit + 100 * 1024);
+
+        // One that is too large on its own still stays, as the newest copy.
+        QVERIFY(store.addImage(*ClipImage::check(Pictures::noise(700, 700, 9))));
+        QCOMPARE(store.recent().size(), 1);
+        const QString large = store.recent().constFirst().id;
+        QVERIFY(store.removeUntil(QDateTime::currentDateTime().addDays(1)));
+        QVERIFY(store.image(large).isEmpty());
+        QVERIFY(QFileInfo(path).size() < 100 * 1024);
     }
 
     void onlyTheOwnerCanReadTheFile() {

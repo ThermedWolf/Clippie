@@ -2,13 +2,14 @@
 
 # Clippie
 
-A clipboard manager for Linux, Windows and Android: a thin bar at the edge of your screen that keeps every text you copy within reach, on all your devices.
+A clipboard manager for Linux, Windows and Android: a thin bar at the edge of your screen that keeps the texts and images you copy within reach. Texts also appear on all your devices.
 
 Everything below works on Hyprland, Windows and Ubuntu, with a few [differences on Ubuntu](#ubuntu). The [Android app](#on-your-phone) works a little differently.
 
 ## What works now
 
 - Every text you copy is saved, up to 500 copies. Copying the same text again moves it to the front.
+- Copied images, such as screenshots, are saved as well, with a small preview. An image can be up to 25 MB and 50 megapixels. The whole history takes up to 1 GB; after that the oldest images are removed first. Images stay on the computer where you copied them for now, and the Android app keeps only text. Hidden notes in an image, such as the name of the program that made it, are not kept.
 - Hover the bar for its buttons: History, Pause saving, Clear history (with undo) and Settings.
 - Browse your copies in one row or a larger grid, and paste one into the app you were using.
 - Hold `Ctrl+Alt` and drag over text to copy it. A light in your highlight color moves over the bar until you let go, and then the letters fly up from the text and the bar eats them one by one. The settings can make every drag over text copy, without holding the keys; that is off by default.
@@ -35,7 +36,7 @@ These are the default shortcuts. The keys you hold and the keys that open the ba
 | `←` / `→` | Select a newer or older copy |
 | `↓` | Show more copies, then move down |
 | `↑` | Move up, back to one row, then close |
-| `Enter` or click | Paste the selected text |
+| `Enter` or click | Paste the selected copy |
 | `Esc` or click elsewhere | Close |
 
 With the pointer on the bar, `←` and `→` move along its buttons, `↓` opens the history or the settings, and `Enter` presses the button. Everything else you type still goes to your app until you press one of those arrows. Opened with its shortcut, the bar takes the keyboard at once, and `Esc`, the shortcut again or a click elsewhere closes it.
@@ -182,7 +183,7 @@ The Android app looks when you open it. It only downloads the new version: tap t
 
 ## Your data
 
-Copies go only to the devices you added yourself, directly and encrypted, without a server in between. On each device the history is saved encrypted in `~/.local/share/clippie/history.db`, which only your user account can read. On Linux its key is in your keyring (GNOME Keyring, KWallet or another Secret Service), and on Windows in `history.key` beside it, locked to your Windows account. Without a keyring the history is saved unencrypted. Encryption protects a copy of the file, not against programs that run as you. If the key is lost, the history cannot be read any more, and new copies are not saved: quit Clippie and remove `history.db` to start again, on Windows together with `history.key`. The key that identifies the device is beside it in `device.pem`; don't copy that file to another device.
+Copies go only to the devices you added yourself, directly and encrypted, without a server in between. On each device the history is saved encrypted in `~/.local/share/clippie/history.db`, which only your user account can read. On Linux its key is in your keyring (GNOME Keyring, KWallet or another Secret Service), and on Windows in `history.key` beside it, locked to your Windows account. Without a keyring the texts are saved unencrypted, and images are not saved at all. Encryption protects a copy of the file, not against programs that run as you. If the key is lost, the history cannot be read any more, and new copies are not saved: quit Clippie and remove `history.db` to start again, on Windows together with `history.key`. The key that identifies the device is beside it in `device.pem`; don't copy that file to another device.
 
 While **Let other devices find this one** is on, anyone on your network can see the name of your computer, whether it is a laptop or a desktop, where its bar is and its highlight color, in their Clippie. With it off, only your own devices and one you are adding get that name. With no devices of your own either, Clippie uses the network only while you search for devices in the settings, and to look for [updates](#updates). GitHub then sees your IP address, but nothing about you or your copies.
 
@@ -216,6 +217,7 @@ gh secret set CLIPPIE_ANDROID_PASSWORD --repo ThermedWolf/Clippie < ~/.local/sha
 5. **Device sync** (done)
 6. **Android** (done)
 7. **Ubuntu** (done)
+8. **Images and files**: images on Linux and Windows (done), then files, sharing them between computers, and Android
 
 ## License
 

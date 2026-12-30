@@ -30,6 +30,7 @@ public:
     void paste(const QString &text);
     // Never typed, and marked as private on the clipboard, which it leaves by itself.
     void pastePrivate(const QString &text);
+    void pasteImage(const QByteArray &png);
 
     static bool isOneShortLine(const QString &text);
     // Milliseconds between letters; long texts go faster so none takes over a second.
@@ -40,18 +41,20 @@ signals:
     void problemChanged();
 
 protected:
-    // Calls finish() once `text` has arrived or cannot.
+    // Calls finish() once `text` has arrived or cannot. For an image it is empty, and
+    // placeOnClipboard() places the image.
     virtual void deliver(const QString &text) = 0;
     // `problem` is English text marked with QT_TR_NOOP, or null when it worked.
     void finish(const char *problem = nullptr);
 
     void placeOnClipboard(const QString &text);
-    bool typingAnimated() const { return m_typingAnimated && !m_current.isPrivate; }
+    bool typingAnimated() const { return m_typingAnimated && !m_current.isPrivate && m_current.image.isEmpty(); }
 
 private:
     struct Paste {
         QString text;
         bool isPrivate = false;
+        QByteArray image = {};
     };
     void enqueue(const Paste &paste);
     void startNext();

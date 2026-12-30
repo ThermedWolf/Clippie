@@ -22,7 +22,12 @@ Commands and architecture are in `CLAUDE.md`.
 - Where the letters of a copy start is a guess from the dragged area (`LetterPlaces`), the same on every system. Asking the app would be exact, but only possible on Windows, and has the cost described below.
 - The animation of a paste may ask an app only where the text cursor or field is, never what it contains. Hyprland aims at the middle of the window: finding the field there means turning on the accessibility of every app, which can slow them down. On Windows, asking may turn it on in Chromium apps only, and `WindowsField` first tries the text cursor of Windows itself, which asks the app nothing.
 - Digits 1 to 9 and the function keys cannot open the bar or the history: the digits paste, and Ctrl+Alt with a function key switches away from a Linux desktop.
-- Text only. No images or files.
+- Text and images. Files come next, and the Android app and the sync are still text only. An image never goes to a device that does not know them.
+- Limits: an image is at most 25 MB as a PNG and 50 megapixels, and the saved history 1 GB. Beyond that the oldest images go first, and never the newest copy.
+- Everything on the clipboard comes from an app that may be hostile. Say how much you want before you read, never on the main thread on Linux, and read nothing that is not needed: `CopyReader` decides that for every system.
+- Images: only PNG, checked by `ClipImage` before anything else decodes them. Every app offers PNG, and each other format is one more decoder to attack. Never let Qt guess the format. `ClipImage` also takes out the notes in a PNG, which are compressed: a file of 680 KB took 1.2 GB of memory. So a pasted image has no notes any more.
+- Images marked as private are ignored: not kept, not shown, not shared.
+- Images are only saved encrypted. Without a keyring text is still saved readable, but a screenshot can show anything, so then images are not saved and the bar says so.
 - The saved history is encrypted. Without a keyring, or a working Keystore on Android, it stays readable rather than being lost, and an encrypted history whose key cannot be read is left untouched: never make a new key for it, or write readable text into it.
 - `share/clippie.svg` is the logo. `share/windows/clippie.ico` is made from it (16 to 256 px), so change both together.
 - A new version number goes into both `CMakeLists.txt` (which the Ubuntu package uses too) and `share/arch/PKGBUILD`; `bin/package` stops when they differ.
@@ -55,6 +60,8 @@ Commands and architecture are in `CLAUDE.md`.
 
 ## Traps
 
+- `KSystemClipboard` and `QClipboard::mimeData` read on the main thread and without any limit, and `imageData()` decodes whatever format the other app names. On Linux Clippie therefore only writes with them, and reads with `WaylandClipboard` or `X11Clipboard`. `tests/fake_wayland.h` and `fake_x11.h` send copies without an end.
+- SQLite frees pages one step at a time with `incremental_vacuum`, and `QSqlQuery` takes only one step. The history uses `auto_vacuum = FULL`, which needs nothing.
 - The content of a window that shows for the first time has no size yet. An animation that starts right then must take the size of the window itself, or it starts at the wrong place.
 - No answer from the running Clippie does not mean that none runs: on Windows a command only arrives once its main thread reads it. Only the lock file (`SingleInstance::becomeFirst`) decides whether a launch may start.
 - A crash report contains the private copies, so on Linux `main.cpp` sets `RLIMIT_CORE` to 1. To debug a crash, take that out of your own build. `PR_SET_DUMPABLE` is no replacement: the desktop portal then refuses Clippie.

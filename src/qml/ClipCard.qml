@@ -1,6 +1,6 @@
 import QtQuick
 
-// One copy: the start of its text and when it was copied. A private one stays hidden.
+// One copy: the start of its text or its image, and when it was copied. A private one stays hidden.
 Rectangle {
     id: card
 
@@ -9,6 +9,9 @@ Rectangle {
     required property date copiedAt
     required property bool isPrivate
     required property int privateLength
+    // Where to load it from, or empty for text.
+    required property string image
+    required property size imageSize
     property bool showsLength: true
     required property bool selected
 
@@ -20,7 +23,11 @@ Rectangle {
     border.color: selected ? tokens.accent : tokens.border
 
     Accessible.role: Accessible.ListItem
-    Accessible.name: isPrivate ? qsTr("Private copy") + ", " + details.text : preview
+    Accessible.name: {
+        if (image !== "")
+            return qsTr("Image") + ", " + details.text;
+        return isPrivate ? qsTr("Private copy") + ", " + details.text : preview;
+    }
     Accessible.selected: selected
     Accessible.onPressAction: card.clicked()
 
@@ -53,6 +60,21 @@ Rectangle {
         clip: true
     }
 
+    ImagePreview {
+        objectName: "imagePreview"
+        anchors {
+            left: parent.left
+            right: parent.right
+            top: parent.top
+            bottom: details.top
+            margins: card.tokens.spaceMedium
+            leftMargin: card.tokens.spaceLarge
+            rightMargin: card.tokens.spaceLarge
+            bottomMargin: card.tokens.spaceSmall
+        }
+        source: card.image
+    }
+
     CopyDetails {
         id: details
         objectName: "copyDetails"
@@ -66,6 +88,7 @@ Rectangle {
         }
         tokens: card.tokens
         copiedAt: card.copiedAt
+        imageSize: card.imageSize
         length: card.isPrivate && card.showsLength ? card.privateLength : 0
     }
 

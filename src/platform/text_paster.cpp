@@ -19,15 +19,21 @@ void TextPaster::pastePrivate(const QString &text) {
     enqueue({.text = text, .isPrivate = true});
 }
 
+void TextPaster::pasteImage(const QByteArray &png) {
+    enqueue({.text = {}, .image = png});
+}
+
 void TextPaster::placeOnClipboard(const QString &text) {
-    if (m_current.isPrivate)
+    if (!m_current.image.isEmpty())
+        m_clipboard.setImage(m_current.image);
+    else if (m_current.isPrivate)
         m_clipboard.setPrivateText(text);
     else
         m_clipboard.setTextWithoutSaving(text);
 }
 
 void TextPaster::enqueue(const Paste &paste) {
-    if (paste.text.isEmpty())
+    if (paste.text.isEmpty() && paste.image.isEmpty())
         return;
     m_queue.enqueue(paste);
     if (!m_busy)

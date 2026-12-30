@@ -12,8 +12,11 @@ Rectangle {
     property date copiedAt
     // Of a private copy, or 0 to leave it out.
     property int privateLength: 0
+    // Where to load it from, or empty for text.
+    property string image: ""
+    property size imageSize
 
-    readonly property bool numberOnly: preview === "" && !isPrivate
+    readonly property bool numberOnly: preview === "" && !isPrivate && image === ""
     // The part of the preview that fits, about, and where it is on this card: from the
     // middle of the first row to that of the last one.
     readonly property string shownText: label.truncated ? preview.slice(0, label.lineCount * Math.round(2 * label.width / label.font.pixelSize)) : preview
@@ -27,7 +30,11 @@ Rectangle {
     clip: true
 
     Accessible.role: Accessible.ListItem
-    Accessible.name: number + ". " + (isPrivate ? qsTr("Private copy") + ", " + details.text : preview)
+    Accessible.name: {
+        if (image !== "")
+            return number + ". " + qsTr("Image") + ", " + details.text;
+        return number + ". " + (isPrivate ? qsTr("Private copy") + ", " + details.text : preview);
+    }
 
     KeyCap {
         id: cap
@@ -45,6 +52,17 @@ Rectangle {
         visible: card.isPrivate
         tokens: card.tokens
     }
+    ImagePreview {
+        objectName: "imagePreview"
+        anchors {
+            left: cap.right
+            right: parent.right
+            top: parent.top
+            bottom: parent.bottom
+            margins: card.tokens.spaceMedium
+        }
+        source: card.image
+    }
     CopyDetails {
         id: details
         objectName: "copyDetails"
@@ -57,6 +75,7 @@ Rectangle {
         visible: card.isPrivate
         tokens: card.tokens
         copiedAt: card.copiedAt
+        imageSize: card.imageSize
         length: card.privateLength
     }
     Text {

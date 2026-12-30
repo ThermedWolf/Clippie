@@ -14,6 +14,7 @@
 #include "core/bar_controller.h"
 #include "core/history_model.h"
 #include "core/history_store.h"
+#include "core/image_previews.h"
 #include "core/settings.h"
 #include "core/theme.h"
 #include "core/translator.h"
@@ -247,6 +248,10 @@ int main(int argc, char *argv[]) {
     QObject::connect(&history, &HistoryModel::countChanged, &bar, [&] { bar.setClipCount(history.count()); });
     QObject::connect(&clipboard, &ClipboardMonitor::textCopied, &history, &HistoryModel::add);
     QObject::connect(&clipboard, &ClipboardMonitor::textCopied, &devices, &DeviceSync::share);
+    QObject::connect(&clipboard, &ClipboardMonitor::imageCopied, &history, &HistoryModel::addImage);
+    QObject::connect(&clipboard, &ClipboardMonitor::imageRefused, &history, [&] {
+        history.setProblem(QT_TRANSLATE_NOOP("HistoryModel", "Your last image was not saved. It is too large or damaged."));
+    });
     QObject::connect(&devices, &DeviceSync::copyReceived, &history, [&](const QString &text, bool late) {
         if (clipboard.paused())
             return;
@@ -293,7 +298,15 @@ int main(int argc, char *argv[]) {
                 paster.paste(text);
         });
     };
+    const auto pasteImageAfter = [&paster](int delay, const QByteArray &png) {
+        QTimer::singleShot(delay, &paster, [&paster, png] { paster.pasteImage(png); });
+    };
     QObject::connect(&bar, &BarController::chosen, &clipboard, [&](int index) {
+        if (const QByteArray image = history.imageAt(index); !image.isEmpty()) {
+            history.moveToFront(index);
+            pasteImageAfter(FocusReturnMs, image);
+            return;
+        }
         const QString text = history.textAt(index);
         const bool isPrivate = history.isPrivateAt(index);
         if (text.isEmpty())
@@ -306,11 +319,15 @@ int main(int argc, char *argv[]) {
         pasteAfter(FocusReturnMs, text, isPrivate);
     });
     QObject::connect(&shortcuts, &Shortcuts::pasteRequested, &paster, [&](int index) {
+        const QByteArray image = history.imageAt(index);
         const QString text = history.textAt(index);
         const bool isPrivate = history.isPrivateAt(index);
         const int delay = bar.browsing() ? FocusReturnMs : 0;
         bar.close();
-        pasteAfter(delay, text, isPrivate);
+        if (image.isEmpty())
+            pasteAfter(delay, text, isPrivate);
+        else
+            pasteImageAfter(delay, image);
     });
     QObject::connect(&bar, &BarController::modeChanged, &shortcuts,
                      [&] { shortcuts.setCaughtArrows(bar.mode() == BarController::Buttons ? bar.usedArrows() : Qt::Edges()); });
@@ -330,6 +347,7 @@ int main(int argc, char *argv[]) {
     });
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QLatin1StringView(ImagePreviews::Name), new ImagePreviews(store)); // The engine owns it.
     engine.setInitialProperties({
         {"history", QVariant::fromValue(&history)},
         {"controller", QVariant::fromValue(&bar)},

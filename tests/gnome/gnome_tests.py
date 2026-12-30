@@ -246,6 +246,7 @@ def the_bar_works_on_a_scaled_screen():
 
 
 def copies_are_saved():
+    copy(keys, "long " * 20000)  # It comes in several parts.
     copy(keys, "older copy")
     copy(keys, "two\nlines")
     copy(keys, "newest é€")

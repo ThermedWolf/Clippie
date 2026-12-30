@@ -151,7 +151,7 @@ void HyprlandPaster::pasteThroughClipboard(const QString &text, bool terminal) {
         const QString keys = terminal ? QStringLiteral("CTRL SHIFT") : QStringLiteral("CTRL");
         const QString script = QString::fromLatin1(PasteScript).arg(QString::fromLatin1(m_window), keys);
         Hyprctl::run(this, m_session.hyprctl, {"eval", script}, [this](bool pasted, const QByteArray &) {
-            finish(pasted ? nullptr : QT_TR_NOOP("The text could not be pasted. It is on your clipboard."));
+            finish(pasted ? nullptr : QT_TR_NOOP("The copy could not be pasted. It is on your clipboard."));
         });
     });
 }

@@ -1,6 +1,6 @@
 import QtQuick
 
-// When a copy was made, and for a private one how long it is.
+// When a copy was made, for a private one how long it is, and for an image how large.
 Text {
     id: details
 
@@ -8,6 +8,8 @@ Text {
     required property date copiedAt
     // In characters, or 0 to leave it out.
     property int length: 0
+    // Of an image, in pixels.
+    property size imageSize
 
     readonly property string moment: {
         const isToday = copiedAt.toDateString() === new Date().toDateString();
@@ -16,7 +18,11 @@ Text {
     readonly property string lengthText: length === 1 ? qsTr("1 character") : qsTr("%1 characters").arg(length)
 
     textFormat: Text.PlainText
-    text: length > 0 ? lengthText + " · " + moment : moment
+    text: {
+        if (imageSize.width > 0)
+            return imageSize.width + " × " + imageSize.height + " · " + moment;
+        return length > 0 ? lengthText + " · " + moment : moment;
+    }
     color: tokens.textMuted
     font.pixelSize: tokens.fontMeta
     elide: Text.ElideRight

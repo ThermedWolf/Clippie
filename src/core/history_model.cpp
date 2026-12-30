@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "image_previews.h"
+
 HistoryModel::HistoryModel(HistoryStore &store, int undoWindowMs, QObject *parent)
     : QAbstractListModel(parent), m_store(store) {
     m_undoWindow.setSingleShot(true);
@@ -34,6 +36,10 @@ QVariant HistoryModel::data(const QModelIndex &index, int role) const {
         return clip.isPrivate;
     case PrivateLengthRole:
         return clip.privateLength;
+    case ImageRole:
+        return clip.isImage() ? ImagePreviews::urlOf(clip.id) : QString();
+    case ImageSizeRole:
+        return clip.imageSize;
     default:
         return {};
     }
@@ -43,7 +49,9 @@ QHash<int, QByteArray> HistoryModel::roleNames() const {
     return {{PreviewRole, "preview"},
             {CopiedAtRole, "copiedAt"},
             {IsPrivateRole, "isPrivate"},
-            {PrivateLengthRole, "privateLength"}};
+            {PrivateLengthRole, "privateLength"},
+            {ImageRole, "image"},
+            {ImageSizeRole, "imageSize"}};
 }
 
 void HistoryModel::setProblem(const char *problem) {
@@ -54,7 +62,24 @@ void HistoryModel::setProblem(const char *problem) {
 }
 
 void HistoryModel::add(const QString &text) {
-    const bool saved = m_store.add(text, newestPrivateOrCleared());
+    finishAdding(m_store.add(text, newestPrivateOrCleared()));
+}
+
+void HistoryModel::addImage(const ClipImage &image) {
+    if (!m_store.keepsImages()) {
+        setProblem(QT_TR_NOOP("Your last image was not saved. Images are kept only while the history is encrypted."));
+        return;
+    }
+    finishAdding(m_store.addImage(image, newestPrivateOrCleared()));
+}
+
+void HistoryModel::moveToFront(int row) {
+    if (row < 0 || row >= count() || m_clips.at(row).isPrivate)
+        return;
+    finishAdding(m_store.moveToFront(m_clips.at(row).id, newestPrivateOrCleared()));
+}
+
+void HistoryModel::finishAdding(bool saved) {
     setProblem(saved ? nullptr : QT_TR_NOOP("Your last copy could not be saved."));
     if (!saved)
         return;
@@ -85,6 +110,11 @@ QString HistoryModel::textAt(int row) const {
         return {};
     const ClipSummary &clip = m_clips.at(row);
     return clip.isPrivate ? m_private.text(clip.id) : m_store.text(clip.id);
+}
+
+QByteArray HistoryModel::imageAt(int row) const {
+    const bool isImage = row >= 0 && row < count() && m_clips.at(row).isImage();
+    return isImage ? m_store.image(m_clips.at(row).id) : QByteArray();
 }
 
 bool HistoryModel::isPrivateAt(int row) const {

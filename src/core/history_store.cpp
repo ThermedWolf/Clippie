@@ -9,9 +9,10 @@
 
 namespace {
 
-// Version 1 holds readable text, version 2 encrypted text.
+// Version 1 holds readable text, version 2 encrypted text, and version 3 images as well.
 constexpr int PlainVersion = 1;
 constexpr int EncryptedVersion = 2;
+constexpr int ImagesVersion = 3;
 // Saved encrypted, to tell that a key is the one of this history.
 const QByteArray KeyCheck = QByteArrayLiteral("clippie history");
 
@@ -23,9 +24,15 @@ QString previewOf(const QString &text) {
     return text.first(length).trimmed();
 }
 
+// Ties what is encrypted to its own row and column.
+QByteArray labelOf(const QString &id, const char *column) {
+    return id.toUtf8() + '/' + column;
+}
+
 } // namespace
 
-HistoryStore::HistoryStore() : m_connection(QUuid::createUuid().toString()) {}
+HistoryStore::HistoryStore(qint64 maxTotalBytes)
+    : m_connection(QUuid::createUuid().toString()), m_maxTotalBytes(maxTotalBytes) {}
 
 HistoryStore::~HistoryStore() {
     m_database.close();
@@ -69,12 +76,17 @@ bool HistoryStore::createSchema(const KeySource &keys) {
         return false;
     const int version = query.value(0).toInt();
     query.finish();
-    if (version > EncryptedVersion) {
+    if (version > ImagesVersion) {
         m_lastError = QStringLiteral("history was written by a newer Clippie");
         return false;
     }
-    if (version == EncryptedVersion)
-        return unlock(keys);
+    if (version >= EncryptedVersion) {
+        if (!unlock(keys))
+            return false;
+        // Text can still be saved when there is no room to add the images.
+        m_keepsImages = version == ImagesVersion || addImageTable();
+        return true;
+    }
 
     if (version < PlainVersion) {
         const QStringList statements{
@@ -96,7 +108,10 @@ bool HistoryStore::createSchema(const KeySource &keys) {
             qWarning("history: no key could be stored, so the history is not encrypted");
         return true;
     }
-    return encrypt(HistoryCipher(*key));
+    if (!encrypt(HistoryCipher(*key)))
+        return false;
+    m_keepsImages = addImageTable();
+    return true;
 }
 
 bool HistoryStore::unlock(const KeySource &keys) {
@@ -164,6 +179,36 @@ bool HistoryStore::encryptRows(const HistoryCipher &cipher) {
         && execute(QStringLiteral("PRAGMA user_version = %1").arg(EncryptedVersion), "mark history encrypted");
 }
 
+// An older Clippie would show images as empty copies, so it must not open this.
+bool HistoryStore::addImageTable() {
+    if (!m_database.transaction()) {
+        m_lastError = m_database.lastError().text();
+        return false;
+    }
+    const QStringList statements{
+        QStringLiteral("CREATE TABLE images (id TEXT PRIMARY KEY, picture BLOB NOT NULL, preview BLOB NOT NULL,"
+                       " width INTEGER NOT NULL, height INTEGER NOT NULL)"),
+        QStringLiteral("CREATE TRIGGER image_goes_with_clip AFTER DELETE ON clips"
+                       " BEGIN DELETE FROM images WHERE id = old.id; END"),
+        QStringLiteral("PRAGMA user_version = %1").arg(ImagesVersion),
+    };
+    for (const QString &statement : statements) {
+        if (!execute(statement, "add images")) {
+            m_database.rollback();
+            return false;
+        }
+    }
+    if (!m_database.commit()) {
+        m_lastError = m_database.lastError().text();
+        m_database.rollback();
+        return false;
+    }
+    // Makes the file shrink again when images are deleted. It only counts after a VACUUM.
+    if (execute(QStringLiteral("PRAGMA auto_vacuum = FULL"), "let the history shrink"))
+        execute(QStringLiteral("VACUUM"), "compact history");
+    return true;
+}
+
 QByteArray HistoryStore::hashOf(const QString &text) const {
     return m_cipher ? m_cipher->hash(text.toUtf8())
                     : QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256);
@@ -197,21 +242,119 @@ bool HistoryStore::add(const QString &text, const QDateTime &after) {
     insert.addBindValue(stored);
     insert.addBindValue(hashOf(text));
     insert.addBindValue(copiedAt.toMSecsSinceEpoch());
-    if (!run(insert, "save copy"))
-        return false;
+    return run(insert, "save copy") && trim();
+}
 
-    QSqlQuery trim(m_database);
-    trim.prepare(QStringLiteral("DELETE FROM clips WHERE id NOT IN"
-                                " (SELECT id FROM clips ORDER BY copied_at DESC LIMIT ?)"));
-    trim.addBindValue(MaxClips);
-    return run(trim, "trim history");
+bool HistoryStore::addImage(const ClipImage &image, const QDateTime &after) {
+    if (!m_keepsImages) {
+        m_lastError = QStringLiteral("images are only saved encrypted");
+        return false;
+    }
+    const QByteArray hash = m_cipher->hash(image.png);
+    if (const auto id = idOf(hash))
+        return moveToFront(*id, after);
+
+    if (!m_database.transaction()) {
+        m_lastError = m_database.lastError().text();
+        return false;
+    }
+    if (!insertImage(image, hash, momentAfter(std::max(newestCopy(), after))) || !m_database.commit()) {
+        m_database.rollback();
+        return false;
+    }
+    return trim();
+}
+
+bool HistoryStore::insertImage(const ClipImage &image, const QByteArray &hash, const QDateTime &copiedAt) {
+    const QString id = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
+    const QByteArray noText = m_cipher->encrypt({});
+    const QByteArray picture = m_cipher->encrypt(image.png, labelOf(id, "picture"));
+    const QByteArray preview = m_cipher->encrypt(image.preview, labelOf(id, "preview"));
+    if (noText.isEmpty() || picture.isEmpty() || preview.isEmpty()) {
+        m_lastError = QStringLiteral("cannot encrypt the image");
+        return false;
+    }
+    QSqlQuery clip(m_database);
+    clip.prepare(QStringLiteral("INSERT INTO clips (id, text, hash, copied_at) VALUES (?, ?, ?, ?)"));
+    clip.addBindValue(id);
+    clip.addBindValue(noText);
+    clip.addBindValue(hash);
+    clip.addBindValue(copiedAt.toMSecsSinceEpoch());
+    QSqlQuery pictures(m_database);
+    pictures.prepare(QStringLiteral("INSERT INTO images (id, picture, preview, width, height) VALUES (?, ?, ?, ?, ?)"));
+    pictures.addBindValue(id);
+    pictures.addBindValue(picture);
+    pictures.addBindValue(preview);
+    pictures.addBindValue(image.size.width());
+    pictures.addBindValue(image.size.height());
+    return run(clip, "save image") && run(pictures, "save image");
+}
+
+std::optional<QString> HistoryStore::idOf(const QByteArray &hash) const {
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral("SELECT id FROM clips WHERE hash = ?"));
+    query.addBindValue(hash);
+    if (!run(query, "look for copy") || !query.next())
+        return std::nullopt;
+    return query.value(0).toString();
+}
+
+bool HistoryStore::moveToFront(const QString &id, const QDateTime &after) {
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral("UPDATE clips SET copied_at = ? WHERE id = ?"));
+    query.addBindValue(momentAfter(std::max(newestCopy(), after)).toMSecsSinceEpoch());
+    query.addBindValue(id);
+    return run(query, "move copy");
+}
+
+bool HistoryStore::trim() {
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral("DELETE FROM clips WHERE id NOT IN"
+                                 " (SELECT id FROM clips ORDER BY copied_at DESC LIMIT ?)"));
+    query.addBindValue(MaxClips);
+    if (!run(query, "trim history"))
+        return false;
+    return !m_keepsImages || trimToTotal();
+}
+
+// The oldest images go first, then the oldest texts, but never the newest copy.
+bool HistoryStore::trimToTotal() {
+    for (;;) {
+        const std::optional<qint64> total = totalBytes();
+        if (!total)
+            return false;
+        if (*total <= m_maxTotalBytes)
+            return true;
+        QSqlQuery query(m_database);
+        query.prepare(QStringLiteral("DELETE FROM clips WHERE id = (SELECT clips.id FROM clips"
+                                     " LEFT JOIN images ON images.id = clips.id"
+                                     " WHERE copied_at < (SELECT max(copied_at) FROM clips)"
+                                     " ORDER BY images.id IS NULL, copied_at LIMIT 1)"));
+        if (!run(query, "trim history"))
+            return false;
+        if (query.numRowsAffected() < 1)
+            return true;
+    }
+}
+
+// SQLite knows the length of a blob without reading it.
+std::optional<qint64> HistoryStore::totalBytes() const {
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral("SELECT (SELECT coalesce(sum(length(text)), 0) FROM clips)"
+                                 " + (SELECT coalesce(sum(length(picture) + length(preview)), 0) FROM images)"));
+    if (!run(query, "measure history") || !query.next())
+        return std::nullopt;
+    return query.value(0).toLongLong();
 }
 
 QList<ClipSummary> HistoryStore::recent(const QDateTime &cutoff) const {
     QSqlQuery query(m_database);
     query.setForwardOnly(true);
-    query.prepare(QStringLiteral("SELECT id, text, copied_at FROM clips"
-                                 " WHERE copied_at > ? ORDER BY copied_at DESC"));
+    query.prepare(m_keepsImages ? QStringLiteral("SELECT clips.id, text, copied_at, width, height FROM clips"
+                                                 " LEFT JOIN images ON images.id = clips.id"
+                                                 " WHERE copied_at > ? ORDER BY copied_at DESC")
+                                : QStringLiteral("SELECT id, text, copied_at FROM clips"
+                                                 " WHERE copied_at > ? ORDER BY copied_at DESC"));
     query.addBindValue(cutoff.isValid() ? cutoff.toMSecsSinceEpoch() : qint64(-1));
     QList<ClipSummary> clips;
     if (!run(query, "read history"))
@@ -220,8 +363,11 @@ QList<ClipSummary> HistoryStore::recent(const QDateTime &cutoff) const {
         const std::optional<QString> text = readText(query.value(1));
         if (!text)
             continue;
-        clips.append({query.value(0).toString(), previewOf(*text),
-                      QDateTime::fromMSecsSinceEpoch(query.value(2).toLongLong())});
+        ClipSummary clip{query.value(0).toString(), previewOf(*text),
+                         QDateTime::fromMSecsSinceEpoch(query.value(2).toLongLong())};
+        if (m_keepsImages && !query.isNull(3))
+            clip.imageSize = {query.value(3).toInt(), query.value(4).toInt()};
+        clips.append(clip);
     }
     return clips;
 }
@@ -233,6 +379,25 @@ QString HistoryStore::text(const QString &id) const {
     if (!run(query, "read copy") || !query.next())
         return {};
     return readText(query.value(0)).value_or(QString());
+}
+
+QByteArray HistoryStore::image(const QString &id) const {
+    return readImage(id, "picture");
+}
+
+QByteArray HistoryStore::imagePreview(const QString &id) const {
+    return readImage(id, "preview");
+}
+
+QByteArray HistoryStore::readImage(const QString &id, const char *column) const {
+    if (!m_keepsImages)
+        return {};
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral("SELECT %1 FROM images WHERE id = ?").arg(QLatin1StringView(column)));
+    query.addBindValue(id);
+    if (!run(query, "read image") || !query.next())
+        return {};
+    return m_cipher->decrypt(query.value(0).toByteArray(), labelOf(id, column)).value_or(QByteArray());
 }
 
 bool HistoryStore::removeUntil(const QDateTime &cutoff) {

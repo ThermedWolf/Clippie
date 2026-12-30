@@ -23,7 +23,7 @@ unsigned char *bytes(QByteArray &data) {
 
 } // namespace
 
-QByteArray HistoryCipher::encrypt(const QByteArray &plain) const {
+QByteArray HistoryCipher::encrypt(const QByteArray &plain, const QByteArray &label) const {
     QByteArray nonce(NonceLength, Qt::Uninitialized);
     QByteArray encrypted(plain.size(), Qt::Uninitialized);
     QByteArray tag(TagLength, Qt::Uninitialized);
@@ -32,13 +32,14 @@ QByteArray HistoryCipher::encrypt(const QByteArray &plain) const {
     const Context context(EVP_CIPHER_CTX_new(), EVP_CIPHER_CTX_free);
     const bool done = m_key.size() == KeyLength && context && RAND_bytes(bytes(nonce), NonceLength) == 1
         && EVP_EncryptInit_ex(context.get(), EVP_aes_256_gcm(), nullptr, bytes(m_key), bytes(nonce))
+        && (label.isEmpty() || EVP_EncryptUpdate(context.get(), nullptr, &length, bytes(label), int(label.size())))
         && EVP_EncryptUpdate(context.get(), bytes(encrypted), &length, bytes(plain), int(plain.size()))
         && EVP_EncryptFinal_ex(context.get(), bytes(encrypted) + length, &rest)
         && EVP_CIPHER_CTX_ctrl(context.get(), EVP_CTRL_GCM_GET_TAG, TagLength, tag.data());
     return done ? nonce + encrypted + tag : QByteArray();
 }
 
-std::optional<QByteArray> HistoryCipher::decrypt(const QByteArray &sealed) const {
+std::optional<QByteArray> HistoryCipher::decrypt(const QByteArray &sealed, const QByteArray &label) const {
     if (m_key.size() != KeyLength || sealed.size() < NonceLength + TagLength)
         return std::nullopt;
     const QByteArray nonce = sealed.first(NonceLength);
@@ -50,6 +51,7 @@ std::optional<QByteArray> HistoryCipher::decrypt(const QByteArray &sealed) const
     const Context context(EVP_CIPHER_CTX_new(), EVP_CIPHER_CTX_free);
     const bool done = context
         && EVP_DecryptInit_ex(context.get(), EVP_aes_256_gcm(), nullptr, bytes(m_key), bytes(nonce))
+        && (label.isEmpty() || EVP_DecryptUpdate(context.get(), nullptr, &length, bytes(label), int(label.size())))
         && EVP_DecryptUpdate(context.get(), bytes(plain), &length, bytes(encrypted), int(encrypted.size()))
         && EVP_CIPHER_CTX_ctrl(context.get(), EVP_CTRL_GCM_SET_TAG, TagLength, tag.data())
         && EVP_DecryptFinal_ex(context.get(), bytes(plain) + length, &rest) > 0;
