@@ -10,6 +10,7 @@
 #include <atomic>
 #include <functional>
 #include <qt_windows.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <thread>
 
