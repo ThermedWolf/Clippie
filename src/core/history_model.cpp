@@ -1,6 +1,7 @@
 #include "history_model.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "image_previews.h"
 
@@ -12,10 +13,16 @@ HistoryModel::HistoryModel(HistoryStore &store, int undoWindowMs, QObject *paren
     reload();
 }
 
+// Quitting inside the undo window still honours the clear.
 HistoryModel::~HistoryModel() {
-    // Quitting inside the undo window still honours the clear.
-    if (canUndoClear())
-        m_store.removeUntil(m_clearedUntil);
+    finishClearNow();
+}
+
+void HistoryModel::finishClearNow() {
+    if (!canUndoClear())
+        return;
+    m_undoWindow.stop();
+    finishClear();
 }
 
 int HistoryModel::rowCount(const QModelIndex &parent) const {
@@ -163,8 +170,9 @@ void HistoryModel::finishClear() {
         setProblem(QT_TR_NOOP("The history could not be cleared."));
         return;
     }
-    m_clearedUntil = {};
+    const QDateTime until = std::exchange(m_clearedUntil, {});
     emit canUndoClearChanged();
+    emit cleared(until);
 }
 
 // A new copy has to come after these, or it would be out of order or hidden.

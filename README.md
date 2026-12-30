@@ -2,7 +2,7 @@
 
 # Clippie
 
-A clipboard manager for Linux, Windows and Android: a thin bar at the edge of your screen that keeps the texts, images and files you copy within reach. Texts also appear on all your devices.
+A clipboard manager for Linux, Windows and Android: a thin bar at the edge of your screen that keeps the texts, images and files you copy within reach. Texts also appear on all your devices, and images on your computers.
 
 Everything below works on Hyprland, Windows and Ubuntu, with a few [differences on Ubuntu](#ubuntu). The [Android app](#on-your-phone) works a little differently.
 
@@ -20,7 +20,7 @@ Everything below works on Hyprland, Windows and Ubuntu, with a few [differences 
 - Short single lines are typed out letter by letter. Multi-line or long text, and anything going into a terminal, is pasted at once.
 - Copies that an app marks as private, as password managers do, are never saved to disk. On a computer they stay in the history until Clippie closes, up to 50, shown as dots with their length and time. Pasting one works as usual, and clears it from the clipboard after 30 seconds. In the settings you can hide the length, or not keep private copies at all.
 - Private copies are not shared, unless you turn that on: for all your devices, or only some. The other device does not keep them, and clears them from its clipboard after 30 seconds. Clippie cannot recognise a password without that mark, such as one copied from a text file.
-- What you copy on one of your devices appears on the others by itself. On a computer, a small picture of the sending device drops out of the bar when a copy arrives, or slides into the side of the history when that is open. The picture shows the bar where that device has it, in the highlight color of that device.
+- What you copy on one of your devices appears on the others by itself: texts everywhere, and images on your computers. Copied files are only sent when you turn that on. On a computer, a small picture of the sending device drops out of the bar when a copy arrives, or slides into the side of the history when that is open. The picture shows the bar where that device has it, in the highlight color of that device.
 - The bar follows the colors of your Omarchy theme, of Windows or of Ubuntu, or uses colors you pick.
 - The bar sits at the top, left, right or bottom of the screen. At the left and right it is a little thicker, and its buttons are icons without text. Elsewhere only History has an icon, in front of its text.
 - In the settings you can also turn off each animation, pick its style from moving examples, change the shortcuts, choose Dutch or English, start Clippie when you log in, see which version is installed, and quit it.
@@ -78,7 +78,9 @@ Saving automatically, the keyboard, both buttons and the handle are off until yo
 
 If the codes differ, or the other device asks nothing at all, someone else on the network is pretending to be it: choose **Decline** or **Cancel**.
 
-Each device has its own switch to stop syncing, in both directions, and **Remove** ends it on both sides. A device that was off gets the last 9 copies it missed in its history. Clearing the history on one device leaves the others as they are.
+Each device has its own switch to stop syncing, in both directions, and **Remove** ends it on both sides. A device that was off gets the last 9 texts it missed in its history, and the last 9 images up to 50 MB together. Clearing the history on one device leaves the others as they are.
+
+**Send copied files to your devices** is off until you turn it on in the settings, under **Devices**. It is for computers that are connected at that moment, up to 100 MB and 500 files per copy, without folders. The other computer keeps them for 24 hours, or until you clear its history: paste them somewhere to keep them. Both computers need a Clippie that knows images and files; an older one, and the Android app for now, gets only texts.
 
 Finding and connecting uses port 47653 (TCP and UDP) on your local network, so a firewall must allow it on every device. Clippie takes care of that at its first start:
 
@@ -188,6 +190,8 @@ Copies go only to the devices you added yourself, directly and encrypted, withou
 
 While **Let other devices find this one** is on, anyone on your network can see the name of your computer, whether it is a laptop or a desktop, where its bar is and its highlight color, in their Clippie. With it off, only your own devices and one you are adding get that name. With no devices of your own either, Clippie uses the network only while you search for devices in the settings, and to look for [updates](#updates). GitHub then sees your IP address, but nothing about you or your copies.
 
+Files from your other computers are in the folder `received` beside the history. Only your user account can read it, but they are not encrypted, since other apps have to open them. Clippie never opens them itself. Together they take at most 1 GB; after that the oldest go first.
+
 Your settings are in `~/.config/clippie/settings.ini`. On Windows these files are in `%LOCALAPPDATA%\clippie`; uninstalling leaves them there. Clearing the history overwrites the deleted text in that file. Some file systems, such as btrfs, write that in another place, so the old text can stay on the disk for a while.
 
 On Android, the history and settings are in the app's own storage, are not part of backups, and disappear when you uninstall it. The key of the phone and the one that locks its history are in Android's keystore, which they cannot leave. If that keystore does not work on a phone, the history there is saved unencrypted.
@@ -218,7 +222,7 @@ gh secret set CLIPPIE_ANDROID_PASSWORD --repo ThermedWolf/Clippie < ~/.local/sha
 5. **Device sync** (done)
 6. **Android** (done)
 7. **Ubuntu** (done)
-8. **Images and files**: images and files on Linux and Windows (done), then sharing them between computers, and Android
+8. **Images and files**: images and files on Linux and Windows, and sharing them between computers (done), then Android
 
 ## License
 

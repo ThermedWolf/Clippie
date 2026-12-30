@@ -167,6 +167,26 @@ SettingsSection {
         font.pixelSize: section.tokens.fontMeta
     }
 
+    SettingSwitch {
+        objectName: "shareFilesSwitch"
+        tokens: section.tokens
+        visible: section.devices.yours.count > 0
+        text: qsTr("Send copied files to your devices")
+        checked: section.settings.shareFiles
+        Accessible.description: shareFilesText.text
+        onToggled: section.settings.shareFiles = checked
+    }
+    SettingsText {
+        id: shareFilesText
+        objectName: "shareFilesText"
+        tokens: section.tokens
+        Layout.fillWidth: true
+        visible: section.devices.yours.count > 0
+        text: qsTr("Up to %1 MB per copy, without folders, and only to computers that are connected. The other computer removes them after %2 hours.").arg(100).arg(24)
+        color: section.tokens.textMuted
+        font.pixelSize: section.tokens.fontMeta
+    }
+
     SettingsText {
         tokens: section.tokens
         Layout.topMargin: section.tokens.spaceExtraLarge

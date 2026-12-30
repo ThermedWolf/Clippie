@@ -21,6 +21,7 @@
 #include "local_files.h"
 #include "letter_places.h"
 #include "pictures.h"
+#include "received_files.h"
 #include "release.h"
 #include "settings.h"
 #include "shortcut_keys.h"
@@ -356,6 +357,77 @@ private slots:
         LocalFiles::Look later;
         LocalFiles::lookLater({gone}, this, [&later](const LocalFiles::Look &look) { later = look; });
         QTRY_COMPARE(later.gone, QStringList(gone));
+    }
+
+    void namesFromOtherDevicesAreMadeSafe() {
+        const std::initializer_list<std::pair<QString, QString>> names{
+            {"report.pdf", "report.pdf"}, {".bashrc", ".bashrc"},     {"../../x", ".._.._x"},  {"..", "file"},
+            {"", "file"},                 {" . ", "file"},            {"a\nb\0c", "a_b"},      {"a:b|c?", "a_b_c_"},
+            {"CON", "_CON"},              {"nul.tar.gz", "_nul.tar.gz"}, {"com\u00B9", "_com\u00B9"}, {"console", "console"},
+            {"end. ", "end"},             {QStringLiteral("photo\u202Egnp.exe"), "photo_gnp.exe"}};
+        for (const auto &[name, safe] : names)
+            QCOMPARE(ReceivedFiles::safeName(name), safe);
+        QVERIFY(!ReceivedFiles::safeName(QString(QChar(0xD83D)) + "a").at(0).isSurrogate()); // Half an emoji.
+        const QString large = ReceivedFiles::safeName(QStringLiteral("\U0001F600").repeated(500) + ".jpeg");
+        QVERIFY(large.endsWith(".jpeg") && large.size() <= ReceivedFiles::LongestName && large.toUtf8().size() <= 240);
+        QCOMPARE(QString::fromUtf8(large.toUtf8()), large);
+    }
+
+    void receivedFilesDoNotStay() {
+        QTemporaryDir parent;
+        const QString folder = parent.filePath("data/received");
+        const auto receive = [](ReceivedFiles &store, const QByteArray &data) {
+            const auto arriving = store.begin({{"a.txt", data.size()}});
+            return arriving && arriving->write(data) ? store.finish(*arriving) : std::nullopt;
+        };
+        QString first;
+        {
+            ReceivedFiles store(folder);
+            const auto files = receive(store, "one");
+            QVERIFY(files && files->size == 3);
+            first = files->paths.constFirst();
+            QVERIFY(!store.begin({{"a.txt", 3}})->write("more"));
+            const auto tooShort = store.begin({{"a.txt", 3}});
+            QVERIFY(tooShort->write("ab") && !store.finish(*tooShort));
+        }
+        QVERIFY(QDir(folder).mkdir("arriving-old"));
+        QVERIFY(QDir(folder).mkdir("1-from long ago"));
+        QVERIFY(QDir(folder).mkdir("something else"));
+        ReceivedFiles again(folder);
+        QVERIFY(QFile::exists(first));
+        QCOMPARE(QDir(folder).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size(), 2); // That one is not Clippie's.
+        again.removeUntil(QDateTime::currentDateTime());
+        QVERIFY(!QFile::exists(first));
+
+        ReceivedFiles brief(folder, {.keptMs = 200, .totalBytes = 10});
+        const QString old = receive(brief, "123456")->paths.constFirst();
+        QTest::qWait(5);
+        const QString newer = receive(brief, "123456")->paths.constFirst(); // Both do not fit.
+        QVERIFY(!QFile::exists(old) && QFile::exists(newer));
+        QTRY_VERIFY(!QFile::exists(newer)); // And without anything else happening, it goes.
+
+        ReceivedFiles full(folder, {.spareBytes = std::numeric_limits<qint64>::max() / 2});
+        QVERIFY(!full.begin({{"a.txt", 3}}));
+        QCOMPARE(QDir(folder).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size(), 1);
+    }
+
+    void clearingTellsUntilWhen() {
+        HistoryStore store;
+        QVERIFY(store.open(newPath()));
+        HistoryModel history(store, 50);
+        QSignalSpy cleared(&history, &HistoryModel::cleared);
+        history.add("a");
+        history.clear();
+        history.undoClear();
+        history.finishClearNow(); // There is none any more.
+        QCOMPARE(history.count(), 1);
+        history.clear();
+        QTRY_COMPARE(cleared.count(), 1);
+        history.add("b");
+        history.clear();
+        history.finishClearNow();
+        QCOMPARE(cleared.count(), 2);
+        QVERIFY(!history.canUndoClear() && history.count() == 0);
     }
 
     // As a network folder whose server is off.
@@ -745,6 +817,8 @@ private slots:
             settings.setHistoryKey("down"); // The default of the other key.
             QVERIFY(!settings.sharePrivate()); // Passwords stay here until the user decides otherwise.
             settings.setSharePrivate(true);
+            QVERIFY(!settings.shareFiles());
+            settings.setShareFiles(true);
             QVERIFY(settings.keepPrivate() && settings.showPrivateLength());
             settings.setKeepPrivate(false);
             settings.setShowPrivateLength(false);
@@ -763,6 +837,7 @@ private slots:
         QCOMPARE(reopened.modifiers(), QStringList({"SUPER", "ALT"}));
         QCOMPARE(reopened.barKey(), QStringLiteral("Space"));
         QCOMPARE(reopened.historyKey(), QStringLiteral("Down"));
+        QVERIFY(reopened.shareFiles());
         QVERIFY(reopened.sharePrivate() && reopened.copyEveryDrag());
         QVERIFY(!reopened.keepPrivate() && !reopened.showPrivateLength());
     }

@@ -1,5 +1,8 @@
+#include <QCborArray>
 #include <QCborMap>
+#include <QDirIterator>
 #include <QFileInfo>
+#include <QProcess>
 #include <QSignalSpy>
 #include <QSslSocket>
 #include <QTcpServer>
@@ -9,10 +12,12 @@
 #include <QtTest>
 #include <memory>
 
+#include "clip_image.h"
 #include "clipboard_monitor.h"
 #include "device_sync.h"
 #include "pairing_code.h"
 #include "peer_connection.h"
+#include "pictures.h"
 
 // Two or three Clippies in one process, talking over real encrypted
 // connections on this computer. Only finding each other is done by hand.
@@ -25,7 +30,7 @@ private:
         QString name;
         DeviceKind::Kind kind;
         std::unique_ptr<DeviceSync> sync;
-        std::unique_ptr<QSignalSpy> copies;
+        std::unique_ptr<QSignalSpy> copies, images, files, filesNotSent, shown;
 
         explicit Computer(const QString &computerName, DeviceKind::Kind computerKind = DeviceKind::Unknown)
             : name(computerName), kind(computerKind) { start(); }
@@ -33,10 +38,22 @@ private:
             sync = std::make_unique<DeviceSync>(DeviceSync::Options{folder.path(), name, 0, false, kind});
             sync->setDiscoverable(true);
             copies = std::make_unique<QSignalSpy>(sync.get(), &DeviceSync::copyReceived);
+            images = std::make_unique<QSignalSpy>(sync.get(), &DeviceSync::imageReceived);
+            files = std::make_unique<QSignalSpy>(sync.get(), &DeviceSync::filesReceived);
+            filesNotSent = std::make_unique<QSignalSpy>(sync.get(), &DeviceSync::filesNotSent);
+            shown = std::make_unique<QSignalSpy>(sync.get(), &DeviceSync::largeCopyArrived);
         }
         void stop() {
-            copies.reset();
+            for (auto *spy : {&copies, &images, &files, &filesNotSent, &shown})
+                spy->reset();
             sync.reset();
+        }
+        // Everything from other devices that is on the disk.
+        QStringList saved() const {
+            QStringList paths;
+            for (QDirIterator found(folder.filePath("received"), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories); found.hasNext();)
+                paths << found.next();
+            return paths;
         }
         FoundDevice asFound() const { return {sync->id(), name, QHostAddress::LocalHost, sync->port()}; }
         QVariant yours(int role) const {
@@ -89,6 +106,72 @@ private:
             connection->accept(descriptor);
         }
     };
+
+    // One of the user's devices that does what it wants.
+    class OddDevice : public Attacker {
+    public:
+        PeerConnection *connection = nullptr;
+        QList<QCborMap> received;
+        QStringList takes{"image", "files"};
+
+        OddDevice() {
+            onSecured = [this](PeerConnection &secured) {
+                connection = &secured;
+                secured.setTrusted(); // It may get large messages.
+                QCborMap hello = Attacker::hello();
+                hello.insert(QStringLiteral("known"), m_known);
+                secured.send(hello);
+            };
+            onMessage = [this](PeerConnection &from, const QCborMap &message) {
+                received << message;
+                const QString type = message.value("type").toString();
+                if (type == "commit")
+                    from.send({{"type", "number"}, {"value", QByteArray(PairingCode::NumberSize, 'x')}});
+                else if (type == "reveal")
+                    from.send({{"type", "accept"}});
+                else if (type == "sync") {
+                    if (!takes.isEmpty())
+                        from.send({{"type", "takes"}, {"value", takes.join(u' ')}});
+                    from.send({{"type", "sync"}, {"value", true}});
+                }
+            };
+        }
+        void joinTo(Computer &computer) {
+            computer.sync->deviceFound(asFound("Wiz"));
+            computer.sync->add(identity.id());
+            QTRY_VERIFY(computer.sync->confirming());
+            computer.sync->confirmAdding();
+            QTRY_VERIFY(computer.connected());
+            m_known = true;
+        }
+        QCborMap last(const QString &type) const {
+            for (auto it = received.crbegin(); it != received.crend(); ++it)
+                if (it->value("type").toString() == type)
+                    return *it;
+            return {};
+        }
+        void announceFiles(int sequence, const QList<std::pair<QString, qint64>> &files, qint64 size) {
+            QCborArray list;
+            for (const auto &[name, bytes] : files)
+                list << QCborMap{{"name", name}, {"size", bytes}};
+            connection->send({{"type", "large"}, {"sequence", sequence}, {"kind", "files"}, {"size", size}, {"files", list}});
+        }
+        void sendPart(int sequence, const QByteArray &data) {
+            connection->send({{"type", "part"}, {"sequence", sequence}, {"value", data}});
+        }
+
+    private:
+        bool m_known = false;
+    };
+
+    static QString makeFile(const QTemporaryDir &folder, const QString &name, const QByteArray &data) {
+        QFile file(folder.filePath(name));
+        return file.open(QIODevice::WriteOnly) && file.write(data) == data.size() ? file.fileName() : QString();
+    }
+    static QByteArray contentOf(const QString &path) {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray("unreadable");
+    }
 
     // Passes everything on, until the network seems to vanish: nothing arrives any
     // more, but nobody is told that the connection is gone.
@@ -780,6 +863,376 @@ private slots:
         QVERIFY(plain.waitForConnected());
         plain.write("GET / HTTP/1.1\r\n\r\n");
         QTRY_COMPARE(plain.state(), QAbstractSocket::UnconnectedState);
+    }
+
+    void imagesArriveWithTextInBetween() {
+        Computer orko("Orko", DeviceKind::Laptop), wiz("Wiz");
+        pair(orko, wiz);
+        const QByteArray large = Pictures::noise(1200, 1000, 1); // More than six parts.
+        QVERIFY(large.size() > 6 * LargeCopySender::PartBytes);
+        QStringList order;
+        connect(wiz.sync.get(), &DeviceSync::copyReceived, this, [&] { order << "text"; });
+        connect(wiz.sync.get(), &DeviceSync::imageReceived, this, [&] { order << "image"; });
+        orko.sync->shareImage(large);
+        orko.sync->share("in between");
+        QTRY_COMPARE(wiz.images->count(), 1);
+        QCOMPARE(order, QStringList({"text", "image"}));
+        QCOMPARE(wiz.images->at(0).at(0).value<ClipImage>().png, large);
+        QVERIFY(wiz.images->at(0).at(1).toBool()); // The text is newer, so it stays on the clipboard.
+        QCOMPARE(wiz.shown->count(), 0);
+
+        const QByteArray small = Pictures::plain(20, 10);
+        orko.sync->shareImage(small);
+        QTRY_COMPARE(wiz.images->count(), 2);
+        QCOMPARE(wiz.images->at(1).at(0).value<ClipImage>().png, small);
+        QVERIFY(!wiz.images->at(1).at(1).toBool());
+        QTRY_COMPARE(wiz.shown->count(), 1);
+        QCOMPARE(wiz.shown->at(0).at(0).value<DeviceKind::Kind>(), DeviceKind::Laptop);
+        QVERIFY(orko.connected() && orko.images->isEmpty());
+    }
+
+    void imagesKeepTheirOrder() {
+        Computer orko("Orko"), wiz("Wiz");
+        pair(orko, wiz);
+        const QByteArray large = Pictures::noise(1500, 1000, 4), small = Pictures::plain(3, 3);
+        orko.sync->shareImage(large);
+        orko.sync->shareImage(small);
+        QTRY_COMPARE(wiz.images->count(), 2);
+        QCOMPARE(wiz.images->at(0).at(0).value<ClipImage>().png, large);
+        QCOMPARE(wiz.images->at(1).at(0).value<ClipImage>().png, small);
+        QVERIFY(!wiz.images->at(1).at(1).toBool());
+    }
+
+    void whatIsCopiedHereIsNotReplacedByAnImageOnItsWay() {
+        Computer orko("Orko"), wiz("Wiz");
+        pair(orko, wiz);
+        orko.sync->shareImage(Pictures::noise(1000, 1000, 2));
+        connect(wiz.sync.get(), &DeviceSync::copyReceived, this, [] { QFAIL("no text was sent"); });
+        QTest::qWait(1);
+        QVERIFY(wiz.images->isEmpty());
+        wiz.sync->copiedHere();
+        // It may only start arriving after that, and then it is the newest after all.
+        QTRY_COMPARE(wiz.images->count(), 1);
+
+        OddDevice device;
+        device.joinTo(orko);
+        const QByteArray image = Pictures::plain(9, 9);
+        device.connection->send({{"type", "large"}, {"sequence", 1}, {"kind", "image"}, {"size", image.size()}});
+        QTRY_COMPARE(device.messages.count("next"), 1);
+        orko.sync->copiedHere();
+        device.sendPart(1, image);
+        QTRY_COMPARE(orko.images->count(), 1);
+        QVERIFY(orko.images->at(0).at(1).toBool());
+    }
+
+    void imagesWaitForADeviceThatIsAwayAndFilesDoNot() {
+        Computer orko("Orko"), wiz("Wiz");
+        pair(orko, wiz);
+        QTemporaryDir folder;
+        wiz.stop();
+        QTRY_VERIFY(!orko.connected());
+        const QByteArray first = Pictures::plain(5, 5), second = Pictures::plain(6, 6);
+        orko.sync->shareImage(first);
+        orko.sync->shareImage(second);
+        orko.sync->shareImage(first); // The same one again goes once.
+        orko.sync->shareFiles(*ClipFiles::fromPaths({makeFile(folder, "a.txt", "a")}));
+        wiz.start();
+        orko.sync->deviceFound(wiz.asFound());
+        QTRY_COMPARE(wiz.images->count(), 2);
+        QCOMPARE(wiz.images->at(0).at(0).value<ClipImage>().png, second);
+        QCOMPARE(wiz.images->at(1).at(0).value<ClipImage>().png, first);
+        QVERIFY(wiz.images->at(1).at(1).toBool());
+        QTest::qWait(100);
+        QCOMPARE(wiz.files->count() + wiz.shown->count() + orko.filesNotSent->count(), 0);
+
+        wiz.stop();
+        QTRY_VERIFY(!orko.connected());
+        orko.sync->shareImage(first);
+        orko.sync->forgetWaitingCopies(); // The history was cleared.
+        wiz.start();
+        orko.sync->deviceFound(wiz.asFound());
+        QTRY_VERIFY(orko.connected() && wiz.connected());
+        QTest::qWait(200);
+        QCOMPARE(wiz.images->count(), 0);
+    }
+
+    void filesArriveInAPrivateFolder() {
+        Computer orko("Orko"), wiz("Wiz");
+        pair(orko, wiz);
+        QTemporaryDir folder, other;
+        QByteArray large(3 * LargeCopySender::PartBytes + 17, 0);
+        QRandomGenerator(3).fillRange(reinterpret_cast<quint32 *>(large.data()), large.size() / 4);
+        QFile program(makeFile(folder, "run.sh", "#!/bin/sh"));
+        QVERIFY(program.setPermissions(program.permissions() | QFile::ExeOwner));
+        const ClipFiles files = *ClipFiles::fromPaths({makeFile(folder, "empty", ""), makeFile(folder, "large \u00E9.bin", large), program.fileName(),
+                                                       makeFile(other, "Run.sh", "other"), makeFile(other, "nothing", "")});
+        orko.sync->shareFiles(files);
+        QTRY_COMPARE(wiz.files->count(), 1);
+        const ClipFiles arrived = wiz.files->at(0).at(0).value<ClipFiles>();
+        QVERIFY(!wiz.files->at(0).at(1).toBool());
+        QCOMPARE(wiz.shown->count(), 1);
+        QCOMPARE(arrived.names(), QStringLiteral("empty\nlarge \u00E9.bin\nrun.sh\nRun (2).sh\nnothing"));
+        QCOMPARE(arrived.size, large.size() + 9 + 5);
+        const QList<QByteArray> contents{"", large, "#!/bin/sh", "other", ""};
+        for (int i = 0; i < contents.size(); ++i) {
+            QCOMPARE(contentOf(arrived.paths.at(i)), contents.at(i));
+#ifndef Q_OS_WIN
+            constexpr auto others = QFile::ReadGroup | QFile::ReadOther | QFile::WriteGroup | QFile::WriteOther;
+            const QFileInfo file(arrived.paths.at(i));
+            QVERIFY(!(file.permissions() & (others | QFile::ExeOwner)));
+            QVERIFY(!(QFileInfo(file.path()).permissions() & (others | QFile::ExeOther)));
+#endif
+        }
+#ifdef Q_OS_WIN
+        QVERIFY(contentOf(arrived.paths.at(2) + ":Zone.Identifier").contains("ZoneId=3"));
+#endif
+        orko.sync->shareFiles(*ClipFiles::fromPaths({files.paths.at(0)})); // Nothing but an empty file.
+        QTRY_COMPARE(wiz.files->count(), 2);
+        QCOMPARE(orko.filesNotSent->count(), 0);
+
+        wiz.sync->removeReceivedFiles(QDateTime::currentDateTime()); // The history was cleared.
+        QCOMPARE(wiz.saved(), QStringList());
+    }
+
+    void someFilesAreNeverSent() {
+        Computer orko("Orko"), wiz("Wiz");
+        pair(orko, wiz);
+        QTemporaryDir folder;
+        const QString small = makeFile(folder, "small", "small");
+        QFile large(folder.filePath("large"));
+        QVERIFY(large.open(QIODevice::WriteOnly) && large.resize(FilesReader::MaxBytes));
+        large.close();
+        QList<QStringList> refused{{small, folder.path()}, {small, large.fileName()}, QStringList(FilesReader::MostFiles + 1, small)};
+#ifndef Q_OS_WIN
+        QVERIFY(QProcess::execute("mkfifo", {folder.filePath("pipe")}) == 0);
+        refused << QStringList{folder.filePath("pipe")} << QStringList{"/dev/zero"};
+#endif
+        for (const QStringList &paths : std::as_const(refused)) {
+            orko.filesNotSent->clear();
+            orko.sync->shareFiles(*ClipFiles::fromPaths(paths));
+            QTRY_COMPARE(orko.filesNotSent->count(), 1);
+            QCOMPARE(orko.filesNotSent->at(0).at(0).value<LargeCopySender::Problem>(), LargeCopySender::NotAllowed);
+        }
+        orko.filesNotSent->clear();
+        orko.sync->shareFiles(*ClipFiles::fromPaths({folder.filePath("gone")}));
+        QTRY_COMPARE(orko.filesNotSent->count(), 1);
+        QCOMPARE(orko.filesNotSent->at(0).at(0).value<LargeCopySender::Problem>(), LargeCopySender::NotArrived);
+        QCOMPARE(wiz.files->count(), 0);
+        QCOMPARE(wiz.saved(), QStringList());
+        orko.sync->shareFiles(*ClipFiles::fromPaths({small})); // And none of that keeps the next from going.
+        QTRY_COMPARE(wiz.files->count(), 1);
+    }
+
+    void aFileThatChangesOnItsWayIsStopped() {
+        Computer orko("Orko");
+        OddDevice device;
+        device.joinTo(orko);
+        QTemporaryDir folder;
+        const QString path = makeFile(folder, "report", QByteArray(LargeCopySender::PartBytes + 5, 'a'));
+        const QString second = makeFile(folder, "second", "12345");
+        orko.sync->shareFiles(*ClipFiles::fromPaths({path, second}));
+        QTRY_COMPARE(device.messages.count("large"), 1);
+        const QCborValue sequence = device.last("large").value("sequence");
+        device.connection->send({{"type", "next"}, {"sequence", sequence}});
+        QTRY_COMPARE(device.messages.count("part"), 1);
+        makeFile(folder, "second", "something else"); // Not what was announced.
+        device.connection->send({{"type", "next"}, {"sequence", sequence}});
+        QTRY_COMPARE(device.messages.count("stop"), 1);
+        QCOMPARE(device.messages.count("part"), 1);
+        QTRY_COMPARE(orko.filesNotSent->count(), 1);
+    }
+
+    void turningFilesOffStopsThem() {
+        Computer orko("Orko");
+        OddDevice device;
+        device.joinTo(orko);
+        QTemporaryDir folder;
+        orko.sync->shareFiles(*ClipFiles::fromPaths({makeFile(folder, "a", QByteArray(2 * LargeCopySender::PartBytes, 'a'))}));
+        QTRY_COMPARE(device.messages.count("large"), 1);
+        device.connection->send({{"type", "next"}, {"sequence", device.last("large").value("sequence")}});
+        QTRY_COMPARE(device.messages.count("part"), 1);
+        orko.sync->forgetFiles();
+        QTRY_COMPARE(device.messages.count("stop"), 1);
+        device.connection->send({{"type", "next"}, {"sequence", device.last("large").value("sequence")}});
+        orko.sync->shareImage(Pictures::plain(4, 4)); // Images go on.
+        QTRY_COMPARE(device.messages.count("large"), 2);
+        QCOMPARE(device.messages.count("part"), 1);
+        QCOMPARE(orko.filesNotSent->count(), 0); // The user knows.
+    }
+
+    // Now an older version, but a newer one was there before.
+    void anOlderClippieGetsNoImagesOrFiles() {
+        Computer orko("Orko");
+        OddDevice device;
+        QTemporaryDir folder;
+        device.joinTo(orko);
+        device.takes.clear();
+        device.connection->abort();
+        QTRY_VERIFY(!orko.connected());
+        orko.sync->shareImage(Pictures::plain(4, 4));
+        QTRY_VERIFY(orko.connected());
+        orko.sync->shareImage(Pictures::plain(5, 5));
+        orko.sync->shareFiles(*ClipFiles::fromPaths({makeFile(folder, "a", "a")}));
+        orko.sync->share("text");
+        QTRY_COMPARE(device.messages.count("copy"), 1);
+        QTest::qWait(100);
+        QCOMPARE(device.messages.count("large"), 0);
+        // The first Android apps know nothing else, and end the connection over it.
+        for (const QCborMap &message : std::as_const(device.received))
+            for (const auto &[key, value] : message)
+                QVERIFY2(value.isString() || value.isByteArray() || value.isInteger() || value.isBool(), qPrintable(key.toString()));
+    }
+
+    void aLostConnectionLeavesNothingBehind() {
+        Computer orko("Orko");
+        OddDevice device;
+        device.joinTo(orko);
+        QTemporaryDir folder;
+        // Files to Orko, that stop halfway.
+        device.announceFiles(1, {{"half", 100}}, 100);
+        QTRY_COMPARE(device.messages.count("next"), 1);
+        device.sendPart(1, QByteArray(50, 'x'));
+        QTRY_COMPARE(device.messages.count("next"), 2);
+        QCOMPARE(orko.saved().size(), 1);
+        // Files and an image from Orko, that stop as well.
+        orko.sync->shareFiles(*ClipFiles::fromPaths({makeFile(folder, "a", "a")}));
+        orko.sync->shareImage(Pictures::plain(4, 4));
+        QTRY_COMPARE(device.messages.count("large"), 1);
+        device.connection->abort();
+        QTRY_COMPARE(orko.saved(), QStringList());
+        QTRY_COMPARE(orko.filesNotSent->count(), 1);
+        QTRY_COMPARE(device.messages.count("large"), 2); // Only the image comes again.
+        QCOMPARE(device.last("large").value("kind").toString(), QStringLiteral("image"));
+        QVERIFY(device.last("large").value("late").toBool());
+        QCOMPARE(orko.files->count(), 0);
+    }
+
+    // It ends the connection each time, as one that crashes over it would.
+    void anImageIsNotTriedForever() {
+        Computer orko("Orko");
+        OddDevice device;
+        device.joinTo(orko);
+        const auto answer = device.onMessage;
+        device.onMessage = [answer](PeerConnection &from, const QCborMap &message) {
+            answer(from, message);
+            if (message.value("type").toString() == "large")
+                from.abort();
+        };
+        orko.sync->shareImage(Pictures::plain(4, 4));
+        const auto isOver = [&] {
+            orko.sync->deviceFound(device.asFound("Wiz"));
+            return device.messages.count("large") == 3 && orko.connected();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(isOver(), 10000);
+        QTest::qWait(200);
+        QCOMPARE(device.messages.count("large"), 3);
+        QVERIFY(orko.connected());
+    }
+
+    void badAnnouncementsAreRefused() {
+        Computer orko("Orko");
+        OddDevice device;
+        device.joinTo(orko);
+        const QList<std::pair<QString, qint64>> many(FilesReader::MostFiles + 1, {"a", 0});
+        const std::initializer_list<std::pair<QList<std::pair<QString, qint64>>, qint64>> bad{
+            {{{"a", FilesReader::MaxBytes + 1}}, FilesReader::MaxBytes + 1},
+            {{{"a", FilesReader::MaxBytes}, {"b", 1}}, FilesReader::MaxBytes + 1},
+            {{{"a", 10}}, 5},
+            {{{"a", 10}, {"b", -5}}, 5},
+            {{{"a", std::numeric_limits<qint64>::max()}, {"b", std::numeric_limits<qint64>::max()}}, -2},
+            {{{"a", -1}}, -1},
+            {{}, 0},
+            {many, 0},
+        };
+        int sequence = 0;
+        for (const auto &[files, size] : bad)
+            device.announceFiles(++sequence, files, size);
+        for (const qint64 size : {qint64(ClipImage::MaxBytes + 1), qint64(0), qint64(-1)})
+            device.connection->send({{"type", "large"}, {"sequence", ++sequence}, {"kind", "image"}, {"size", size}});
+        device.connection->send({{"type", "large"}, {"sequence", ++sequence}, {"kind", "program"}, {"size", 5}});
+        device.connection->send({{"type", "large"}});
+        QTRY_COMPARE(device.messages.count("refuse"), sequence + 1);
+        QCOMPARE(device.messages.count("next"), 0);
+        QCOMPARE(orko.saved(), QStringList());
+
+        orko.sync->setTakesCopies(false); // Paused.
+        device.announceFiles(50, {{"a", 1}}, 1);
+        QTRY_COMPARE(device.messages.count("refuse"), sequence + 2);
+        orko.sync->setTakesCopies(true);
+        orko.sync->setSync(device.identity.id(), false);
+        device.announceFiles(51, {{"a", 1}}, 1);
+        QTRY_COMPARE(device.messages.count("refuse"), sequence + 3);
+        QVERIFY(QDir(orko.folder.filePath("received")).isEmpty());
+    }
+
+    void moreThanAnnouncedEndsTheConnection() {
+        Computer orko("Orko");
+        OddDevice device;
+        device.joinTo(orko);
+        device.sendPart(7, "never announced"); // Ignored: it could have been stopped here.
+        device.announceFiles(1, {{"a", 10}}, 10);
+        QTRY_COMPARE(device.messages.count("next"), 1);
+        QVERIFY(orko.connected());
+        device.sendPart(1, QByteArray(11, 'x'));
+        QTRY_VERIFY(!orko.connected());
+        QCOMPARE(orko.files->count(), 0);
+        QVERIFY(QDir(orko.folder.filePath("received")).isEmpty());
+    }
+
+    void namesCannotLeaveTheFolder() {
+        Computer orko("Orko");
+        OddDevice device;
+        device.joinTo(orko);
+        const QStringList names{"../../evil", "/etc/passwd", "C:\\evil.exe", "..", "", "a\nb", "a\nb", "NUL.txt", "x:stream", QString(5000, 'n') + ".txt"};
+        QList<std::pair<QString, qint64>> files;
+        for (const QString &name : names)
+            files << std::pair(name, 1);
+        device.announceFiles(1, files, names.size());
+        QTRY_COMPARE(device.messages.count("next"), 1);
+        device.sendPart(1, QByteArray(names.size(), 'x'));
+        QTRY_COMPARE(orko.files->count(), 1);
+        const QStringList paths = orko.files->at(0).at(0).value<ClipFiles>().paths;
+        const QString folder = QFileInfo(paths.at(0)).path();
+        QCOMPARE(QFileInfo(folder).path(), orko.folder.filePath("received"));
+        QCOMPARE(QDir(folder).entryList(QDir::Files | QDir::Hidden).size(), names.size());
+        for (const QString &path : paths)
+            QCOMPARE(QFileInfo(path).path(), folder);
+    }
+
+    void damagedImagesAreNotShown() {
+        Computer orko("Orko");
+        OddDevice device;
+        device.joinTo(orko);
+        QByteArray huge = Pictures::plain(4, 4);
+        huge.replace(16, 8, QByteArray::fromHex("0000ea600000ea60")); // Says it is 60000 pixels wide and high.
+        int sequence = 0;
+        for (const QByteArray &data : {huge, QByteArray("<svg/>"), Pictures::fileOf(QImage(4, 4, QImage::Format_RGB32), "bmp"), Pictures::plain(3, 3)}) {
+            device.connection->send({{"type", "large"}, {"sequence", ++sequence}, {"kind", "image"}, {"size", data.size()}});
+            QTRY_COMPARE(device.messages.count("next"), sequence);
+            device.sendPart(sequence, data);
+            QTRY_COMPARE(device.messages.count("confirm"), sequence);
+        }
+        QTRY_COMPARE(orko.images->count(), 1);
+        QCOMPARE(orko.images->at(0).at(0).value<ClipImage>().size, QSize(3, 3));
+        QCOMPARE(orko.shown->count(), 1);
+    }
+
+    void onlyWhatIsAnnouncedCanBeAskedFor() {
+        Computer orko("Orko");
+        OddDevice device;
+        device.joinTo(orko);
+        for (int sequence = 0; sequence < 5; ++sequence)
+            device.connection->send({{"type", "next"}, {"sequence", sequence}});
+        const QByteArray image = Pictures::plain(4, 4);
+        orko.sync->shareImage(image);
+        QTRY_COMPARE(device.messages.count("large"), 1);
+        const QCborMap next{{"type", "next"}, {"sequence", device.last("large").value("sequence")}};
+        for (int i = 0; i < 5; ++i)
+            device.connection->send(next);
+        orko.sync->shareImage(Pictures::plain(5, 5)); // The next one is not held up by that.
+        QTRY_COMPARE(device.messages.count("large"), 2);
+        QCOMPARE(device.messages.count("part"), 1);
+        QCOMPARE(device.last("part").value("value").toByteArray(), image);
     }
 
     void hiddenDevicesStayOffTheNetwork() {

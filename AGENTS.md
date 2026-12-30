@@ -22,10 +22,13 @@ Commands and architecture are in `CLAUDE.md`.
 - Where the letters of a copy start is a guess from the dragged area (`LetterPlaces`), the same on every system. Asking the app would be exact, but only possible on Windows, and has the cost described below.
 - The animation of a paste may ask an app only where the text cursor or field is, never what it contains. Hyprland aims at the middle of the window: finding the field there means turning on the accessibility of every app, which can slow them down. On Windows, asking may turn it on in Chromium apps only, and `WindowsField` first tries the text cursor of Windows itself, which asks the app nothing.
 - Digits 1 to 9 and the function keys cannot open the bar or the history: the digits paste, and Ctrl+Alt with a function key switches away from a Linux desktop.
-- Text, images and files on a computer. The Android app and the sync are still text only. An image never goes to a device that does not know them.
-- Files: the history keeps only where a file is, never what is in it, since copying a file to move it is no request to duplicate it. So a file of any size can be pasted, as it is at that moment. The limit of 100 MB per copy is for sending them to other devices, which comes later, with a switch of its own that is off by default.
+- Text, images and files on a computer. The Android app is still text only. An image or file never goes to a device that did not say it takes them (`takes`).
+- Files: the history keeps only where a file is, never what is in it, since copying a file to move it is no request to duplicate it. So a file of any size can be pasted, as it is at that moment. The limit of 100 MB per copy is for sending them to other devices, which has a switch of its own that is off by default.
 - Files: they come before the text and the picture an app adds to them, and that text is not shared either. Cut files are ignored, since they are about to move, and Clippie always pastes a copy.
 - Files: only local paths without control characters (`ClipFiles`); anything else is treated as the text it also is. Clippie never opens a file, and on Windows it asks nothing about one on a network: that sends the user's login to a server which any app can name.
+- Files between devices: only plain files, checked on the file that is open (`LocalFiles::openRegular`), and only to devices that are there. The receiver agrees to the size first, and more than that ends the connection. Names from another device go through `ReceivedFiles::safeName`, for every system alike. Received files are never opened, never made executable, marked as downloaded on Windows, and gone after 24 hours or when the history is cleared.
+- Files that came from another device are not sent again when the user picks them in the history; an image is, like a text.
+- An image or files that arrive after something newer was copied go into the history only, or they would replace it.
 - Files: a place is no more secret than a text, so without a keyring it is saved readable as well. What is saved is checked again when it is read.
 - Files in a terminal: pasted as one line of quoted paths, so that no name can act as a command.
 - Limits: an image is at most 25 MB as a PNG and 50 megapixels, and the saved history 1 GB. Beyond that the oldest images go first, and never the newest copy.
@@ -104,6 +107,9 @@ Commands and architecture are in `CLAUDE.md`.
 - Ids, names, kinds, bar sides and colors in discovery packets can be faked. Never send anything because of one alone; check `peerId()` after the handshake. They can also come without end, so `DeviceFinder` reads only some at a time.
 - Omarchy's firewall drops broadcasts, also those from this computer itself. `DeviceFinder` therefore also calls on `127.255.255.255`, which the tests rely on.
 - Windows: `windeployqt` leaves out Qt's OpenSSL plugin and DLLs, and a missing one shows no error until the first connection. `installer_test.ps1` checks it.
+- Large copies are sent one at a time, and the receiver asks for each part (`next`). Never send a part it did not ask for: that is what lets texts and passwords through in between, and it keeps a slow device from being flooded.
+- A device counts as connected only once it told `sync`, the last message after the handshake. What it takes is not known before that.
+- The Android app up to 1.0.1 ends the connection over a message that holds anything but text, bytes, whole numbers and booleans, also one of a type it does not know. Lists only go to a device that said it takes images or files.
 - The sync protocol exists twice: `src/sync/` and `android/.../sync/`. Change both, and run `bin/test` and `bin/android test`.
 - The Arch package is built with Omarchy's packages, which are older than Arch's. A program does not start with an older Qt than it was built with, so `PKGBUILD` also makes `pacman` refuse that. `pacman -U` may instead upgrade only Qt or glibc, which can break the desktop, so `Updater` asks it first what it would do.
 - After an update on Linux, the new Clippie may only start once the old one is gone. Otherwise it hands its command to the old one and quits.

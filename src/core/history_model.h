@@ -53,12 +53,16 @@ public:
     void moveToFront(int row);
     Q_INVOKABLE void clear();
     Q_INVOKABLE void undoClear();
+    // Before Clippie ends: there is no time left to undo it.
+    void finishClearNow();
 
 signals:
     void countChanged();
     void canUndoClearChanged();
     void problemChanged();
     void added();
+    // Everything copied until then is gone for good.
+    void cleared(const QDateTime &until);
 
 private:
     void reload();

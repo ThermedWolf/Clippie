@@ -39,6 +39,8 @@ struct ClipFiles {
     // On one line and quoted, so no name can act as a command.
     QString forTerminal() const;
 
+    // Whether it makes the text around it run the other way.
+    static bool changesDirection(QChar c);
     static bool isUnixPath(const QString &path);
     static bool isWindowsPath(const QString &path);
     // "//server/share/file". Opening one on Windows sends the login of the user to that server.

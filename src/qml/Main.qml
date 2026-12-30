@@ -314,6 +314,9 @@ OverlayWindow {
                 if (!late)
                     showArrival(kind, barSide, accent);
             }
+            function onLargeCopyArrived(kind, barSide, accent) {
+                showArrival(kind, barSide, accent);
+            }
             function onPrivateCopyReceived(text, kind, barSide, accent) {
                 showArrival(kind, barSide, accent);
             }

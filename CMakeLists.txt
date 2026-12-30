@@ -31,6 +31,7 @@ qt_add_qml_module(clippie_core
         src/core/bar_side.h src/core/bar_side.cpp
         src/core/clip_files.h src/core/clip_files.cpp
         src/core/clip_image.h src/core/clip_image.cpp
+        src/core/files_reader.h src/core/files_reader.cpp
         src/core/hex_color.h src/core/hex_color.cpp
         src/core/chord_tracker.h src/core/chord_tracker.cpp
         src/core/history_cipher.h src/core/history_cipher.cpp
@@ -41,6 +42,7 @@ qt_add_qml_module(clippie_core
         src/core/local_files.h src/core/local_files.cpp
         src/core/private_copies.h src/core/private_copies.cpp
         src/core/private_file.h src/core/private_file.cpp
+        src/core/received_files.h src/core/received_files.cpp
         src/core/release.h src/core/release.cpp
         src/core/settings.h src/core/settings.cpp
         src/core/shortcut_keys.h src/core/shortcut_keys.cpp
@@ -66,6 +68,9 @@ qt_add_qml_module(clippie_core
         src/sync/device_kind.h src/sync/device_kind.cpp
         src/sync/device_list.h src/sync/device_list.cpp
         src/sync/device_sync.h src/sync/device_sync.cpp
+        src/sync/large_copy_receiver.h src/sync/large_copy_receiver.cpp
+        src/sync/large_copy_sender.h src/sync/large_copy_sender.cpp
+        src/sync/message_names.h
         src/sync/pairing_code.h src/sync/pairing_code.cpp
         src/sync/peer_connection.h src/sync/peer_connection.cpp
     QML_FILES

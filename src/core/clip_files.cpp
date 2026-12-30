@@ -13,13 +13,6 @@ bool hasControlCharacter(const QString &path) {
     });
 }
 
-// Characters that make the text around them run the other way.
-bool changesDirection(QChar c) {
-    const char16_t code = c.unicode();
-    return code == 0x061C || code == 0x200E || code == 0x200F || (code >= 0x202A && code <= 0x202E)
-        || (code >= 0x2066 && code <= 0x2069);
-}
-
 bool isPlainLetter(QChar c) {
     return c.isLetterOrNumber() || QStringLiteral("/\\._-+,:@").contains(c);
 }
@@ -46,6 +39,12 @@ QString pathOf(QUrl url) {
 }
 
 } // namespace
+
+bool ClipFiles::changesDirection(QChar c) {
+    const char16_t code = c.unicode();
+    return code == 0x061C || code == 0x200E || code == 0x200F || (code >= 0x202A && code <= 0x202E)
+        || (code >= 0x2066 && code <= 0x2069);
+}
 
 bool ClipFiles::isUnixPath(const QString &path) {
     // A name that is not UTF-8 has lost some of its bytes here.

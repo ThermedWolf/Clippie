@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QFile>
 #include <QObject>
 #include <QStringList>
 #include <functional>
@@ -23,5 +24,11 @@ Look look(const QStringList &paths, const Ask &ask = {});
 
 // For the main thread: calls `done` there, unless `context` is gone by then.
 void lookLater(const QStringList &paths, QObject *context, const std::function<void(const Look &)> &done);
+
+enum class Opened { Yes, NoFile, Failed };
+// Opens `file` for reading, but only a plain file on this computer: never a folder, a
+// device, or a pipe, which could go on forever. It looks at what it opened, so nobody can
+// put something else there in between. Not for the main thread.
+Opened openRegular(const QString &path, QFile &file);
 
 } // namespace LocalFiles

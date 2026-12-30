@@ -12,10 +12,13 @@
 #include "clip_files.h"
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include <fcntl.h>
+#include <io.h>
 #else
-#include <QFile>
 #include <cerrno>
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace {
@@ -89,6 +92,50 @@ LocalFiles::Look LocalFiles::look(const QStringList &paths, const Ask &ask) {
     }).detach();
     return look.wait_for(std::chrono::milliseconds(LookLimitMs)) == std::future_status::ready ? look.get() : Look{};
 }
+
+#ifdef Q_OS_WIN
+
+LocalFiles::Opened LocalFiles::openRegular(const QString &path, QFile &file) {
+    if (isOnNetwork(path))
+        return Opened::NoFile;
+    // A link is opened itself instead of followed: it could lead to a server.
+    const HANDLE handle = CreateFileW(qUtf16Printable(path), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                      OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+        return Opened::Failed;
+    BY_HANDLE_FILE_INFORMATION found;
+    const bool isKnown = GetFileType(handle) == FILE_TYPE_DISK && GetFileInformationByHandle(handle, &found);
+    if (!isKnown || found.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) {
+        CloseHandle(handle);
+        return Opened::NoFile;
+    }
+    const int descriptor = _open_osfhandle(intptr_t(handle), _O_RDONLY);
+    if (descriptor < 0) {
+        CloseHandle(handle);
+        return Opened::Failed;
+    }
+    if (file.open(descriptor, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle))
+        return Opened::Yes;
+    _close(descriptor);
+    return Opened::Failed;
+}
+
+#else
+
+LocalFiles::Opened LocalFiles::openRegular(const QString &path, QFile &file) {
+    // Without O_NONBLOCK, opening a pipe waits until somebody writes to it.
+    const int descriptor = open(QFile::encodeName(path).constData(), O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+    if (descriptor < 0)
+        return errno == ENXIO ? Opened::NoFile : Opened::Failed; // ENXIO is that of a socket.
+    struct stat found;
+    const bool isRegular = fstat(descriptor, &found) == 0 && S_ISREG(found.st_mode);
+    if (isRegular && file.open(descriptor, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle))
+        return Opened::Yes;
+    close(descriptor);
+    return isRegular ? Opened::Failed : Opened::NoFile;
+}
+
+#endif
 
 void LocalFiles::lookLater(const QStringList &paths, QObject *context, const std::function<void(const Look &)> &done) {
     QThreadPool::globalInstance()->start([paths, guard = QPointer(context), app = QCoreApplication::instance(), done] {

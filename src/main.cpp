@@ -228,6 +228,9 @@ int main(int argc, char *argv[]) {
         clipboard.setReportsPrivate(settings.keepPrivate() || settings.sharePrivate());
         if (!settings.sharePrivate())
             devices.forgetPrivateCopy();
+        if (!settings.shareFiles())
+            devices.forgetFiles();
+        devices.setTakesCopies(!clipboard.paused());
     };
 #ifdef Q_OS_LINUX
     if (GnomeShell *shell = GnomeShell::instance()) {
@@ -250,6 +253,23 @@ int main(int argc, char *argv[]) {
     QObject::connect(&clipboard, &ClipboardMonitor::textCopied, &devices, &DeviceSync::share);
     QObject::connect(&clipboard, &ClipboardMonitor::imageCopied, &history, &HistoryModel::addImage);
     QObject::connect(&clipboard, &ClipboardMonitor::filesCopied, &history, &HistoryModel::addFiles);
+    // First, or what is still arriving from another device would replace the new copy.
+    QObject::connect(&clipboard, &ClipboardMonitor::textCopied, &devices, &DeviceSync::copiedHere);
+    QObject::connect(&clipboard, &ClipboardMonitor::privateTextCopied, &devices, &DeviceSync::copiedHere);
+    QObject::connect(&clipboard, &ClipboardMonitor::imageCopied, &devices, [&](const ClipImage &image) {
+        devices.copiedHere();
+        devices.shareImage(image.png);
+    });
+    QObject::connect(&clipboard, &ClipboardMonitor::filesCopied, &devices, [&](const ClipFiles &files) {
+        devices.copiedHere();
+        if (settings.shareFiles())
+            devices.shareFiles(files);
+    });
+    QObject::connect(&devices, &DeviceSync::filesNotSent, &history, [&](LargeCopySender::Problem problem) {
+        history.setProblem(problem == LargeCopySender::NotAllowed
+                               ? QT_TRANSLATE_NOOP("HistoryModel", "Your last files were not sent to your devices. Together they can be at most 100 MB, without folders.")
+                               : QT_TRANSLATE_NOOP("HistoryModel", "Your last files did not reach all your devices."));
+    });
     QObject::connect(&clipboard, &ClipboardMonitor::imageRefused, &history, [&] {
         history.setProblem(QT_TRANSLATE_NOOP("HistoryModel", "Your last image was not saved. It is too large or damaged."));
     });
@@ -261,6 +281,22 @@ int main(int argc, char *argv[]) {
         if (!late)
             clipboard.setTextWithoutSaving(text);
     });
+    QObject::connect(&devices, &DeviceSync::imageReceived, &history, [&](const ClipImage &image, bool late) {
+        if (clipboard.paused())
+            return;
+        history.addImage(image);
+        if (!late)
+            clipboard.setImage(image.png);
+    });
+    QObject::connect(&devices, &DeviceSync::filesReceived, &history, [&](const ClipFiles &files, bool late) {
+        if (clipboard.paused())
+            return;
+        history.addFiles(files);
+        if (!late)
+            clipboard.setFiles(files);
+    });
+    QObject::connect(&history, &HistoryModel::cleared, &devices, &DeviceSync::removeReceivedFiles);
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &history, &HistoryModel::finishClearNow);
     QObject::connect(&clipboard, &ClipboardMonitor::privateTextCopied, &history, &HistoryModel::addPrivate);
     QObject::connect(&clipboard, &ClipboardMonitor::privateTextCopied, &devices, [&](const QString &text) {
         // Keeping them here is no permission to send them.
@@ -311,6 +347,9 @@ int main(int argc, char *argv[]) {
     };
     QObject::connect(&bar, &BarController::chosen, &clipboard, [&](int index) {
         if (pasteOtherAfter(FocusReturnMs, index)) {
+            // Like a text. Files are not sent again: they are large, or came from there.
+            if (const QByteArray image = history.imageAt(index); !image.isEmpty())
+                devices.shareImage(image);
             history.moveToFront(index);
             return;
         }

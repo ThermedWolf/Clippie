@@ -36,6 +36,8 @@ class Settings : public QObject {
     Q_PROPERTY(bool discoverable READ discoverable WRITE setDiscoverable NOTIFY changed)
     // Whether passwords and other private copies go to the user's devices.
     Q_PROPERTY(bool sharePrivate READ sharePrivate WRITE setSharePrivate NOTIFY changed)
+    // Whether copied files are sent to the user's devices.
+    Q_PROPERTY(bool shareFiles READ shareFiles WRITE setShareFiles NOTIFY changed)
     // Whether private copies made here stay in the history until Clippie ends.
     Q_PROPERTY(bool keepPrivate READ keepPrivate WRITE setKeepPrivate NOTIFY changed)
     // Whether the history tells how many characters a private copy has.
@@ -89,6 +91,8 @@ public:
     void setDiscoverable(bool discoverable);
     bool sharePrivate() const { return m_sharePrivate; }
     void setSharePrivate(bool share);
+    bool shareFiles() const { return m_shareFiles; }
+    void setShareFiles(bool share);
     bool keepPrivate() const { return m_keepPrivate; }
     void setKeepPrivate(bool keep);
     bool showPrivateLength() const { return m_showPrivateLength; }
@@ -129,6 +133,7 @@ private:
     QString m_historyKey = QStringLiteral("V");
     bool m_discoverable = true;
     bool m_sharePrivate = false;
+    bool m_shareFiles = false;
     bool m_keepPrivate = true;
     bool m_showPrivateLength = true;
     bool m_copyEveryDrag = false;

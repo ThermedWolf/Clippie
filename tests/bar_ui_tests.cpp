@@ -607,7 +607,7 @@ private slots:
         QTRY_VERIFY(!arrival->isVisible());
         QVERIFY(bar.controller.browsing());
 
-        emit bar.devices.copyReceived("another", false, DeviceKind::Phone, side, QString());
+        emit bar.devices.largeCopyArrived(DeviceKind::Phone, side, QString()); // An image.
         QVERIFY(arrival->isVisible());
         bar.controller.close();
         QVERIFY(!arrival->isVisible());
@@ -1198,6 +1198,12 @@ private slots:
         Bar::click(settings, find("deviceSharesPrivate"));
         const auto yours = orko.devices.yours();
         QCOMPARE(yours->data(yours->index(0), DeviceList::SharesPrivateRole), QVariant(false));
+        QVERIFY(!orko.settings.shareFiles());
+        QVERIFY(text("shareFilesText").contains(QStringLiteral("%1 MB").arg(FilesReader::MaxBytes / 1024 / 1024))
+                && text("shareFilesText").contains(QStringLiteral("%1 hours").arg(ReceivedFiles::KeptHours)));
+        QTest::qWait(50);
+        Bar::click(settings, find("shareFilesSwitch"));
+        QVERIFY(orko.settings.shareFiles());
         Bar::click(settings, find("deviceSync"));
         QTRY_COMPARE(wiz.yours()->data(wiz.yours()->index(0), DeviceList::StatusRole).toInt(), int(DeviceList::TurnedOffThere));
         QCOMPARE(text("deviceStatus"), QStringLiteral("Sync is turned off"));
