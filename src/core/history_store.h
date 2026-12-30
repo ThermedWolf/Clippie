@@ -9,6 +9,7 @@
 #include <functional>
 #include <optional>
 
+#include "clip_files.h"
 #include "clip_image.h"
 #include "history_cipher.h"
 
@@ -22,7 +23,12 @@ struct ClipSummary {
     // Only of an image, which has no preview text.
     QSize imageSize = {};
 
+    // Only of files, whose names are the preview.
+    int fileCount = 0;
+    qint64 fileSize = ClipFiles::UnknownSize;
+
     bool isImage() const { return !imageSize.isEmpty(); }
+    bool isFiles() const { return fileCount > 0; }
 };
 
 // The saved copies on disk, newest first. Copying something again moves it to the
@@ -54,11 +60,15 @@ public:
     // being lost, but a screenshot can show anything.
     bool keepsImages() const { return m_keepsImages; }
     bool addImage(const ClipImage &image, const QDateTime &after = {});
+    // Only where they are. The same files again move to the front, with their size of now.
+    bool addFiles(const ClipFiles &files, const QDateTime &after = {});
     // Makes a saved copy the newest one.
     bool moveToFront(const QString &id, const QDateTime &after = {});
     // Copies made after `cutoff`; an invalid cutoff means all of them.
     QList<ClipSummary> recent(const QDateTime &cutoff = {}) const;
     QString text(const QString &id) const;
+    // Nothing when the copy is something else.
+    std::optional<ClipFiles> files(const QString &id) const;
     // The PNG of an image, and its small version. Empty when there is none.
     QByteArray image(const QString &id) const;
     QByteArray imagePreview(const QString &id) const;
@@ -77,13 +87,17 @@ private:
     bool encrypt(const HistoryCipher &cipher);
     bool encryptRows(const HistoryCipher &cipher);
     bool addImageTable();
+    bool addFileTable();
+    bool insertFiles(const ClipFiles &files, const QDateTime &copiedAt);
+    // What goes into the column of the text; nothing when it cannot be encrypted.
+    std::optional<QVariant> sealed(const QString &text) const;
     bool insertImage(const ClipImage &image, const QByteArray &hash, const QDateTime &copiedAt);
     std::optional<QString> idOf(const QByteArray &hash) const;
     QByteArray readImage(const QString &id, const char *column) const;
     bool trim();
     bool trimToTotal();
     std::optional<qint64> totalBytes() const;
-    QByteArray hashOf(const QString &text) const;
+    QByteArray hashOf(const QByteArray &copy) const;
     // Nothing when a saved copy cannot be decrypted.
     std::optional<QString> readText(const QVariant &stored) const;
 
@@ -92,5 +106,6 @@ private:
     qint64 m_maxTotalBytes;
     std::optional<HistoryCipher> m_cipher;
     bool m_keepsImages = false;
+    bool m_keepsFiles = false;
     mutable QString m_lastError;
 };

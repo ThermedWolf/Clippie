@@ -29,6 +29,7 @@ qt_add_qml_module(clippie_core
     SOURCES
         src/core/bar_controller.h src/core/bar_controller.cpp
         src/core/bar_side.h src/core/bar_side.cpp
+        src/core/clip_files.h src/core/clip_files.cpp
         src/core/clip_image.h src/core/clip_image.cpp
         src/core/hex_color.h src/core/hex_color.cpp
         src/core/chord_tracker.h src/core/chord_tracker.cpp
@@ -37,6 +38,7 @@ qt_add_qml_module(clippie_core
         src/core/history_store.h src/core/history_store.cpp
         src/core/image_previews.h src/core/image_previews.cpp
         src/core/letter_places.h src/core/letter_places.cpp
+        src/core/local_files.h src/core/local_files.cpp
         src/core/private_copies.h src/core/private_copies.cpp
         src/core/private_file.h src/core/private_file.cpp
         src/core/release.h src/core/release.cpp
@@ -89,6 +91,7 @@ qt_add_qml_module(clippie_core
         src/qml/FlightPreview.qml
         src/qml/FlightStyles.qml
         src/qml/FlyingLetters.qml
+        src/qml/FileSymbol.qml
         src/qml/FirewallQuestion.qml
         src/qml/GeneralSettings.qml
         src/qml/GlidingWheel.qml
@@ -271,7 +274,7 @@ elseif(NOT APPLE)
     set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
     set(CPACK_PACKAGE_CONTACT "ThermedWolf <ThermedWolf@users.noreply.github.com>")
     set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Clipboard history in a bar at the edge of your screen")
-    set(CPACK_PACKAGE_DESCRIPTION "Keeps the text and images you copy within reach, and shares text between your devices.")
+    set(CPACK_PACKAGE_DESCRIPTION "Keeps the text, images and files you copy within reach, and shares text between your devices.")
     set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
     set(CPACK_STRIP_FILES ON)
     set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)

@@ -12,9 +12,11 @@ public:
     void read(QClipboard::Mode mode, const CopyReader::Wants &wants) override;
 
 private:
-    using Check = std::function<std::optional<ClipImage>()>;
-    void checkImage(QClipboard::Mode mode, const Check &check);
+    using Check = std::function<FoundCopy()>;
+    // Runs `check` on another thread, and reports what it gives.
+    void report(QClipboard::Mode mode, const Check &check);
+    void reportFiles(QClipboard::Mode mode, const ClipFiles &files);
 
-    // Counts the requests, so an image that is ready after a newer copy is dropped.
+    // Counts the requests, so one that is ready after a newer copy is dropped.
     int m_request = 0;
 };

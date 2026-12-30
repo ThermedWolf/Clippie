@@ -29,6 +29,14 @@ QByteArray labelOf(const QString &id, const char *column) {
     return id.toUtf8() + '/' + column;
 }
 
+// What files are recognised by: where they are. The zeros keep them apart from texts.
+QByteArray identityOf(const ClipFiles &files) {
+    return QByteArray("\0files\0", 7) + files.toUriList();
+}
+
+// The names on the card are cut off long before this many.
+constexpr qsizetype FilesOnCard = 20;
+
 } // namespace
 
 HistoryStore::HistoryStore(qint64 maxTotalBytes)
@@ -83,6 +91,7 @@ bool HistoryStore::createSchema(const KeySource &keys) {
     if (version >= EncryptedVersion) {
         if (!unlock(keys))
             return false;
+        m_keepsFiles = addFileTable();
         // Text can still be saved when there is no room to add the images.
         m_keepsImages = version == ImagesVersion || addImageTable();
         return true;
@@ -100,6 +109,7 @@ bool HistoryStore::createSchema(const KeySource &keys) {
                 return false;
         }
     }
+    m_keepsFiles = addFileTable();
     const std::optional<QByteArray> key = keys ? keys(true) : std::nullopt;
     // Read back first: a keyring can refuse to save it without reporting that, and then
     // the history could never be read again.
@@ -151,20 +161,29 @@ bool HistoryStore::encrypt(const HistoryCipher &cipher) {
 
 bool HistoryStore::encryptRows(const HistoryCipher &cipher) {
     QSqlQuery rows(m_database);
-    rows.prepare(QStringLiteral("SELECT id, text FROM clips"));
+    rows.prepare(m_keepsFiles ? QStringLiteral("SELECT id, text, id IN (SELECT id FROM files) FROM clips")
+                              : QStringLiteral("SELECT id, text, 0 FROM clips"));
     if (!run(rows, "read history"))
         return false;
-    QList<std::pair<QString, QString>> clips;
-    while (rows.next())
-        clips.append({rows.value(0).toString(), rows.value(1).toString()});
+    struct Row {
+        QString id;
+        QByteArray text;
+        QByteArray identity;
+    };
+    QList<Row> clips;
+    while (rows.next()) {
+        const QString text = rows.value(1).toString();
+        const auto files = rows.value(2).toBool() ? ClipFiles::fromSaved(text) : std::nullopt;
+        clips.append({rows.value(0).toString(), text.toUtf8(), files ? identityOf(*files) : text.toUtf8()});
+    }
     rows.finish();
 
     QSqlQuery update(m_database);
     update.prepare(QStringLiteral("UPDATE clips SET text = ?, hash = ? WHERE id = ?"));
-    for (const auto &[id, text] : std::as_const(clips)) {
-        const QByteArray sealed = cipher.encrypt(text.toUtf8());
+    for (const auto &[id, text, identity] : std::as_const(clips)) {
+        const QByteArray sealed = cipher.encrypt(text);
         update.bindValue(0, sealed);
-        update.bindValue(1, cipher.hash(text.toUtf8()));
+        update.bindValue(1, cipher.hash(identity));
         update.bindValue(2, id);
         if (sealed.isEmpty() || !run(update, "encrypt history"))
             return false;
@@ -209,9 +228,27 @@ bool HistoryStore::addImageTable() {
     return true;
 }
 
-QByteArray HistoryStore::hashOf(const QString &text) const {
-    return m_cipher ? m_cipher->hash(text.toUtf8())
-                    : QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256);
+// It only marks which copies are files. Their paths are in the column of the text, so an
+// older Clippie, which ignores this table, still shows where they are.
+bool HistoryStore::addFileTable() {
+    return execute(QStringLiteral("CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY)"), "add files")
+        && execute(QStringLiteral("CREATE TRIGGER IF NOT EXISTS file_mark_goes_with_clip AFTER DELETE ON clips"
+                                  " BEGIN DELETE FROM files WHERE id = old.id; END"),
+                   "add files");
+}
+
+QByteArray HistoryStore::hashOf(const QByteArray &copy) const {
+    return m_cipher ? m_cipher->hash(copy) : QCryptographicHash::hash(copy, QCryptographicHash::Sha256);
+}
+
+std::optional<QVariant> HistoryStore::sealed(const QString &text) const {
+    if (!m_cipher)
+        return QVariant(text);
+    const QByteArray encrypted = m_cipher->encrypt(text.toUtf8());
+    if (!encrypted.isEmpty())
+        return QVariant(encrypted);
+    m_lastError = QStringLiteral("cannot encrypt the copy");
+    return std::nullopt;
 }
 
 std::optional<QString> HistoryStore::readText(const QVariant &stored) const {
@@ -229,18 +266,16 @@ QDateTime HistoryStore::momentAfter(const QDateTime &newest) {
 bool HistoryStore::add(const QString &text, const QDateTime &after) {
     const QDateTime copiedAt = momentAfter(std::max(newestCopy(), after));
 
-    const QVariant stored = m_cipher ? QVariant(m_cipher->encrypt(text.toUtf8())) : QVariant(text);
-    if (m_cipher && stored.toByteArray().isEmpty()) {
-        m_lastError = QStringLiteral("cannot encrypt the copy");
+    const std::optional<QVariant> stored = sealed(text);
+    if (!stored)
         return false;
-    }
 
     QSqlQuery insert(m_database);
     insert.prepare(QStringLiteral("INSERT INTO clips (id, text, hash, copied_at) VALUES (?, ?, ?, ?)"
                                   " ON CONFLICT (hash) DO UPDATE SET copied_at = excluded.copied_at"));
     insert.addBindValue(QUuid::createUuidV7().toString(QUuid::WithoutBraces));
-    insert.addBindValue(stored);
-    insert.addBindValue(hashOf(text));
+    insert.addBindValue(*stored);
+    insert.addBindValue(hashOf(text.toUtf8()));
     insert.addBindValue(copiedAt.toMSecsSinceEpoch());
     return run(insert, "save copy") && trim();
 }
@@ -263,6 +298,40 @@ bool HistoryStore::addImage(const ClipImage &image, const QDateTime &after) {
         return false;
     }
     return trim();
+}
+
+bool HistoryStore::addFiles(const ClipFiles &files, const QDateTime &after) {
+    if (!m_keepsFiles) {
+        m_lastError = QStringLiteral("there is no room for files");
+        return false;
+    }
+    if (!m_database.transaction()) {
+        m_lastError = m_database.lastError().text();
+        return false;
+    }
+    if (!insertFiles(files, momentAfter(std::max(newestCopy(), after))) || !m_database.commit()) {
+        m_database.rollback();
+        return false;
+    }
+    return trim();
+}
+
+bool HistoryStore::insertFiles(const ClipFiles &files, const QDateTime &copiedAt) {
+    const std::optional<QVariant> stored = sealed(files.toSaved());
+    if (!stored)
+        return false;
+    const QByteArray hash = hashOf(identityOf(files));
+    QSqlQuery clip(m_database);
+    clip.prepare(QStringLiteral("INSERT INTO clips (id, text, hash, copied_at) VALUES (?, ?, ?, ?)"
+                                " ON CONFLICT (hash) DO UPDATE SET text = excluded.text, copied_at = excluded.copied_at"));
+    clip.addBindValue(QUuid::createUuidV7().toString(QUuid::WithoutBraces));
+    clip.addBindValue(*stored);
+    clip.addBindValue(hash);
+    clip.addBindValue(copiedAt.toMSecsSinceEpoch());
+    QSqlQuery mark(m_database);
+    mark.prepare(QStringLiteral("INSERT OR IGNORE INTO files (id) SELECT id FROM clips WHERE hash = ?"));
+    mark.addBindValue(hash);
+    return run(clip, "save files") && run(mark, "save files");
 }
 
 bool HistoryStore::insertImage(const ClipImage &image, const QByteArray &hash, const QDateTime &copiedAt) {
@@ -350,11 +419,12 @@ std::optional<qint64> HistoryStore::totalBytes() const {
 QList<ClipSummary> HistoryStore::recent(const QDateTime &cutoff) const {
     QSqlQuery query(m_database);
     query.setForwardOnly(true);
-    query.prepare(m_keepsImages ? QStringLiteral("SELECT clips.id, text, copied_at, width, height FROM clips"
-                                                 " LEFT JOIN images ON images.id = clips.id"
-                                                 " WHERE copied_at > ? ORDER BY copied_at DESC")
-                                : QStringLiteral("SELECT id, text, copied_at FROM clips"
-                                                 " WHERE copied_at > ? ORDER BY copied_at DESC"));
+    // Each has a table only when there was room to add it.
+    const QString isFiles = m_keepsFiles ? QStringLiteral("clips.id IN (SELECT id FROM files)") : QStringLiteral("0");
+    const QString size = m_keepsImages ? QStringLiteral("width, height") : QStringLiteral("NULL, NULL");
+    const QString images = m_keepsImages ? QStringLiteral("LEFT JOIN images ON images.id = clips.id") : QString();
+    query.prepare(QStringLiteral("SELECT clips.id, text, copied_at, %1, %2 FROM clips %3"
+                                 " WHERE copied_at > ? ORDER BY copied_at DESC").arg(isFiles, size, images));
     query.addBindValue(cutoff.isValid() ? cutoff.toMSecsSinceEpoch() : qint64(-1));
     QList<ClipSummary> clips;
     if (!run(query, "read history"))
@@ -363,10 +433,19 @@ QList<ClipSummary> HistoryStore::recent(const QDateTime &cutoff) const {
         const std::optional<QString> text = readText(query.value(1));
         if (!text)
             continue;
-        ClipSummary clip{query.value(0).toString(), previewOf(*text),
-                         QDateTime::fromMSecsSinceEpoch(query.value(2).toLongLong())};
-        if (m_keepsImages && !query.isNull(3))
-            clip.imageSize = {query.value(3).toInt(), query.value(4).toInt()};
+        ClipSummary clip{query.value(0).toString(), {}, QDateTime::fromMSecsSinceEpoch(query.value(2).toLongLong())};
+        if (query.value(3).toBool()) {
+            const std::optional<ClipFiles> files = ClipFiles::fromSaved(*text, FilesOnCard);
+            if (!files)
+                continue;
+            clip.preview = previewOf(files->names());
+            clip.fileCount = ClipFiles::countInSaved(*text);
+            clip.fileSize = files->size;
+        } else {
+            clip.preview = previewOf(*text);
+        }
+        if (!query.isNull(4))
+            clip.imageSize = {query.value(4).toInt(), query.value(5).toInt()};
         clips.append(clip);
     }
     return clips;
@@ -379,6 +458,15 @@ QString HistoryStore::text(const QString &id) const {
     if (!run(query, "read copy") || !query.next())
         return {};
     return readText(query.value(0)).value_or(QString());
+}
+
+std::optional<ClipFiles> HistoryStore::files(const QString &id) const {
+    if (!m_keepsFiles)
+        return std::nullopt;
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral("SELECT 1 FROM files WHERE id = ?"));
+    query.addBindValue(id);
+    return run(query, "read files") && query.next() ? ClipFiles::fromSaved(text(id)) : std::nullopt;
 }
 
 QByteArray HistoryStore::image(const QString &id) const {

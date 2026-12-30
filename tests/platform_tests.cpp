@@ -31,6 +31,13 @@ struct EndlessSource : CopySource {
     }
 };
 
+    static constexpr CopyReader::Wants Everything{.privateText = true, .image = true, .files = true};
+#ifdef Q_OS_WIN
+    static constexpr auto SomeFile = "file:///C:/Users/me/photo.png";
+#else
+    static constexpr auto SomeFile = "file:///home/me/photo.png";
+#endif
+
 class PlatformTests : public QObject {
     Q_OBJECT
 
@@ -160,6 +167,45 @@ private slots:
         QVERIFY(readFrom({}).isEmpty);
     }
 
+    void filesComeBeforeTheirNamesAndPicture() {
+        QMimeData data;
+        data.setUrls({QUrl(SomeFile)});
+        data.setText("/home/me/photo.png");
+        data.setData("image/png", Pictures::plain(10, 10));
+        data.setData("x-special/gnome-copied-files", QByteArray("copy\n") + SomeFile);
+        data.setData("application/x-kde-cutselection", "0");
+        const FoundCopy copy = readFrom(data, Everything);
+        QVERIFY(copy.files && !copy.text && !copy.image && !copy.refusedImage);
+        QCOMPARE(copy.files->paths, QStringList(QUrl(SomeFile).toLocalFile()));
+
+        QMimeData link;
+        link.setUrls({QUrl("https://example.org/")});
+        link.setText("https://example.org/");
+        QCOMPARE(readFrom(link, Everything).text, std::optional<QString>("https://example.org/"));
+        QVERIFY(!readFrom(link, Everything).files);
+    }
+
+    // They are about to move, so nothing about them stays true.
+    void cutFilesAreIgnored() {
+        for (const auto &[format, mark] : {std::pair("x-special/gnome-copied-files", "cut\nfile:///home/me/photo.png"),
+                                           std::pair("application/x-kde-cutselection", "1")}) {
+            QMimeData data;
+            data.setUrls({QUrl(SomeFile)});
+            data.setText("/home/me/photo.png");
+            data.setData(format, mark);
+            const FoundCopy copy = readFrom(data, Everything);
+            QVERIFY(!copy.files && !copy.text && !copy.image && !copy.refusedImage);
+        }
+    }
+
+    void privateFilesAreNotKept() {
+        QMimeData data;
+        data.setUrls({QUrl(SomeFile)});
+        data.setData("x-kde-passwordManagerHint", "secret");
+        const FoundCopy copy = readFrom(data, Everything);
+        QVERIFY(copy.isPrivate && !copy.files);
+    }
+
     void readsOnlyUsableImages() {
         QMimeData image;
         image.setData("image/png", Pictures::plain(30, 20));
@@ -185,8 +231,9 @@ private slots:
     void neverReadsWithoutALimit() {
         EndlessSource source;
         source.offered = QStringList{"x-kde-passwordManagerHint", "text/plain", "text/uri-list", "image/png", "text/html"};
-        const FoundCopy copy = CopyReader::read(source, {.privateText = true, .image = true});
-        QVERIFY(!copy.text && !copy.image && copy.refusedImage);
+        const FoundCopy copy = CopyReader::read(source, {.privateText = true, .image = true, .files = true});
+        QVERIFY(!copy.text && !copy.files && !copy.image && copy.refusedImage);
+        QCOMPARE(source.asked["text/uri-list"], ClipFiles::MaxListBytes);
         QVERIFY(source.asked["x-kde-passwordManagerHint"] < 1024);
         QCOMPARE(source.asked["text/plain"], 3 * 1024 * 1024);
         QCOMPARE(source.asked["image/png"], ClipImage::MaxBytes);

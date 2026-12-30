@@ -2,7 +2,7 @@
 
 # Clippie
 
-A clipboard manager for Linux, Windows and Android: a thin bar at the edge of your screen that keeps the texts and images you copy within reach. Texts also appear on all your devices.
+A clipboard manager for Linux, Windows and Android: a thin bar at the edge of your screen that keeps the texts, images and files you copy within reach. Texts also appear on all your devices.
 
 Everything below works on Hyprland, Windows and Ubuntu, with a few [differences on Ubuntu](#ubuntu). The [Android app](#on-your-phone) works a little differently.
 
@@ -10,6 +10,7 @@ Everything below works on Hyprland, Windows and Ubuntu, with a few [differences 
 
 - Every text you copy is saved, up to 500 copies. Copying the same text again moves it to the front.
 - Copied images, such as screenshots, are saved as well, with a small preview. An image can be up to 25 MB and 50 megapixels. The whole history takes up to 1 GB; after that the oldest images are removed first. Images stay on the computer where you copied them for now, and the Android app keeps only text. Hidden notes in an image, such as the name of the program that made it, are not kept.
+- Copied files are saved as well, by name, size and place only. Clippie never copies what is in them, so a file of any size can be pasted, as it is at that moment. When it was moved or deleted, the bar says so. In a terminal you get the paths, quoted. Files that you cut are not saved. Like images, files stay on the computer where you copied them for now.
 - Hover the bar for its buttons: History, Pause saving, Clear history (with undo) and Settings.
 - Browse your copies in one row or a larger grid, and paste one into the app you were using.
 - Hold `Ctrl+Alt` and drag over text to copy it. A light in your highlight color moves over the bar until you let go, and then the letters fly up from the text and the bar eats them one by one. The settings can make every drag over text copy, without holding the keys; that is off by default.
@@ -217,7 +218,7 @@ gh secret set CLIPPIE_ANDROID_PASSWORD --repo ThermedWolf/Clippie < ~/.local/sha
 5. **Device sync** (done)
 6. **Android** (done)
 7. **Ubuntu** (done)
-8. **Images and files**: images on Linux and Windows (done), then files, sharing them between computers, and Android
+8. **Images and files**: images and files on Linux and Windows (done), then sharing them between computers, and Android
 
 ## License
 

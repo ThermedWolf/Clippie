@@ -249,6 +249,7 @@ int main(int argc, char *argv[]) {
     QObject::connect(&clipboard, &ClipboardMonitor::textCopied, &history, &HistoryModel::add);
     QObject::connect(&clipboard, &ClipboardMonitor::textCopied, &devices, &DeviceSync::share);
     QObject::connect(&clipboard, &ClipboardMonitor::imageCopied, &history, &HistoryModel::addImage);
+    QObject::connect(&clipboard, &ClipboardMonitor::filesCopied, &history, &HistoryModel::addFiles);
     QObject::connect(&clipboard, &ClipboardMonitor::imageRefused, &history, [&] {
         history.setProblem(QT_TRANSLATE_NOOP("HistoryModel", "Your last image was not saved. It is too large or damaged."));
     });
@@ -290,6 +291,16 @@ int main(int argc, char *argv[]) {
         firewall.ask();
     QObject::connect(&shortcuts, &Shortcuts::barRequested, &bar, &BarController::toggleButtons);
     QObject::connect(&shortcuts, &Shortcuts::historyRequested, &bar, &BarController::toggleHistory);
+    // Images and files. False when it is a text.
+    const auto pasteOtherAfter = [&paster, &history](int delay, int index) {
+        if (const QByteArray image = history.imageAt(index); !image.isEmpty())
+            QTimer::singleShot(delay, &paster, [&paster, image] { paster.pasteImage(image); });
+        else if (const auto files = history.filesAt(index))
+            QTimer::singleShot(delay, &paster, [&paster, files] { paster.pasteFiles(*files); });
+        else
+            return false;
+        return true;
+    };
     const auto pasteAfter = [&paster](int delay, const QString &text, bool isPrivate) {
         QTimer::singleShot(delay, &paster, [&paster, text, isPrivate] {
             if (isPrivate)
@@ -298,13 +309,9 @@ int main(int argc, char *argv[]) {
                 paster.paste(text);
         });
     };
-    const auto pasteImageAfter = [&paster](int delay, const QByteArray &png) {
-        QTimer::singleShot(delay, &paster, [&paster, png] { paster.pasteImage(png); });
-    };
     QObject::connect(&bar, &BarController::chosen, &clipboard, [&](int index) {
-        if (const QByteArray image = history.imageAt(index); !image.isEmpty()) {
+        if (pasteOtherAfter(FocusReturnMs, index)) {
             history.moveToFront(index);
-            pasteImageAfter(FocusReturnMs, image);
             return;
         }
         const QString text = history.textAt(index);
@@ -319,15 +326,10 @@ int main(int argc, char *argv[]) {
         pasteAfter(FocusReturnMs, text, isPrivate);
     });
     QObject::connect(&shortcuts, &Shortcuts::pasteRequested, &paster, [&](int index) {
-        const QByteArray image = history.imageAt(index);
-        const QString text = history.textAt(index);
-        const bool isPrivate = history.isPrivateAt(index);
         const int delay = bar.browsing() ? FocusReturnMs : 0;
         bar.close();
-        if (image.isEmpty())
-            pasteAfter(delay, text, isPrivate);
-        else
-            pasteImageAfter(delay, image);
+        if (!pasteOtherAfter(delay, index))
+            pasteAfter(delay, history.textAt(index), history.isPrivateAt(index));
     });
     QObject::connect(&bar, &BarController::modeChanged, &shortcuts,
                      [&] { shortcuts.setCaughtArrows(bar.mode() == BarController::Buttons ? bar.usedArrows() : Qt::Edges()); });

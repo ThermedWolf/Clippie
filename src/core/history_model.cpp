@@ -40,6 +40,10 @@ QVariant HistoryModel::data(const QModelIndex &index, int role) const {
         return clip.isImage() ? ImagePreviews::urlOf(clip.id) : QString();
     case ImageSizeRole:
         return clip.imageSize;
+    case FileCountRole:
+        return clip.fileCount;
+    case FileSizeRole:
+        return clip.fileSize;
     default:
         return {};
     }
@@ -51,7 +55,9 @@ QHash<int, QByteArray> HistoryModel::roleNames() const {
             {IsPrivateRole, "isPrivate"},
             {PrivateLengthRole, "privateLength"},
             {ImageRole, "image"},
-            {ImageSizeRole, "imageSize"}};
+            {ImageSizeRole, "imageSize"},
+            {FileCountRole, "fileCount"},
+            {FileSizeRole, "fileSize"}};
 }
 
 void HistoryModel::setProblem(const char *problem) {
@@ -71,6 +77,10 @@ void HistoryModel::addImage(const ClipImage &image) {
         return;
     }
     finishAdding(m_store.addImage(image, newestPrivateOrCleared()));
+}
+
+void HistoryModel::addFiles(const ClipFiles &files) {
+    finishAdding(m_store.addFiles(files, newestPrivateOrCleared()));
 }
 
 void HistoryModel::moveToFront(int row) {
@@ -109,12 +119,19 @@ QString HistoryModel::textAt(int row) const {
     if (row < 0 || row >= count())
         return {};
     const ClipSummary &clip = m_clips.at(row);
+    if (clip.isFiles())
+        return {};
     return clip.isPrivate ? m_private.text(clip.id) : m_store.text(clip.id);
 }
 
 QByteArray HistoryModel::imageAt(int row) const {
     const bool isImage = row >= 0 && row < count() && m_clips.at(row).isImage();
     return isImage ? m_store.image(m_clips.at(row).id) : QByteArray();
+}
+
+std::optional<ClipFiles> HistoryModel::filesAt(int row) const {
+    const bool isFiles = row >= 0 && row < count() && m_clips.at(row).isFiles();
+    return isFiles ? m_store.files(m_clips.at(row).id) : std::nullopt;
 }
 
 bool HistoryModel::isPrivateAt(int row) const {

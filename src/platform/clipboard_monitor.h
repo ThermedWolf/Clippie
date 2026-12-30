@@ -12,7 +12,7 @@
 
 #include "clipboard_reader.h"
 
-// Reports text and images copied in any app, and puts them back on the clipboard.
+// Reports text, images and files copied in any app, and puts them back on the clipboard.
 class ClipboardMonitor : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -36,6 +36,7 @@ public:
     void setTextWithoutSaving(const QString &text);
     // The same for an image.
     void setImage(const QByteArray &png);
+    void setFiles(const ClipFiles &files);
     // A password from another device or from the history. It stays marked as private, and
     // leaves the clipboard by itself, since no password manager clears it.
     void setPrivateText(const QString &text);
@@ -60,6 +61,7 @@ signals:
     void pausedChanged();
     void textCopied(const QString &text);
     void imageCopied(const ClipImage &image);
+    void filesCopied(const ClipFiles &files);
     // An image was copied, but it is too large or damaged.
     void imageRefused();
     // Never to be written to disk.
@@ -71,10 +73,11 @@ signals:
     void selectionVanished();
 
 private:
-    // One of the two.
+    // One of these. Files also have their paths as text.
     struct Placed {
         QString text = {};
         QByteArray image = {};
+        QStringList files = {};
         QDeadlineTimer limit = {};
     };
 

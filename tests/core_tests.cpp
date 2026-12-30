@@ -10,12 +10,15 @@
 #include <QTemporaryDir>
 #include <QtEndian>
 #include <QtTest>
+#include <future>
+#include <memory>
 
 #include "bar_controller.h"
 #include "history_model.h"
 #include "chord_tracker.h"
 #include "history_store.h"
 #include "image_previews.h"
+#include "local_files.h"
 #include "letter_places.h"
 #include "pictures.h"
 #include "release.h"
@@ -279,6 +282,180 @@ private slots:
         // A part that says it is longer than the file, and something behind the end.
         QVERIFY(!ClipImage::check(QByteArray(png).insert(start, QByteArray("\xff\xff\xff\xffzTXt", 8))));
         QCOMPARE(ClipImage::check(png + "more")->png, png);
+    }
+
+    static ClipFiles filesAt(const QStringList &paths, qint64 size = ClipFiles::UnknownSize) {
+        ClipFiles files = *ClipFiles::fromPaths(paths);
+        files.size = size;
+        return files;
+    }
+#ifdef Q_OS_WIN
+    static QString inHome(const QString &name) { return "C:/Users/me/" + name; }
+#else
+    static QString inHome(const QString &name) { return "/home/me/" + name; }
+#endif
+
+    void onlyLocalPathsAreAccepted() {
+        for (const char *good : {"/home/me/a b.txt", "/", "/home/me/caf\u00e9 (1)'s.txt", "/home/me/a:b?.txt"})
+            QVERIFY2(ClipFiles::isUnixPath(good), good);
+        for (const char *bad : {"", "relative", "//server/file", "/home/me/a\nrm -rf x", "/home/me/a\x1b[2J", "/home/me/a\u2028b", "/home/me/\ufffd"})
+            QVERIFY2(!ClipFiles::isUnixPath(bad), bad);
+
+        for (const char *good : {"C:/Users/me/a b.txt", "d:/", "//server/share/file.txt"})
+            QVERIFY2(ClipFiles::isWindowsPath(good), good);
+        for (const char *bad : {"", "/", "/x", "C:", "C:file", "1:/x", "//", "//server", "//server/", "//./PhysicalDrive0", "//?/C:/x",
+                                "///share/x", "C:/file:hidden", "//server@80/a:b", "C:/a|b", "C:/a\"b", "C:/*", "C:/a\nb", "C:\\x"})
+            QVERIFY2(!ClipFiles::isWindowsPath(bad), bad);
+    }
+
+    void readsListsOfFiles() {
+#ifdef Q_OS_WIN
+        const QByteArray home = "file:///C:/Users/me/";
+#else
+        const QByteArray home = "file:///home/me/";
+#endif
+        const auto files = ClipFiles::fromUriList("# a remark\r\n" + home + "a%20b%25.txt\r\n" + home + "caf%C3%A9/\r\n" + '\0');
+        QVERIFY(files);
+        QCOMPARE(files->paths, QStringList({inHome("a b%.txt"), inHome(QStringLiteral("caf\u00e9/"))}));
+        QCOMPARE(files->names(), QStringLiteral("a b%.txt\ncaf\u00e9"));
+        QCOMPARE(ClipFiles::fromUriList(files->toUriList())->paths, files->paths);
+        QCOMPARE(ClipFiles::fromUriList(QByteArray(home).replace("file://", "file://localhost") + "a")->paths, QStringList(inHome("a")));
+
+        for (const QByteArray &bad : {QByteArray(), QByteArray("https://example.org/a.txt"), home + "a\nsftp://host/b", home + "a%0Ab",
+                                      home + "a?query", home + "a#part", QByteArray("a.txt"), QByteArray("file:a.txt")})
+            QVERIFY2(!ClipFiles::fromUriList(bad), bad.constData());
+#ifndef Q_OS_WIN
+        QVERIFY(!ClipFiles::fromUriList("file://server/share/a"));
+        QVERIFY(!ClipFiles::fromUriList("file:////server/share/a"));
+        QVERIFY(!ClipFiles::fromUriList(home + "%ff"));
+#endif
+    }
+
+    void namesOfFilesCannotDeceive() {
+        QCOMPARE(filesAt({inHome(QStringLiteral("photo\u202egnp.exe"))}).names(), QStringLiteral("photo\ufffdgnp.exe"));
+        QCOMPARE(ClipFiles::quotedForUnix("/home/me/a-b_1.txt"), QStringLiteral("/home/me/a-b_1.txt"));
+        QCOMPARE(ClipFiles::quotedForUnix("/tmp/a b"), QStringLiteral("'/tmp/a b'"));
+        QCOMPARE(ClipFiles::quotedForUnix("/tmp/$(id)"), QStringLiteral("'/tmp/$(id)'"));
+        QCOMPARE(ClipFiles::quotedForUnix("/tmp/it's; id"), QStringLiteral("'/tmp/it'\\''s; id'"));
+        QCOMPARE(ClipFiles::quotedForWindows("C:/a/b.txt"), QStringLiteral("C:\\a\\b.txt"));
+        QCOMPARE(ClipFiles::quotedForWindows("C:/a & b"), QStringLiteral("\"C:\\a & b\""));
+    }
+
+    void asksTheSystemAboutFiles() {
+        QTemporaryDir folder;
+        const QString first = folder.filePath("first"), second = folder.filePath("second"), gone = folder.filePath("gone");
+        for (const QString &path : {first, second}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write("12345") == 5);
+        }
+        QCOMPARE(LocalFiles::look({first, second}).size, 10);
+        QVERIFY(LocalFiles::look({first, second}).gone.isEmpty());
+        QCOMPARE(LocalFiles::look({first, folder.path()}).size, ClipFiles::UnknownSize);
+        QCOMPARE(LocalFiles::look({first, gone, first + "/below"}).gone, QStringList({gone, first + "/below"}));
+
+        LocalFiles::Look later;
+        LocalFiles::lookLater({gone}, this, [&later](const LocalFiles::Look &look) { later = look; });
+        QTRY_COMPARE(later.gone, QStringList(gone));
+    }
+
+    // As a network folder whose server is off.
+    void aDiskThatDoesNotAnswerHoldsNothingUp() {
+        const auto release = std::make_shared<std::promise<void>>();
+        const auto hanging = [wait = release->get_future().share()](const QStringList &paths) {
+            wait.wait();
+            return LocalFiles::Look{.gone = paths};
+        };
+        QElapsedTimer sinceStart;
+        sinceStart.start();
+        for (int i = 0; i < 10; ++i)
+            QVERIFY(LocalFiles::look({"/x"}, hanging).gone.isEmpty());
+        // After a few it does not even ask any more.
+        QVERIFY(sinceStart.elapsed() < 6 * LocalFiles::LookLimitMs);
+        release->set_value();
+        QTRY_COMPARE(LocalFiles::look({"/x"}, [](const QStringList &) { return LocalFiles::Look{.size = 7}; }).size, 7);
+    }
+
+    void filesAreSavedByTheirPlace_data() {
+        QTest::addColumn<bool>("encrypted");
+        QTest::newRow("encrypted") << true;
+        QTest::newRow("readable") << false;
+    }
+
+    void filesAreSavedByTheirPlace() {
+        QFETCH(bool, encrypted);
+        const auto keys = encrypted ? keyOf('a') : HistoryStore::KeySource();
+        const QString path = newPath();
+        const ClipFiles report = filesAt({inHome("tax report.pdf")}, 2048), two = filesAt({inHome("a.txt"), inHome("b.txt")});
+        {
+            HistoryStore store;
+            QVERIFY(store.open(path, keys));
+            QVERIFY(store.addFiles(report));
+            QVERIFY(store.add("text"));
+            QVERIFY(store.addFiles(two));
+            QVERIFY(store.addFiles(filesAt(report.paths, 4096))); // Again: it moves to the front.
+        }
+        QCOMPARE(contentOf(path).contains("report"), !encrypted);
+        HistoryStore store;
+        QVERIFY(store.open(path, keys));
+        QCOMPARE(previews(store), QStringList({"tax report.pdf", "a.txt\nb.txt", "text"}));
+        const auto clips = store.recent();
+        QCOMPARE(clips.at(0).fileSize, 4096);
+        QCOMPARE(clips.at(1).fileCount, 2);
+        QCOMPARE(clips.at(1).fileSize, ClipFiles::UnknownSize);
+        QVERIFY(!clips.at(2).isFiles() && !store.files(clips.at(2).id));
+        QCOMPARE(store.files(clips.at(1).id)->paths, two.paths);
+
+        HistoryModel model(store);
+        QCOMPARE(model.data(model.index(1, 0), HistoryModel::FileCountRole).toInt(), 2);
+        QCOMPARE(model.textAt(0), QString()); // So they are never typed or shared as a text.
+        model.moveToFront(1);
+        QCOMPARE(model.filesAt(0)->paths, two.paths);
+        QVERIFY(!model.filesAt(2) && !model.filesAt(9));
+    }
+
+    void manyFilesTakeOneCard() {
+        QStringList paths;
+        for (int i = 0; i < 5000; ++i)
+            paths << inHome(QStringLiteral("photo %1.jpg").arg(i));
+        HistoryStore store;
+        QVERIFY(store.open(newPath(), keyOf('a')));
+        QVERIFY(store.addFiles(filesAt(paths, 1)));
+        const ClipSummary clip = store.recent().constFirst();
+        QCOMPARE(clip.fileCount, 5000);
+        QVERIFY(clip.preview.startsWith("photo 0.jpg\nphoto 1.jpg\n") && clip.preview.size() <= HistoryStore::PreviewLength);
+        QCOMPARE(store.files(clip.id)->paths, paths);
+    }
+
+    void filesStayFilesWhenTheHistoryIsEncrypted() {
+        const QString path = newPath();
+        const ClipFiles file = filesAt({inHome("report.pdf")}, 10);
+        {
+            HistoryStore store;
+            QVERIFY(store.open(path));
+            QVERIFY(store.addFiles(file));
+        }
+        HistoryStore store;
+        QVERIFY(store.open(path, keyOf('a')));
+        QVERIFY(!contentOf(path).contains("report"));
+        QVERIFY(store.addFiles(file)); // Still recognised as the same.
+        QCOMPARE(store.recent().size(), 1);
+        QCOMPARE(store.files(store.recent().constFirst().id)->paths, file.paths);
+    }
+
+    // Another program of the user can write anything into a readable history.
+    void aChangedPlaceIsCheckedAgain() {
+        const QString path = newPath();
+        {
+            HistoryStore store;
+            QVERIFY(store.open(path));
+            QVERIFY(store.addFiles(filesAt({inHome("a")}, 1)));
+            QVERIFY(store.add("text"));
+        }
+        changeFile(path, {"UPDATE clips SET text = '1' || char(10) || 'https://example.org/' WHERE id IN (SELECT id FROM files)"});
+        HistoryStore store;
+        QVERIFY(store.open(path));
+        QCOMPARE(previews(store), QStringList("text"));
+        QVERIFY(store.removeUntil(QDateTime::currentDateTime().addDays(1)));
     }
 
     static quint32 crcOf(const QByteArray &data) {

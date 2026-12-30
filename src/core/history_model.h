@@ -20,7 +20,7 @@ class HistoryModel : public QAbstractListModel {
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
 
 public:
-    enum Role { PreviewRole = Qt::UserRole + 1, CopiedAtRole, IsPrivateRole, PrivateLengthRole, ImageRole, ImageSizeRole };
+    enum Role { PreviewRole = Qt::UserRole + 1, CopiedAtRole, IsPrivateRole, PrivateLengthRole, ImageRole, ImageSizeRole, FileCountRole, FileSizeRole };
     Q_ENUM(Role)
 
     explicit HistoryModel(HistoryStore &store, int undoWindowMs = 6000, QObject *parent = nullptr);
@@ -38,14 +38,18 @@ public:
 
     void add(const QString &text);
     void addImage(const ClipImage &image);
+    void addFiles(const ClipFiles &files);
     // Does nothing while private copies are not kept.
     void addPrivate(const QString &text);
     // Turning it off forgets the ones there are.
     void setKeepsPrivate(bool keeps);
+    // Empty for an image and for files.
     QString textAt(int row) const;
     bool isPrivateAt(int row) const;
     // The PNG of an image, and empty for any other copy.
     QByteArray imageAt(int row) const;
+    // Nothing for any other copy.
+    std::optional<ClipFiles> filesAt(int row) const;
     void moveToFront(int row);
     Q_INVOKABLE void clear();
     Q_INVOKABLE void undoClear();

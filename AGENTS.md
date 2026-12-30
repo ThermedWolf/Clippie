@@ -22,7 +22,12 @@ Commands and architecture are in `CLAUDE.md`.
 - Where the letters of a copy start is a guess from the dragged area (`LetterPlaces`), the same on every system. Asking the app would be exact, but only possible on Windows, and has the cost described below.
 - The animation of a paste may ask an app only where the text cursor or field is, never what it contains. Hyprland aims at the middle of the window: finding the field there means turning on the accessibility of every app, which can slow them down. On Windows, asking may turn it on in Chromium apps only, and `WindowsField` first tries the text cursor of Windows itself, which asks the app nothing.
 - Digits 1 to 9 and the function keys cannot open the bar or the history: the digits paste, and Ctrl+Alt with a function key switches away from a Linux desktop.
-- Text and images. Files come next, and the Android app and the sync are still text only. An image never goes to a device that does not know them.
+- Text, images and files on a computer. The Android app and the sync are still text only. An image never goes to a device that does not know them.
+- Files: the history keeps only where a file is, never what is in it, since copying a file to move it is no request to duplicate it. So a file of any size can be pasted, as it is at that moment. The limit of 100 MB per copy is for sending them to other devices, which comes later, with a switch of its own that is off by default.
+- Files: they come before the text and the picture an app adds to them, and that text is not shared either. Cut files are ignored, since they are about to move, and Clippie always pastes a copy.
+- Files: only local paths without control characters (`ClipFiles`); anything else is treated as the text it also is. Clippie never opens a file, and on Windows it asks nothing about one on a network: that sends the user's login to a server which any app can name.
+- Files: a place is no more secret than a text, so without a keyring it is saved readable as well. What is saved is checked again when it is read.
+- Files in a terminal: pasted as one line of quoted paths, so that no name can act as a command.
 - Limits: an image is at most 25 MB as a PNG and 50 megapixels, and the saved history 1 GB. Beyond that the oldest images go first, and never the newest copy.
 - Everything on the clipboard comes from an app that may be hostile. Say how much you want before you read, never on the main thread on Linux, and read nothing that is not needed: `CopyReader` decides that for every system.
 - Images: only PNG, checked by `ClipImage` before anything else decodes them. Every app offers PNG, and each other format is one more decoder to attack. Never let Qt guess the format. `ClipImage` also takes out the notes in a PNG, which are compressed: a file of 680 KB took 1.2 GB of memory. So a pasted image has no notes any more.
@@ -62,6 +67,8 @@ Commands and architecture are in `CLAUDE.md`.
 
 - `KSystemClipboard` and `QClipboard::mimeData` read on the main thread and without any limit, and `imageData()` decodes whatever format the other app names. On Linux Clippie therefore only writes with them, and reads with `WaylandClipboard` or `X11Clipboard`. `tests/fake_wayland.h` and `fake_x11.h` send copies without an end.
 - Windows: `QMimeData::imageData` decodes a PNG of another app in whatever format its data looks like. `WindowsClipboard` therefore takes the raw bytes, and `ClipImage` checks them, the pixels of Windows (`checkDib`) too. When an app gave only `CF_DIB`, do not read the `CF_DIBV5` that Windows makes of it: every pixel can be transparent there.
+- Asking about a file can hang for minutes when its disk or network folder does not answer. Use `LocalFiles`, which gives up after half a second and never keeps Clippie from quitting.
+- Windows: a list of files (`CF_HDROP`) comes from an app that may have filled it in wrong. `WindowsClipboard` reads it itself, with a limit, instead of through Qt or the shell.
 - SQLite frees pages one step at a time with `incremental_vacuum`, and `QSqlQuery` takes only one step. The history uses `auto_vacuum = FULL`, which needs nothing.
 - The content of a window that shows for the first time has no size yet. An animation that starts right then must take the size of the window itself, or it starts at the wrong place.
 - No answer from the running Clippie does not mean that none runs: on Windows a command only arrives once its main thread reads it. Only the lock file (`SingleInstance::becomeFirst`) decides whether a launch may start.

@@ -25,7 +25,7 @@ OverlayWindow {
     property bool held: false
     // How many pastes still have letters on their card.
     property int leaving: 0
-    // { number, preview, isPrivate, privateLength, copiedAt, image, imageSize } for each copy in the pop-up.
+    // { number, preview, isPrivate, privateLength, copiedAt, image, imageSize, fileCount, fileSize } for each copy in the pop-up.
     property var copies: []
     // The digits after those, as the user reads them: "6–9".
     property string olderDigits: ""
@@ -58,8 +58,10 @@ OverlayWindow {
         const start = card ? scene.mapFromItem(card, 0, 0, card.width, card.height) : dock.litStrip(width, height);
         const middle = Qt.point(target.x + target.width / 2 - scene.Screen.virtualX, target.y + target.height / 2 - scene.Screen.virtualY);
         const copy = history.index(index, 0);
-        // Nobody may read a private copy, and an image has no letters, so those fly as a card.
-        const hasLetters = !history.data(copy, HistoryModel.IsPrivateRole) && history.data(copy, HistoryModel.ImageRole) === "";
+        // Nobody may read a private copy, an image has no letters, and of files the names are
+        // not what is pasted, so those fly as a card.
+        const fileCount = history.data(copy, HistoryModel.FileCountRole);
+        const hasLetters = !history.data(copy, HistoryModel.IsPrivateRole) && history.data(copy, HistoryModel.ImageRole) === "" && fileCount === 0;
         if (pasteStyle === Settings.Letters && hasLetters) {
             const area = card ? scene.mapFromItem(card, card.textArea) : Qt.rect(start.x + start.width / 2, start.y + start.height / 2, 0, 0);
             if (card)
@@ -78,6 +80,7 @@ OverlayWindow {
             number: number,
             preview: card ? card.preview : "",
             image: card ? card.image : "",
+            fileCount: card ? fileCount : 0,
             from: start,
             target: middle
         });
@@ -101,7 +104,9 @@ OverlayWindow {
                 privateLength: history.data(copy, HistoryModel.PrivateLengthRole),
                 copiedAt: history.data(copy, HistoryModel.CopiedAtRole),
                 image: history.data(copy, HistoryModel.ImageRole),
-                imageSize: history.data(copy, HistoryModel.ImageSizeRole)
+                imageSize: history.data(copy, HistoryModel.ImageSizeRole),
+                fileCount: history.data(copy, HistoryModel.FileCountRole),
+                fileSize: history.data(copy, HistoryModel.FileSizeRole)
             });
         }
         copies = shown;
@@ -203,6 +208,8 @@ OverlayWindow {
                             copiedAt: modelData.copiedAt
                             image: modelData.image
                             imageSize: modelData.imageSize
+                            fileCount: modelData.fileCount
+                            fileSize: modelData.fileSize
                             width: panel.cardWidth
                             height: panel.cardHeight
                         }
@@ -266,6 +273,7 @@ OverlayWindow {
 
                 objectName: "pasteFlight"
                 image: model.image
+                fileCount: model.fileCount
                 tokens: hints.tokens
                 // They all take equally long, so the first one always lands first.
                 onLanded: Qt.callLater(() => flights.remove(0))

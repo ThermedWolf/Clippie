@@ -175,7 +175,8 @@ void X11Clipboard::read(QClipboard::Mode mode, const CopyReader::Wants &wants) {
         if (!isCurrent())
             return;
         Source source(mode == QClipboard::Selection ? "PRIMARY" : "CLIPBOARD", isCurrent);
-        const FoundCopy copy = CopyReader::read(source, wants);
+        FoundCopy copy = CopyReader::read(source, wants);
+        copy.measure();
         if (isCurrent())
             emit found(mode, copy);
     });

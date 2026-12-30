@@ -135,6 +135,8 @@ Item {
             required property int privateLength
             required property string image
             required property size imageSize
+            required property int fileCount
+            required property real fileSize
 
             width: gridList.cellWidth
             height: gridList.cellHeight
@@ -152,6 +154,8 @@ Item {
                 privateLength: cell.privateLength
                 image: cell.image
                 imageSize: cell.imageSize
+                fileCount: cell.fileCount
+                fileSize: cell.fileSize
                 showsLength: view.showsPrivateLength
                 selected: cell.GridView.isCurrentItem
                 onClicked: view.controller.choose(cell.index)

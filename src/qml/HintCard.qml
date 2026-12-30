@@ -15,6 +15,9 @@ Rectangle {
     // Where to load it from, or empty for text.
     property string image: ""
     property size imageSize
+    // 0 for any other copy.
+    property int fileCount: 0
+    property real fileSize: -1
 
     readonly property bool numberOnly: preview === "" && !isPrivate && image === ""
     // The part of the preview that fits, about, and where it is on this card: from the
@@ -33,6 +36,8 @@ Rectangle {
     Accessible.name: {
         if (image !== "")
             return number + ". " + qsTr("Image") + ", " + details.text;
+        if (fileCount > 0)
+            return number + ". " + (fileCount > 1 ? qsTr("Files") : qsTr("File")) + ", " + preview + ", " + details.text;
         return number + ". " + (isPrivate ? qsTr("Private copy") + ", " + details.text : preview);
     }
 
@@ -50,6 +55,15 @@ Rectangle {
         anchors.leftMargin: card.tokens.spaceMedium
         anchors.verticalCenter: cap.verticalCenter
         visible: card.isPrivate
+        tokens: card.tokens
+    }
+    FileSymbol {
+        id: fileSymbol
+        objectName: "fileSymbol"
+        anchors.left: cap.right
+        anchors.leftMargin: card.tokens.spaceMedium
+        anchors.verticalCenter: cap.verticalCenter
+        visible: card.fileCount > 0
         tokens: card.tokens
     }
     ImagePreview {
@@ -76,12 +90,14 @@ Rectangle {
         tokens: card.tokens
         copiedAt: card.copiedAt
         imageSize: card.imageSize
+        fileCount: card.fileCount
+        fileSize: card.fileSize
         length: card.privateLength
     }
     Text {
         id: label
         anchors {
-            left: cap.right
+            left: fileSymbol.visible ? fileSymbol.right : cap.right
             right: parent.right
             top: parent.top
             bottom: parent.bottom

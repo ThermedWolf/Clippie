@@ -84,6 +84,22 @@ void ClipboardMonitor::setImage(const QByteArray &png) {
     systemClipboard()->setMimeData(data, QClipboard::Clipboard);
 }
 
+void ClipboardMonitor::setFiles(const ClipFiles &files) {
+    stopForgetting();
+    rememberPlaced({.text = files.asText(), .files = files.paths});
+    auto *data = new QMimeData;
+    data->setData(CopyReader::OursFormat, "1");
+    data->setUrls(files.urls());
+    data->setText(files.asText());
+#ifdef Q_OS_WIN
+    const DWORD copy = 1; // And not move them, or make links.
+    data->setData(CopyReader::DropEffectFormat, QByteArray(reinterpret_cast<const char *>(&copy), sizeof copy));
+#else
+    data->setData(CopyReader::GnomeFilesFormat, "copy\n" + files.toUriList());
+#endif
+    systemClipboard()->setMimeData(data, QClipboard::Clipboard);
+}
+
 void ClipboardMonitor::rememberPlaced(Placed placed) {
     m_placed.removeIf([](const Placed &earlier) { return earlier.limit.hasExpired(); });
     placed.limit.setRemainingTime(m_placedTextMs);
@@ -102,6 +118,8 @@ bool ClipboardMonitor::wasJustPlaced(const FoundCopy &copy) const {
     return std::any_of(m_placed.begin(), m_placed.end(), [&](const Placed &placed) {
         if (placed.limit.hasExpired())
             return false;
+        if (copy.files)
+            return placed.files == copy.files->paths;
         return copy.text ? !placed.text.isEmpty() && isSameText(placed.text, *copy.text)
                          : copy.image && placed.image == copy.image->png;
     });
@@ -167,7 +185,7 @@ void ClipboardMonitor::readClipboard() {
     // A password placed here still has to be followed, or it could stay forever.
     if (m_paused && !m_copyRequested.isActive() && !m_forgetPrivate.isActive())
         return;
-    m_reader->read(QClipboard::Clipboard, {.privateText = m_reportsPrivate || m_forgetPrivate.isActive(), .image = !m_paused});
+    m_reader->read(QClipboard::Clipboard, {.privateText = m_reportsPrivate || m_forgetPrivate.isActive(), .image = !m_paused, .files = !m_paused});
 }
 
 void ClipboardMonitor::copyFound(const FoundCopy &copy) {
@@ -184,7 +202,10 @@ void ClipboardMonitor::copyFound(const FoundCopy &copy) {
         newTextFound(*copy.text);
     else if (m_paused)
         return;
-    else if (copy.refusedImage)
+    else if (copy.files) {
+        m_placed.clear();
+        emit filesCopied(*copy.files);
+    } else if (copy.refusedImage)
         emit imageRefused();
     else if (copy.image) {
         m_placed.clear();

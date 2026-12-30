@@ -10,6 +10,7 @@
 #include <atomic>
 #include <functional>
 #include <qt_windows.h>
+#include <shlobj.h>
 #include <thread>
 
 #include "autostart.h"
@@ -19,6 +20,7 @@
 #include "history_store.h"
 #include "pictures.h"
 #include "theme.h"
+#include "windows_clipboard.h"
 #include "windows_field.h"
 #include "windows_shortcuts.h"
 
@@ -205,14 +207,57 @@ private:
     }
 
     // As a program without Qt does it.
-    void copyBytes(UINT format, const QByteArray &data) {
+    void copyBytes(const QList<std::pair<UINT, QByteArray>> &formats) {
         QVERIFY(QTest::qWaitFor([this] { return bool(OpenClipboard(m_editor)); }));
         EmptyClipboard();
-        const HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, SIZE_T(data.size()));
-        memcpy(GlobalLock(memory), data.constData(), size_t(data.size()));
-        GlobalUnlock(memory);
-        SetClipboardData(format, memory);
+        for (const auto &[format, data] : formats) {
+            const HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, SIZE_T(data.size()));
+            memcpy(GlobalLock(memory), data.constData(), size_t(data.size()));
+            GlobalUnlock(memory);
+            SetClipboardData(format, memory);
+        }
         CloseClipboard();
+    }
+    void copyBytes(UINT format, const QByteArray &data) { copyBytes({{format, data}}); }
+
+    static UINT dropEffect() { return RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT); }
+    static QByteArray bytesOf(DWORD number) { return QByteArray(reinterpret_cast<const char *>(&number), sizeof number); }
+    // What File Explorer puts on the clipboard.
+    static QByteArray droppedFiles(const QStringList &paths) {
+        DROPFILES header{};
+        header.pFiles = sizeof header;
+        header.fWide = TRUE;
+        const QString names = paths.join(QChar(0)) + QChar(0) + QChar(0);
+        return QByteArray(reinterpret_cast<const char *>(&header), sizeof header)
+            + QByteArray(reinterpret_cast<const char *>(names.utf16()), names.size() * qsizetype(sizeof(QChar)));
+    }
+
+    // As File Explorer reads them when the user pastes there.
+    QStringList filesOnClipboard(DWORD &effect) {
+        if (!QTest::qWaitFor([this] { return bool(OpenClipboard(m_editor)); }))
+            return {};
+        QStringList paths;
+        if (const auto dropped = static_cast<HDROP>(GetClipboardData(CF_HDROP)))
+            for (UINT i = 0; i < DragQueryFileW(dropped, 0xffffffff, nullptr, 0); ++i) {
+                wchar_t path[MAX_PATH]{};
+                DragQueryFileW(dropped, i, path, MAX_PATH);
+                paths << QString::fromWCharArray(path);
+            }
+        if (const HANDLE data = GetClipboardData(dropEffect())) {
+            effect = *static_cast<const DWORD *>(GlobalLock(data));
+            GlobalUnlock(data);
+        }
+        CloseClipboard();
+        return paths;
+    }
+
+    QList<ClipSummary> savedFiles() const {
+        HistoryStore history;
+        if (!history.open(m_profile.filePath("history.db"), [this](bool) { return historyKey(m_profile.path(), false); }))
+            return {};
+        QList<ClipSummary> files = history.recent();
+        files.removeIf([](const ClipSummary &clip) { return !clip.isFiles(); });
+        return files;
     }
 
     // What Print Screen gives: four bytes for each pixel, of which the last means nothing.
@@ -692,6 +737,64 @@ private slots:
         copy("after the images"); // Clippie still works.
         chord('1');
         QTRY_COMPARE(editorText(), QStringLiteral("after the images"));
+    }
+
+    void damagedListsOfFilesAreRefused() {
+        const QByteArray good = droppedFiles({"C:\\a", "C:\\b c"});
+        QCOMPARE(WindowsClipboard::pathsIn(good), QStringList({"C:/a", "C:/b c"}));
+        const auto withStart = [&](DWORD start) { return bytesOf(start) + good.sliced(sizeof(DWORD)); };
+        for (const DWORD start : {DWORD(0), DWORD(good.size() + 1), DWORD(0xffffffff)})
+            QCOMPARE(WindowsClipboard::pathsIn(withStart(start)), QStringList());
+        QCOMPARE(WindowsClipboard::pathsIn(withStart(DWORD(good.size()))), QStringList());
+        QCOMPARE(WindowsClipboard::pathsIn(good.first(10)), QStringList());
+        QCOMPARE(WindowsClipboard::pathsIn({}), QStringList());
+        // Cut off in the last name.
+        QCOMPARE(WindowsClipboard::pathsIn(good.chopped(6)), QStringList("C:/a"));
+    }
+
+    void filesAreSavedAndPasted() {
+        QTemporaryDir folder;
+        QFile file(folder.filePath("a file.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("12345") == 5);
+        file.close();
+        const QString path = QDir::toNativeSeparators(file.fileName());
+
+        copyBytes({{CF_HDROP, droppedFiles({path})}, {dropEffect(), bytesOf(DROPEFFECT_COPY | DROPEFFECT_LINK)}});
+        QTRY_COMPARE(savedFiles().size(), 1);
+        QCOMPARE(savedFiles().constFirst().preview, QStringLiteral("a file.txt"));
+        QCOMPARE(savedFiles().constFirst().fileSize, 5);
+        copy("something else");
+        setEditorText(L"");
+        focusTarget();
+        chord('2');
+        QTRY_COMPARE(editorText(), path); // An editor for text gets where it is.
+        DWORD effect = 0;
+        QCOMPARE(filesOnClipboard(effect), QStringList(path));
+        QCOMPARE(effect, DWORD(DROPEFFECT_COPY));
+        QTest::qWait(400);
+        QCOMPARE(savedFiles().size(), 1); // Its own paste is no new copy.
+
+        // Cut files are about to move, and a device is no file.
+        copyBytes({{CF_HDROP, droppedFiles({path + "2"})}, {dropEffect(), bytesOf(DROPEFFECT_MOVE)}});
+        QTest::qWait(400);
+        copyBytes(CF_HDROP, droppedFiles({"\\\\.\\PhysicalDrive0"}));
+        QTest::qWait(400);
+        QCOMPARE(savedFiles().size(), 1);
+        // Kept, but no server is asked about it: that would send it the user's login.
+        copyBytes(CF_HDROP, droppedFiles({"\\\\192.0.2.1\\share\\file.txt"}));
+        QTRY_COMPARE(savedFiles().size(), 2);
+        QCOMPARE(savedFiles().constFirst().fileSize, ClipFiles::UnknownSize);
+
+        copy("before the last"); // The file is the fourth now.
+        QVERIFY(file.remove());
+        setEditorText(L"");
+        focusTarget();
+        chord('4');
+        QTest::qWait(800);
+        QCOMPARE(editorText(), QString());
+        copy("after the files");
+        chord('1');
+        QTRY_COMPARE(editorText(), QStringLiteral("after the files"));
     }
 
     void hoveringOpensTheBar() {

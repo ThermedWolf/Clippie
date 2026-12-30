@@ -740,6 +740,45 @@ private slots:
         QCOMPARE(bar.warnings, QStringList());
     }
 
+    void filesShowTheirNamesAndSize() {
+        Bar bar(1);
+        QVERIFY(QTest::qWaitForWindowExposed(bar.window));
+        QLocale::setDefault(QLocale::C);
+#ifdef Q_OS_WIN
+        const QString folder = "C:/Users/me/";
+#else
+        const QString folder = "/home/me/";
+#endif
+        ClipFiles files = *ClipFiles::fromPaths({folder + "&amp; a.txt", folder + "b.txt"});
+        files.size = 1536;
+        bar.history->addFiles(files);
+        auto *hints = bar.window->findChild<OverlayWindow *>("keyHints");
+        const auto details = [](QQuickItem *card) { return findVisual(card, "copyDetails")->property("text").toString(); };
+        const auto isShown = [](QQuickItem *card) {
+            return findVisual(card, "fileSymbol")->isVisible() && card->property("preview").toString() == "&amp; a.txt\nb.txt";
+        };
+        emit bar.shortcuts.keysHeld({});
+        QVERIFY(isShown(findVisual(hints->contentItem(), "hint-1")));
+        QVERIFY(!findVisual(findVisual(hints->contentItem(), "hint-2"), "fileSymbol")->isVisible());
+        // The files are pasted and not their names, so no letters fly.
+        emit bar.shortcuts.pasteRequested(0, QRect(100, 200, 400, 300));
+        QVERIFY(!findVisual(hints->contentItem(), "pasteLetters"));
+        QVERIFY(isShown(findVisual(hints->contentItem(), "pasteFlight")));
+        QTRY_VERIFY(!hints->isVisible());
+
+        const auto card = [&](const char *list) {
+            QQuickItem *found = nullptr;
+            QMetaObject::invokeMethod(bar.item(list), "itemAtIndex", Q_RETURN_ARG(QQuickItem *, found), Q_ARG(int, 0));
+            return found;
+        };
+        bar.controller.toggleHistory();
+        QTRY_VERIFY(card("rowList") && isShown(card("rowList")));
+        QVERIFY2(details(card("rowList")).startsWith("2 files · 1.5 kB · "), qPrintable(details(card("rowList"))));
+        bar.controller.moveDown();
+        QTRY_VERIFY(card("gridList") && isShown(card("gridList")));
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
     void withoutCopiesTheHeldKeysStillExplainThemselves() {
         Bar bar(0);
         emit bar.shortcuts.keysHeld({});

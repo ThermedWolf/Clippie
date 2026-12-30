@@ -5,6 +5,7 @@
 #include <QStringList>
 #include <optional>
 
+#include "clip_files.h"
 #include "clip_image.h"
 
 class QMimeData;
@@ -39,6 +40,8 @@ private:
 struct FoundCopy {
     std::optional<QString> text;
     std::optional<ClipImage> image;
+    // Their size is still unknown: measure() asks for that.
+    std::optional<ClipFiles> files;
     // There was an image, but too large or damaged.
     bool refusedImage = false;
     bool isPrivate = false;
@@ -46,6 +49,9 @@ struct FoundCopy {
     bool isOurs = false;
     // The app offers nothing at all.
     bool isEmpty = false;
+
+    // Not on the main thread, since a disk may take a while to answer.
+    void measure();
 };
 
 namespace CopyReader {
@@ -54,6 +60,7 @@ struct Wants {
     // Copies marked as private are not even read otherwise.
     bool privateText = false;
     bool image = false;
+    bool files = false;
 };
 
 constexpr qsizetype MaxTextLength = 1024 * 1024;
@@ -65,8 +72,15 @@ constexpr auto ExcludedFormat = "application/x-qt-windows-mime;value=\"ExcludeCl
 constexpr auto HistoryAllowedFormat = "application/x-qt-windows-mime;value=\"CanIncludeInClipboardHistory\"";
 constexpr auto OursFormat = "application/x-clippie";
 constexpr auto ImageFormat = "image/png";
+// Where file managers on Linux say whether files were copied or cut. Many paste only what
+// is in the first of these.
+constexpr auto GnomeFilesFormat = "x-special/gnome-copied-files";
+constexpr auto KdeCutFormat = "application/x-kde-cutselection";
+// The same on Windows.
+constexpr auto DropEffectFormat = "application/x-qt-windows-mime;value=\"Preferred DropEffect\"";
 
-// The text worth keeping, or else the image. Blank and oversized text counts as none.
+// The files, or else the text worth keeping, or else the image. Blank and oversized text
+// counts as none. Cut files are nothing at all: they are about to move.
 // Decodes images, so not for the main thread when it wants those.
 FoundCopy read(CopySource &source, const Wants &wants);
 

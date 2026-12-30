@@ -1,6 +1,8 @@
 #include "text_paster.h"
 
+#include <QSet>
 #include <algorithm>
+#include <utility>
 
 #include "clipboard_monitor.h"
 
@@ -23,8 +25,17 @@ void TextPaster::pasteImage(const QByteArray &png) {
     enqueue({.text = {}, .image = png});
 }
 
-void TextPaster::placeOnClipboard(const QString &text) {
-    if (!m_current.image.isEmpty())
+void TextPaster::pasteFiles(const ClipFiles &files) {
+    enqueue({.text = {}, .files = files});
+}
+
+void TextPaster::placeOnClipboard(const QString &text, Target target) {
+    // A terminal takes only text, and there each line would be a command.
+    if (m_current.files && target == Target::Terminal)
+        m_clipboard.setTextWithoutSaving(m_current.files->forTerminal());
+    else if (m_current.files)
+        m_clipboard.setFiles(*m_current.files);
+    else if (!m_current.image.isEmpty())
         m_clipboard.setImage(m_current.image);
     else if (m_current.isPrivate)
         m_clipboard.setPrivateText(text);
@@ -33,7 +44,7 @@ void TextPaster::placeOnClipboard(const QString &text) {
 }
 
 void TextPaster::enqueue(const Paste &paste) {
-    if (paste.text.isEmpty() && paste.image.isEmpty())
+    if (paste.text.isEmpty() && paste.image.isEmpty() && !paste.files)
         return;
     m_queue.enqueue(paste);
     if (!m_busy)
@@ -54,10 +65,29 @@ void TextPaster::startNext() {
     m_current = m_queue.dequeue();
     m_busy = true;
     emit busyChanged();
-    deliver(m_current.text);
+    if (m_current.files)
+        LocalFiles::lookLater(m_current.files->paths, this, [this](const LocalFiles::Look &look) { deliverFiles(look); });
+    else
+        deliver(m_current.text);
+}
+
+void TextPaster::deliverFiles(const LocalFiles::Look &look) {
+    QStringList &paths = m_current.files->paths;
+    if (!look.gone.isEmpty()) {
+        const QSet<QString> gone(look.gone.begin(), look.gone.end());
+        paths.removeIf([&gone](const QString &path) { return gone.contains(path); });
+        m_remark = QT_TR_NOOP("Some of those files were moved or deleted. Only the others were pasted.");
+    }
+    if (paths.isEmpty())
+        finish(QT_TR_NOOP("Nothing was pasted: the files were moved or deleted."));
+    else
+        deliver({});
 }
 
 void TextPaster::finish(const char *problem) {
+    const char *remark = std::exchange(m_remark, nullptr);
+    if (!problem)
+        problem = remark;
     if (m_problem != problem) {
         m_problem = problem;
         emit problemChanged();

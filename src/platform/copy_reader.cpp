@@ -3,13 +3,14 @@
 #include <QMimeData>
 #include <algorithm>
 
+#include "local_files.h"
+
 namespace {
 
 constexpr auto PlainText = "text/plain";
 constexpr auto FileList = "text/uri-list";
-// The marks and the start of a list of files are short.
+// The marks are short.
 constexpr qsizetype MaxMarkBytes = 64;
-constexpr qsizetype MaxListBytes = 64 * 1024;
 // A UTF-16 unit takes at most three bytes in UTF-8.
 constexpr qsizetype MaxTextBytes = 3 * CopyReader::MaxTextLength;
 
@@ -49,7 +50,23 @@ std::optional<QString> textIn(CopySource &source) {
 // A file manager may add a picture of the file.
 bool holdsFiles(CopySource &source) {
     return source.formats().contains(QLatin1StringView(FileList))
-        && source.read(QLatin1StringView(FileList), MaxListBytes).data.contains("file:");
+        && source.read(QLatin1StringView(FileList), ClipFiles::MaxListBytes).data.contains("file:");
+}
+
+bool isCut(CopySource &source) {
+    const QStringList formats = source.formats();
+    if (formats.contains(QLatin1StringView(CopyReader::KdeCutFormat))
+        && source.read(QLatin1StringView(CopyReader::KdeCutFormat), MaxMarkBytes).data.startsWith('1'))
+        return true;
+    return formats.contains(QLatin1StringView(CopyReader::GnomeFilesFormat))
+        && source.read(QLatin1StringView(CopyReader::GnomeFilesFormat), ClipFiles::MaxListBytes + MaxMarkBytes).data.startsWith("cut");
+}
+
+std::optional<ClipFiles> filesIn(CopySource &source) {
+    if (!source.formats().contains(QLatin1StringView(FileList)))
+        return std::nullopt;
+    const CopySource::Piece piece = source.read(QLatin1StringView(FileList), ClipFiles::MaxListBytes);
+    return piece.end == CopySource::Piece::Complete ? ClipFiles::fromUriList(piece.data) : std::nullopt;
 }
 
 void findImage(CopySource &source, FoundCopy &copy) {
@@ -76,6 +93,11 @@ CopySource::Piece MimeDataSource::read(const QString &format, qsizetype limit) {
     return data.size() > limit ? Piece{{}, Piece::TooLarge} : Piece{data, Piece::Complete};
 }
 
+void FoundCopy::measure() {
+    if (files)
+        files->size = LocalFiles::look(files->paths).size;
+}
+
 FoundCopy CopyReader::read(CopySource &source, const Wants &wants) {
     FoundCopy copy;
     const QStringList formats = source.formats();
@@ -86,12 +108,19 @@ FoundCopy CopyReader::read(CopySource &source, const Wants &wants) {
     copy.isPrivate = isPrivate(source);
     if (copy.isPrivate && !wants.privateText)
         return copy;
-    copy.text = textIn(source);
+    if (wants.files && !copy.isPrivate)
+        copy.files = filesIn(source);
+    if (copy.files && isCut(source))
+        return {};
+    if (!copy.files)
+        copy.text = textIn(source);
     // Again: a clipboard that was busy may hide the mark at first.
     copy.isPrivate = copy.isPrivate || isPrivate(source);
+    if (copy.isPrivate)
+        copy.files.reset();
     if (copy.isPrivate && !wants.privateText)
         copy.text.reset();
-    if (!copy.text && !copy.isPrivate && wants.image)
+    if (!copy.files && !copy.text && !copy.isPrivate && wants.image)
         findImage(source, copy);
     return copy;
 }

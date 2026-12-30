@@ -208,7 +208,8 @@ bool WaylandClipboard::answerRequest() {
         // Asked for an older copy, but this one was there already.
         if (mode == QClipboard::Clipboard && m_reported == source.number())
             return true;
-        const FoundCopy copy = CopyReader::read(source, *wants);
+        FoundCopy copy = CopyReader::read(source, *wants);
+        copy.measure();
         // Otherwise there is something newer, and changed() was sent for that.
         if (!source.isCurrent())
             return true;
