@@ -83,7 +83,7 @@ Saving automatically, the keyboard, both buttons and the handle are off until yo
 
 1. Open **Settings** on one device and go to **Devices**. It lists the devices on your network that run Clippie.
 2. Choose **Add** next to one, and then **It is mine**. Its bar then asks whether to accept, and both screens show a code.
-3. If the codes are the same, choose **Accept** there and then **Yes, add it** on the first device. From then on, both devices share what you copy.
+3. If the codes are the same, choose **Accept** there and then **Yes, add it** on the first device, which also tells once more what the other one will get. From then on, both devices share what you copy.
 
 If the codes differ, or the other device asks nothing at all, someone else on the network is pretending to be it: choose **Decline** or **Cancel**.
 

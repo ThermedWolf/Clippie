@@ -11,6 +11,8 @@ namespace {
 
 constexpr auto OwnerOnly = QFile::ReadOwner | QFile::WriteOwner;
 constexpr QLatin1StringView Arriving("arriving-");
+// After the moment, for files that a friend sent.
+constexpr QLatin1StringView OfFriend("-friend-");
 // Most systems take 255 bytes.
 constexpr qsizetype LongestNameBytes = 240;
 
@@ -99,7 +101,8 @@ void markAsDownloaded([[maybe_unused]] const QString &path) {
 
 } // namespace
 
-ArrivingFiles::ArrivingFiles(const QString &folder, const QList<AnnouncedFile> &files) : m_folder(folder), m_files(files) {
+ArrivingFiles::ArrivingFiles(const QString &folder, const QList<AnnouncedFile> &files, bool fromFriend)
+    : m_folder(folder), m_isFromFriend(fromFriend), m_files(files) {
     QSet<QString> taken;
     for (AnnouncedFile &file : m_files)
         file.name = uniqueName(ReceivedFiles::safeName(file.name), taken);
@@ -203,13 +206,15 @@ void ReceivedFiles::removeOld() {
         m_nextRemoval.start(int(std::clamp<qint64>(arrivalOf(names.constFirst()) + m_limits.keptMs - now.toMSecsSinceEpoch(), 1, m_limits.keptMs)));
 }
 
-void ReceivedFiles::makeRoom(qint64 size) {
-    const QStringList names = folders();
+void ReceivedFiles::makeRoom(qint64 size, bool forFriend) {
+    QStringList names = folders();
+    names.removeIf([forFriend](const QString &name) { return name.contains(OfFriend) != forFriend; });
+    const qint64 limit = forFriend ? m_limits.totalBytes / FriendShare : m_limits.totalBytes;
     qint64 total = size;
     for (const QString &name : names)
         total += sizeOf(m_folder + u'/' + name);
     for (const QString &name : names) {
-        if (total <= m_limits.totalBytes)
+        if (total <= limit)
             return;
         const QString oldest = m_folder + u'/' + name;
         total -= sizeOf(oldest);
@@ -217,7 +222,7 @@ void ReceivedFiles::makeRoom(qint64 size) {
     }
 }
 
-std::unique_ptr<ArrivingFiles> ReceivedFiles::begin(const QList<AnnouncedFile> &files) {
+std::unique_ptr<ArrivingFiles> ReceivedFiles::begin(const QList<AnnouncedFile> &files, bool fromFriend) {
     qint64 size = 0;
     for (const AnnouncedFile &file : files) {
         if (file.size < 0 || file.size > FilesReader::MaxBytes - size)
@@ -227,8 +232,8 @@ std::unique_ptr<ArrivingFiles> ReceivedFiles::begin(const QList<AnnouncedFile> &
     const QString folder = m_folder + u'/' + Arriving + randomName();
     if (files.isEmpty() || files.size() > FilesReader::MostFiles || !makePrivateFolder(folder))
         return nullptr;
-    auto arriving = std::make_unique<ArrivingFiles>(folder, files);
-    makeRoom(size);
+    auto arriving = std::make_unique<ArrivingFiles>(folder, files, fromFriend);
+    makeRoom(size, fromFriend);
     if (QStorageInfo(folder).bytesAvailable() < size + m_limits.spareBytes)
         return nullptr;
     return arriving;
@@ -236,7 +241,7 @@ std::unique_ptr<ArrivingFiles> ReceivedFiles::begin(const QList<AnnouncedFile> &
 
 std::optional<ClipFiles> ReceivedFiles::finish(ArrivingFiles &files) {
     const QString arrival = QString::number(QDateTime::currentMSecsSinceEpoch());
-    const std::optional<ClipFiles> finished = files.finish(m_folder + u'/' + arrival + u'-' + randomName());
+    const std::optional<ClipFiles> finished = files.finish(m_folder + u'/' + arrival + (files.isFromFriend() ? OfFriend : QLatin1StringView("-")) + randomName());
     if (finished && !m_nextRemoval.isActive())
         m_nextRemoval.start(m_limits.keptMs);
     return finished;

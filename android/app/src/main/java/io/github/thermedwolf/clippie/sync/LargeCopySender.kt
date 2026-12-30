@@ -13,7 +13,8 @@ internal class LargeCopySender(private val owner: Owner) {
         fun nextSequence(): Long
         /** What [awaitsAnswer] says may be different now. */
         fun answerChanged()
-        fun filesNotSent()
+        /** It will not go again. */
+        fun notSent(isImage: Boolean)
     }
 
     private class LargeCopy(val png: ByteArray?, val files: OutgoingFiles?, var late: Boolean) {
@@ -66,17 +67,18 @@ internal class LargeCopySender(private val owner: Owner) {
         isReady = false
         val interrupted = current
         finishCurrent()
-        if (interrupted?.png != null && interrupted.attempts < MOST_ATTEMPTS)
+        val givesUp = interrupted?.png != null && interrupted.attempts >= MOST_ATTEMPTS
+        if (interrupted?.png != null && !givesUp)
             waiting.addFirst(interrupted)
         waiting.filter { it.png != null }.forEach { it.late = true }
-        if (interrupted?.files != null)
-            owner.filesNotSent()
+        if (givesUp || interrupted?.files != null)
+            owner.notSent(isImage = givesUp)
     }
 
     /** Files that did not leave in time. */
     fun dropWaitingFiles() {
         if (removeWaitingFiles())
-            owner.filesNotSent()
+            owner.notSent(isImage = false)
     }
 
     private fun removeWaitingFiles(): Boolean {
@@ -127,10 +129,9 @@ internal class LargeCopySender(private val owner: Owner) {
     }
 
     private fun dropCurrent() {
-        val wereFiles = current?.files != null
+        val wasImage = current?.png != null
         finishCurrent()
-        if (wereFiles)
-            owner.filesNotSent()
+        owner.notSent(wasImage)
         sendNext()
     }
 

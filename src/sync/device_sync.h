@@ -134,12 +134,12 @@ signals:
     void copyReceived(const QString &text, bool late, DeviceKind::Kind kind, Qt::Edge barSide, const QString &accent,
                       const QString &friendName);
     // Checked, and safe to show.
-    void imageReceived(const ClipImage &image, bool late);
-    void filesReceived(const ClipFiles &files, bool late);
+    void imageReceived(const ClipImage &image, bool late, bool fromFriend);
+    void filesReceived(const ClipFiles &files, bool late, bool fromFriend);
     // One of those two that is not late, or comes from a friend.
     void largeCopyArrived(DeviceKind::Kind kind, Qt::Edge barSide, const QString &accent, const QString &friendName);
     void filesNotSent(LargeCopySender::Problem problem);
-    // Files or a private copy that the user sent to a friend's device.
+    // Something the user sent to a friend's device, and that will not go again.
     void friendMissedCopy(LargeCopySender::Problem problem);
     // Never to be saved.
     void privateCopyReceived(const QString &text, DeviceKind::Kind kind, Qt::Edge barSide, const QString &accent,
@@ -177,6 +177,11 @@ private:
 
         bool syncs() const { return !isFriend && sync && syncThere; }
         QString friendName() const { return isFriend ? name : QString(); }
+    };
+    struct PrivateOffer {
+        QString text;
+        qint64 sequence = 0;
+        qint64 offeredAt = 0;
     };
     struct Pairing {
         PeerConnection *connection = nullptr;
@@ -219,9 +224,9 @@ private:
     bool keepsNew(const PeerConnection &current, const PeerConnection &other) const;
     void sendWaiting(Device &device);
     static void forgetCopies(Device &device);
-    bool mayHavePrivate(const QString &id, const Device &device) const;
+    static bool mayHavePrivate(const Device &device);
+    static QString offerFor(const QString &id, const Device &device) { return device.isFriend ? id : QString(); }
     void offerPrivate(const QString &text, const QString &friendId);
-    void endPrivateOffer();
     void sendOrKeep(const QString &id, Device &device, const QString &text);
     Device *friendsDevice(const QString &id);
     void sendCopy(Device &device, const QString &text, bool late);
@@ -257,12 +262,9 @@ private:
     QElapsedTimer m_lastRefusal;
     QTimer m_searching;
     qint64 m_lastCopy = 0;
-    // The password on offer.
-    QString m_privateCopy;
-    qint64 m_privateSequence = 0;
-    qint64 m_privateOfferedAt = 0;
-    QString m_privateFriend; // The one friend's device it is for, or empty.
-    QTimer m_privateLimit;
+    // The passwords on offer, by the friend's device it is for. The one for the user's own
+    // devices has an empty id.
+    QHash<QString, PrivateOffer> m_privateOffers;
     DeviceList m_yours;
     DeviceList m_friends;
     DeviceList m_nearbyList;

@@ -653,6 +653,7 @@ private slots:
         orko.sync->sendImageTo(id, second);
         QTRY_COMPARE(anna.images->count(), 1);
         QCOMPARE(anna.images->at(0).at(0).value<ClipImage>().png, second);
+        QVERIFY(anna.images->at(0).at(2).toBool() && !wiz.images->at(0).at(2).toBool()); // From a friend.
         QCOMPARE(anna.shown->at(0).at(3).toString(), QStringLiteral("Orko"));
         orko.sync->sendFilesTo(id, files);
         QTRY_COMPARE(anna.files->count(), 1);
@@ -722,6 +723,40 @@ private slots:
         orko.sync->share("copied here too");
         QTRY_COMPARE(secrets.count(), 1);
         QCOMPARE(anna.copies->count(), 0);
+    }
+
+    void privateCopiesForSeveralDevicesDoNotReplaceEachOther() {
+        Computer orko("Orko"), wiz("Wiz"), anna("Anna"), bob("Bob");
+        pair(orko, wiz);
+        befriend(orko, anna);
+        befriend(orko, bob);
+        QSignalSpy own(wiz.sync.get(), &DeviceSync::privateCopyReceived), first(anna.sync.get(), &DeviceSync::privateCopyReceived);
+        QSignalSpy second(bob.sync.get(), &DeviceSync::privateCopyReceived), missed(orko.sync.get(), &DeviceSync::friendMissedCopy);
+        orko.sync->sendPrivateTo(anna.sync->id(), "for Anna");
+        orko.sync->sendPrivateTo(bob.sync->id(), "for Bob");
+        orko.sync->sharePrivate("for my own");
+        QTRY_VERIFY(own.count() == 1 && first.count() == 1 && second.count() == 1);
+        QCOMPARE(own.at(0).at(0).toString(), QStringLiteral("for my own"));
+        QCOMPARE(first.at(0).at(0).toString(), QStringLiteral("for Anna"));
+        QCOMPARE(second.at(0).at(0).toString(), QStringLiteral("for Bob"));
+        QTest::qWait(3200); // Longer than they are on offer.
+        QCOMPARE(own.count() + first.count() + second.count(), 3);
+        QCOMPARE(missed.count(), 0);
+    }
+
+    void tellsThatAFriendDidNotTakeAnImage() {
+        Computer orko("Orko"), wiz("Wiz"), anna("Anna");
+        pair(orko, wiz);
+        befriend(orko, anna);
+        QSignalSpy missed(orko.sync.get(), &DeviceSync::friendMissedCopy);
+        anna.sync->setTakesCopies(false); // As while Clippie is paused there.
+        wiz.sync->setTakesCopies(false);
+        orko.sync->shareImage(Pictures::plain(5, 5));
+        orko.sync->sendImageTo(anna.sync->id(), Pictures::plain(6, 6));
+        QTRY_COMPARE(missed.count(), 1);
+        QTest::qWait(200);
+        QCOMPARE(missed.count() + anna.images->count() + wiz.images->count(), 1);
+        QCOMPARE(orko.filesNotSent->count(), 0); // The user did not send that one on purpose.
     }
 
     void fakePacketsDoNotChangeWhatIsSaved() {

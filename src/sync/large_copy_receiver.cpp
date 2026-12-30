@@ -43,7 +43,7 @@ void LargeCopyReceiver::answer(QLatin1StringView type, qint64 sequence) {
     m_send(message);
 }
 
-void LargeCopyReceiver::announced(const QCborMap &message, bool mayTake) {
+void LargeCopyReceiver::announced(const QCborMap &message, bool mayTake, bool isFromFriend) {
     m_arriving.reset(); // The other side sends one at a time.
     auto arriving = std::make_unique<Arriving>();
     arriving->sequence = message.value(Sequence).toInteger();
@@ -55,7 +55,7 @@ void LargeCopyReceiver::announced(const QCborMap &message, bool mayTake) {
     } else if (mayTake && kind == Files) {
         const QList<AnnouncedFile> files = filesIn(message);
         if (isSumOf(files, arriving->left))
-            arriving->files = m_store.begin(files);
+            arriving->files = m_store.begin(files, isFromFriend);
         isUsable = arriving->files != nullptr;
     }
     if (!isUsable) {

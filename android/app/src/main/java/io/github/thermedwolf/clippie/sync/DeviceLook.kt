@@ -40,4 +40,6 @@ enum class BarSide(val savedName: String) {
 }
 
 /** What sent a copy. [friendName] is null for one of the user's own devices. */
-data class CopySender(val look: DeviceLook, val friendName: String? = null)
+data class CopySender(val look: DeviceLook, val friendName: String? = null) {
+    val isFriend get() = friendName != null
+}

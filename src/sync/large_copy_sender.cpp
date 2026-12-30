@@ -53,13 +53,16 @@ void LargeCopySender::setAway() {
     m_awaitsAnswer = false;
     const std::optional<LargeCopy> current = std::exchange(m_current, std::nullopt);
     finishCurrent();
-    if (current && current->isImage() && current->attempts < MostAttempts)
+    const bool givesUp = current && current->isImage() && current->attempts >= MostAttempts;
+    if (current && current->isImage() && !givesUp)
         m_waiting.prepend(*current);
     const bool hadFiles = m_waiting.removeIf([](const LargeCopy &copy) { return !copy.isImage(); }) > 0;
     for (LargeCopy &copy : m_waiting)
         copy.late = true;
+    if (givesUp)
+        emit notSent(NotArrived, true);
     if (hadFiles || (current && !current->isImage()))
-        emit filesNotSent(NotArrived);
+        emit notSent(NotArrived, false);
 }
 
 void LargeCopySender::forget() {
@@ -98,10 +101,9 @@ void LargeCopySender::finishCurrent() {
 }
 
 void LargeCopySender::dropCurrent(Problem problem) {
-    const bool wasFiles = m_current && !m_current->isImage();
+    const bool wasImage = m_current && m_current->isImage();
     finishCurrent();
-    if (wasFiles)
-        emit filesNotSent(problem);
+    emit notSent(problem, wasImage);
     sendNext();
 }
 

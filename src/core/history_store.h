@@ -31,6 +31,9 @@ struct ClipSummary {
     bool isFiles() const { return fileCount > 0; }
 };
 
+// Whether the user, or one of their own devices, made a copy, or a friend sent it.
+enum class CopyOrigin { Own, Friend };
+
 // The saved copies on disk, newest first. Copying something again moves it to the
 // front rather than storing it twice.
 class HistoryStore {
@@ -39,6 +42,9 @@ public:
     static constexpr int PreviewLength = 300;
     // Of everything saved. Beyond this the oldest images go first.
     static constexpr qint64 MaxTotalBytes = 1024 * 1024 * 1024;
+    // What friends sent gets this part of both limits, on top of them. So it never pushes
+    // out the user's own copies.
+    static constexpr int FriendShare = 4;
 
     // Tests use a lower limit.
     explicit HistoryStore(qint64 maxTotalBytes = MaxTotalBytes);
@@ -55,14 +61,14 @@ public:
     bool open(const QString &path, const KeySource &keys = {});
     bool isEncrypted() const { return m_cipher.has_value(); }
     // The copy is always newer than `after`, whatever the clock says.
-    bool add(const QString &text, const QDateTime &after = {});
+    bool add(const QString &text, const QDateTime &after = {}, CopyOrigin origin = CopyOrigin::Own);
     // Images are only saved encrypted. Without a key, text stays readable rather than
     // being lost, but a screenshot can show anything.
     bool keepsImages() const { return m_keepsImages; }
-    bool addImage(const ClipImage &image, const QDateTime &after = {});
+    bool addImage(const ClipImage &image, const QDateTime &after = {}, CopyOrigin origin = CopyOrigin::Own);
     // Only where they are. The same files again move to the front, with their size of now.
-    bool addFiles(const ClipFiles &files, const QDateTime &after = {});
-    // Makes a saved copy the newest one.
+    bool addFiles(const ClipFiles &files, const QDateTime &after = {}, CopyOrigin origin = CopyOrigin::Own);
+    // Makes a saved copy the newest one. The user picked it, so it is their own from then on.
     bool moveToFront(const QString &id, const QDateTime &after = {});
     // Copies made after `cutoff`; an invalid cutoff means all of them.
     QList<ClipSummary> recent(const QDateTime &cutoff = {}) const;
@@ -88,6 +94,11 @@ private:
     bool encryptRows(const HistoryCipher &cipher);
     bool addImageTable();
     bool addFileTable();
+    bool addFriendTable();
+    bool touch(const QString &id, const QDateTime &after);
+    // `isNew` is false when the same copy was there already: a friend does not take that over.
+    bool markOrigin(const QByteArray &hash, CopyOrigin origin, bool isNew);
+    QString isFrom(CopyOrigin origin) const;
     bool insertFiles(const ClipFiles &files, const QDateTime &copiedAt);
     // What goes into the column of the text; nothing when it cannot be encrypted.
     std::optional<QVariant> sealed(const QString &text) const;
@@ -95,8 +106,9 @@ private:
     std::optional<QString> idOf(const QByteArray &hash) const;
     QByteArray readImage(const QString &id, const char *column) const;
     bool trim();
-    bool trimToTotal();
-    std::optional<qint64> totalBytes() const;
+    bool trimToCount(CopyOrigin origin);
+    bool trimToTotal(CopyOrigin origin);
+    std::optional<qint64> totalBytes(CopyOrigin origin) const;
     QByteArray hashOf(const QByteArray &copy) const;
     // Nothing when a saved copy cannot be decrypted.
     std::optional<QString> readText(const QVariant &stored) const;
@@ -107,5 +119,6 @@ private:
     std::optional<HistoryCipher> m_cipher;
     bool m_keepsImages = false;
     bool m_keepsFiles = false;
+    bool m_marksFriends = false;
     mutable QString m_lastError;
 };

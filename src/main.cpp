@@ -253,10 +253,10 @@ int main(int argc, char *argv[]) {
 
     bar.setClipCount(history.count());
     QObject::connect(&history, &HistoryModel::countChanged, &bar, [&] { bar.setClipCount(history.count()); });
-    QObject::connect(&clipboard, &ClipboardMonitor::textCopied, &history, &HistoryModel::add);
+    QObject::connect(&clipboard, &ClipboardMonitor::textCopied, &history, [&](const QString &text) { history.add(text); });
     QObject::connect(&clipboard, &ClipboardMonitor::textCopied, &devices, &DeviceSync::share);
-    QObject::connect(&clipboard, &ClipboardMonitor::imageCopied, &history, &HistoryModel::addImage);
-    QObject::connect(&clipboard, &ClipboardMonitor::filesCopied, &history, &HistoryModel::addFiles);
+    QObject::connect(&clipboard, &ClipboardMonitor::imageCopied, &history, [&](const ClipImage &image) { history.addImage(image); });
+    QObject::connect(&clipboard, &ClipboardMonitor::filesCopied, &history, [&](const ClipFiles &files) { history.addFiles(files); });
     // First, or what is still arriving from another device would replace the new copy.
     QObject::connect(&clipboard, &ClipboardMonitor::privateTextCopied, &devices, &DeviceSync::copiedHere);
     QObject::connect(&clipboard, &ClipboardMonitor::imageCopied, &devices, [&](const ClipImage &image) {
@@ -281,25 +281,27 @@ int main(int argc, char *argv[]) {
     QObject::connect(&clipboard, &ClipboardMonitor::imageRefused, &history, [&] {
         history.setProblem(QT_TRANSLATE_NOOP("HistoryModel", "Your last image was not saved. It is too large or damaged."));
     });
-    QObject::connect(&devices, &DeviceSync::copyReceived, &history, [&](const QString &text, bool late) {
+    const auto originOf = [](bool fromFriend) { return fromFriend ? CopyOrigin::Friend : CopyOrigin::Own; };
+    QObject::connect(&devices, &DeviceSync::copyReceived, &history,
+                     [&](const QString &text, bool late, DeviceKind::Kind, Qt::Edge, const QString &, const QString &friendName) {
         if (clipboard.paused())
             return;
-        history.add(text);
+        history.add(text, originOf(!friendName.isEmpty()));
         // A late copy must not replace what the user copied since.
         if (!late)
             clipboard.setTextWithoutSaving(text);
     });
-    QObject::connect(&devices, &DeviceSync::imageReceived, &history, [&](const ClipImage &image, bool late) {
+    QObject::connect(&devices, &DeviceSync::imageReceived, &history, [&](const ClipImage &image, bool late, bool fromFriend) {
         if (clipboard.paused())
             return;
-        history.addImage(image);
+        history.addImage(image, originOf(fromFriend));
         if (!late)
             clipboard.setImage(image.png);
     });
-    QObject::connect(&devices, &DeviceSync::filesReceived, &history, [&](const ClipFiles &files, bool late) {
+    QObject::connect(&devices, &DeviceSync::filesReceived, &history, [&](const ClipFiles &files, bool late, bool fromFriend) {
         if (clipboard.paused())
             return;
-        history.addFiles(files);
+        history.addFiles(files, originOf(fromFriend));
         if (!late)
             clipboard.setFiles(files);
     });

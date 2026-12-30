@@ -92,6 +92,7 @@ bool HistoryStore::createSchema(const KeySource &keys) {
         if (!unlock(keys))
             return false;
         m_keepsFiles = addFileTable();
+        m_marksFriends = addFriendTable();
         // Text can still be saved when there is no room to add the images.
         m_keepsImages = version == ImagesVersion || addImageTable();
         return true;
@@ -110,6 +111,7 @@ bool HistoryStore::createSchema(const KeySource &keys) {
         }
     }
     m_keepsFiles = addFileTable();
+    m_marksFriends = addFriendTable();
     const std::optional<QByteArray> key = keys ? keys(true) : std::nullopt;
     // Read back first: a keyring can refuse to save it without reporting that, and then
     // the history could never be read again.
@@ -237,6 +239,33 @@ bool HistoryStore::addFileTable() {
                    "add files");
 }
 
+// It only marks which copies a friend sent, so an older Clippie can ignore it.
+bool HistoryStore::addFriendTable() {
+    return execute(QStringLiteral("CREATE TABLE IF NOT EXISTS from_friends (id TEXT PRIMARY KEY)"), "add friends' copies")
+        && execute(QStringLiteral("CREATE TRIGGER IF NOT EXISTS friend_mark_goes_with_clip AFTER DELETE ON clips"
+                                  " BEGIN DELETE FROM from_friends WHERE id = old.id; END"),
+                   "add friends' copies");
+}
+
+bool HistoryStore::markOrigin(const QByteArray &hash, CopyOrigin origin, bool isNew) {
+    if (!m_marksFriends || (origin == CopyOrigin::Friend && !isNew))
+        return true;
+    QSqlQuery query(m_database);
+    query.prepare(origin == CopyOrigin::Friend
+                      ? QStringLiteral("INSERT OR IGNORE INTO from_friends (id) SELECT id FROM clips WHERE hash = ?")
+                      : QStringLiteral("DELETE FROM from_friends WHERE id = (SELECT id FROM clips WHERE hash = ?)"));
+    query.addBindValue(hash);
+    return run(query, "mark copy");
+}
+
+// A condition on `clips`.
+QString HistoryStore::isFrom(CopyOrigin origin) const {
+    if (!m_marksFriends)
+        return origin == CopyOrigin::Own ? QStringLiteral("1") : QStringLiteral("0");
+    return origin == CopyOrigin::Own ? QStringLiteral("clips.id NOT IN (SELECT id FROM from_friends)")
+                                     : QStringLiteral("clips.id IN (SELECT id FROM from_friends)");
+}
+
 QByteArray HistoryStore::hashOf(const QByteArray &copy) const {
     return m_cipher ? m_cipher->hash(copy) : QCryptographicHash::hash(copy, QCryptographicHash::Sha256);
 }
@@ -263,53 +292,59 @@ QDateTime HistoryStore::momentAfter(const QDateTime &newest) {
     return newest.isValid() ? std::max(now, newest.addMSecs(1)) : now;
 }
 
-bool HistoryStore::add(const QString &text, const QDateTime &after) {
+bool HistoryStore::add(const QString &text, const QDateTime &after, CopyOrigin origin) {
     const QDateTime copiedAt = momentAfter(std::max(newestCopy(), after));
 
     const std::optional<QVariant> stored = sealed(text);
     if (!stored)
         return false;
 
+    const QByteArray hash = hashOf(text.toUtf8());
+    const bool isNew = !idOf(hash);
     QSqlQuery insert(m_database);
     insert.prepare(QStringLiteral("INSERT INTO clips (id, text, hash, copied_at) VALUES (?, ?, ?, ?)"
                                   " ON CONFLICT (hash) DO UPDATE SET copied_at = excluded.copied_at"));
     insert.addBindValue(QUuid::createUuidV7().toString(QUuid::WithoutBraces));
     insert.addBindValue(*stored);
-    insert.addBindValue(hashOf(text.toUtf8()));
+    insert.addBindValue(hash);
     insert.addBindValue(copiedAt.toMSecsSinceEpoch());
-    return run(insert, "save copy") && trim();
+    return run(insert, "save copy") && markOrigin(hash, origin, isNew) && trim();
 }
 
-bool HistoryStore::addImage(const ClipImage &image, const QDateTime &after) {
+bool HistoryStore::addImage(const ClipImage &image, const QDateTime &after, CopyOrigin origin) {
     if (!m_keepsImages) {
         m_lastError = QStringLiteral("images are only saved encrypted");
         return false;
     }
     const QByteArray hash = m_cipher->hash(image.png);
     if (const auto id = idOf(hash))
-        return moveToFront(*id, after);
+        return touch(*id, after) && markOrigin(hash, origin, false);
 
     if (!m_database.transaction()) {
         m_lastError = m_database.lastError().text();
         return false;
     }
-    if (!insertImage(image, hash, momentAfter(std::max(newestCopy(), after))) || !m_database.commit()) {
+    if (!insertImage(image, hash, momentAfter(std::max(newestCopy(), after))) || !markOrigin(hash, origin, true)
+        || !m_database.commit()) {
         m_database.rollback();
         return false;
     }
     return trim();
 }
 
-bool HistoryStore::addFiles(const ClipFiles &files, const QDateTime &after) {
+bool HistoryStore::addFiles(const ClipFiles &files, const QDateTime &after, CopyOrigin origin) {
     if (!m_keepsFiles) {
         m_lastError = QStringLiteral("there is no room for files");
         return false;
     }
+    const QByteArray hash = hashOf(identityOf(files));
+    const bool isNew = !idOf(hash);
     if (!m_database.transaction()) {
         m_lastError = m_database.lastError().text();
         return false;
     }
-    if (!insertFiles(files, momentAfter(std::max(newestCopy(), after))) || !m_database.commit()) {
+    if (!insertFiles(files, momentAfter(std::max(newestCopy(), after))) || !markOrigin(hash, origin, isNew)
+        || !m_database.commit()) {
         m_database.rollback();
         return false;
     }
@@ -369,6 +404,17 @@ std::optional<QString> HistoryStore::idOf(const QByteArray &hash) const {
 }
 
 bool HistoryStore::moveToFront(const QString &id, const QDateTime &after) {
+    if (!touch(id, after))
+        return false;
+    if (!m_marksFriends)
+        return true;
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral("DELETE FROM from_friends WHERE id = ?"));
+    query.addBindValue(id);
+    return run(query, "mark copy");
+}
+
+bool HistoryStore::touch(const QString &id, const QDateTime &after) {
     QSqlQuery query(m_database);
     query.prepare(QStringLiteral("UPDATE clips SET copied_at = ? WHERE id = ?"));
     query.addBindValue(momentAfter(std::max(newestCopy(), after)).toMSecsSinceEpoch());
@@ -377,28 +423,34 @@ bool HistoryStore::moveToFront(const QString &id, const QDateTime &after) {
 }
 
 bool HistoryStore::trim() {
+    for (const CopyOrigin origin : {CopyOrigin::Own, CopyOrigin::Friend})
+        if (!trimToCount(origin) || (m_keepsImages && !trimToTotal(origin)))
+            return false;
+    return true;
+}
+
+bool HistoryStore::trimToCount(CopyOrigin origin) {
     QSqlQuery query(m_database);
-    query.prepare(QStringLiteral("DELETE FROM clips WHERE id NOT IN"
-                                 " (SELECT id FROM clips ORDER BY copied_at DESC LIMIT ?)"));
-    query.addBindValue(MaxClips);
-    if (!run(query, "trim history"))
-        return false;
-    return !m_keepsImages || trimToTotal();
+    query.prepare(QStringLiteral("DELETE FROM clips WHERE %1 AND id NOT IN"
+                                 " (SELECT id FROM clips WHERE %1 ORDER BY copied_at DESC LIMIT ?)").arg(isFrom(origin)));
+    query.addBindValue(origin == CopyOrigin::Own ? MaxClips : MaxClips / FriendShare);
+    return run(query, "trim history");
 }
 
 // The oldest images go first, then the oldest texts, but never the newest copy.
-bool HistoryStore::trimToTotal() {
+bool HistoryStore::trimToTotal(CopyOrigin origin) {
+    const qint64 limit = origin == CopyOrigin::Own ? m_maxTotalBytes : m_maxTotalBytes / FriendShare;
     for (;;) {
-        const std::optional<qint64> total = totalBytes();
+        const std::optional<qint64> total = totalBytes(origin);
         if (!total)
             return false;
-        if (*total <= m_maxTotalBytes)
+        if (*total <= limit)
             return true;
         QSqlQuery query(m_database);
         query.prepare(QStringLiteral("DELETE FROM clips WHERE id = (SELECT clips.id FROM clips"
                                      " LEFT JOIN images ON images.id = clips.id"
-                                     " WHERE copied_at < (SELECT max(copied_at) FROM clips)"
-                                     " ORDER BY images.id IS NULL, copied_at LIMIT 1)"));
+                                     " WHERE %1 AND copied_at < (SELECT max(copied_at) FROM clips WHERE %1)"
+                                     " ORDER BY images.id IS NULL, copied_at LIMIT 1)").arg(isFrom(origin)));
         if (!run(query, "trim history"))
             return false;
         if (query.numRowsAffected() < 1)
@@ -407,10 +459,10 @@ bool HistoryStore::trimToTotal() {
 }
 
 // SQLite knows the length of a blob without reading it.
-std::optional<qint64> HistoryStore::totalBytes() const {
+std::optional<qint64> HistoryStore::totalBytes(CopyOrigin origin) const {
     QSqlQuery query(m_database);
-    query.prepare(QStringLiteral("SELECT (SELECT coalesce(sum(length(text)), 0) FROM clips)"
-                                 " + (SELECT coalesce(sum(length(picture) + length(preview)), 0) FROM images)"));
+    query.prepare(QStringLiteral("SELECT coalesce(sum(length(text) + coalesce(length(picture) + length(preview), 0)), 0)"
+                                 " FROM clips LEFT JOIN images ON images.id = clips.id WHERE %1").arg(isFrom(origin)));
     if (!run(query, "measure history") || !query.next())
         return std::nullopt;
     return query.value(0).toLongLong();

@@ -173,6 +173,8 @@
     <string name="whose_device_explained">Je eigen apparaat krijgt alles wat je kopieert. Dat van een vriend krijgt alleen wat je ernaartoe stuurt.</string>
     <string name="device_is_mine">Het is van mij</string>
     <string name="device_is_friends">Het is van een vriend</string>
+    <string name="adding_mine">Als een van je eigen apparaten krijgt het alles wat je kopieert.</string>
+    <string name="adding_friends">Als apparaat van een vriend krijgt het alleen wat je ernaartoe stuurt.</string>
     <string name="friend_request_title">%1$s wil af en toe een kopie met je delen</string>
     <string name="too_old">%1$s heeft een oudere Clippie. Werk die eerst bij.</string>
     <string name="friend_connecting">Sturen naar %1$s…</string>

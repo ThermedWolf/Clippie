@@ -28,7 +28,7 @@ class LargeCopyTest {
     @Before
     fun makeReceiver() {
         val store = ReceivedFiles(File(temporary.root, "received"), ReceivedFiles.Limits(spareBytes = 0))
-        receiver = LargeCopyReceiver(store, object : LargeCopyReceiver.Owner {
+        receiver = LargeCopyReceiver(store, isFromFriend = false, object : LargeCopyReceiver.Owner {
             override fun send(message: Message) = answers.plusAssign(message)
             override fun imageArrived(png: ByteArray, moment: LargeCopyReceiver.Moment) = images.plusAssign(png)
             override fun filesArrived(files: List<File>, moment: LargeCopyReceiver.Moment) = this@LargeCopyTest.files.plusAssign(files)
@@ -109,7 +109,7 @@ class LargeCopyTest {
             override fun send(message: Message) = sent.plusAssign(message)
             override fun nextSequence() = 1L
             override fun answerChanged() {}
-            override fun filesNotSent() { failures++ }
+            override fun notSent(isImage: Boolean) { failures++ }
         })
         fun answer(type: String, sequence: Long = 1) = sender.handle(messageOf(type, null, Field.SEQUENCE to sequence))
         answer(Type.NEXT)
@@ -123,7 +123,10 @@ class LargeCopyTest {
         answer(Type.NEXT)
         assertEquals(listOf(Type.LARGE, Type.PART, Type.STOP), sent.map { it.type })
         assertFalse(sender.awaitsAnswer || sender.isBusy)
-        assertEquals(0, failures)
+        assertEquals(1, failures) // It gave up on that image.
+        sender.addImage(ByteArray(3))
+        answer(Type.REFUSE)
+        assertEquals(2, failures)
     }
 
     // --- Two phones

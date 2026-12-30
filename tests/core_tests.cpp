@@ -70,6 +70,43 @@ private slots:
         QCOMPARE(texts.constLast(), QStringLiteral("1"));
     }
 
+    void copiesOfFriendsNeverPushOutOwnOnes() {
+        HistoryStore store;
+        const QString path = newPath();
+        QVERIFY(store.open(path, keyOf('a')));
+        constexpr int MostOfFriends = HistoryStore::MaxClips / HistoryStore::FriendShare;
+        QVERIFY(store.add("mine"));
+        QVERIFY(store.add("mine", {}, CopyOrigin::Friend)); // The friend happens to send the same.
+        QVERIFY(store.add("mine too", {}, CopyOrigin::Friend));
+        QVERIFY(store.add("mine too"));
+        QVERIFY(store.add("picked", {}, CopyOrigin::Friend));
+        QVERIFY(store.moveToFront(store.recent().constFirst().id));
+        QVERIFY(store.addFiles(*ClipFiles::fromPaths({"/tmp/a"}), {}, CopyOrigin::Friend));
+        for (int i = 0; i < MostOfFriends; ++i)
+            QVERIFY(store.add(QString::number(i), {}, CopyOrigin::Friend));
+        const QStringList texts = previews(store);
+        QCOMPARE(texts.size(), MostOfFriends + 3);
+        QCOMPARE(texts.last(3), QStringList({"picked", "mine too", "mine"}));
+        for (int i = 0; i < HistoryStore::MaxClips; ++i)
+            QVERIFY(store.add("own " + QString::number(i)));
+        QCOMPARE(previews(store).size(), HistoryStore::MaxClips + MostOfFriends);
+    }
+
+    void imagesOfFriendsHaveALimitOfTheirOwn() {
+        HistoryStore store(2 * 1024 * 1024); // So 512 KB for friends.
+        QVERIFY(store.open(newPath(), keyOf('a')));
+        const auto image = [](quint32 seed) { return *ClipImage::check(Pictures::noise(300, 300, seed)); }; // About 360 KB.
+        QVERIFY(store.addImage(image(1)));
+        const QString own = store.recent().constFirst().id;
+        for (quint32 seed = 2; seed < 8; ++seed)
+            QVERIFY(store.addImage(image(seed), {}, CopyOrigin::Friend));
+        QCOMPARE(store.recent().size(), 2);
+        QVERIFY(!store.image(own).isEmpty());
+        QVERIFY(store.addImage(image(1), {}, CopyOrigin::Friend)); // Already there, so it stays the user's.
+        QVERIFY(store.addImage(image(9), {}, CopyOrigin::Friend));
+        QVERIFY(!store.image(own).isEmpty());
+    }
+
     void storeReturnsFullTextUnchanged() {
         HistoryStore store;
         QVERIFY(store.open(newPath()));
@@ -414,6 +451,22 @@ private slots:
         const QString newer = receive(brief, "123456")->paths.constFirst(); // Both do not fit.
         QVERIFY(!QFile::exists(old) && QFile::exists(newer));
         QTRY_VERIFY(!QFile::exists(newer)); // And without anything else happening, it goes.
+
+        // Friends have a quarter on top of that, and only push out each other.
+        ReceivedFiles shared(folder, {.totalBytes = 12});
+        const auto fromFriend = [&shared] {
+            const auto arriving = shared.begin({{"a.txt", 2}}, true);
+            return arriving && arriving->write("ab") ? shared.finish(*arriving) : std::nullopt;
+        };
+        const QString own = receive(shared, "123456789012")->paths.constFirst();
+        const QString before = fromFriend()->paths.constFirst();
+        QTest::qWait(5);
+        const QString after = fromFriend()->paths.constFirst();
+        QVERIFY(QFile::exists(own) && !QFile::exists(before) && QFile::exists(after));
+        const QString next = receive(shared, "1")->paths.constFirst();
+        QVERIFY(!QFile::exists(own) && QFile::exists(after) && QFile::exists(next));
+        shared.removeUntil(QDateTime::currentDateTime());
+        QVERIFY(!QFile::exists(after) && !QFile::exists(next));
 
         ReceivedFiles full(folder, {.spareBytes = std::numeric_limits<qint64>::max() / 2});
         QVERIFY(!full.begin({{"a.txt", 3}}));

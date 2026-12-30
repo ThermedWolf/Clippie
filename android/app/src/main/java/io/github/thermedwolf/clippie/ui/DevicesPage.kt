@@ -181,12 +181,23 @@ private fun OwnerQuestion(device: NearbyDevice, onAnswer: (isFriend: Boolean) ->
         onAnswer(isFriend)
         onEnd()
     }
+    val touches = remember(device.id) { CoveredTouches() }
     AlertDialog(
         onDismissRequest = onEnd,
         title = { Text(stringResource(R.string.whose_device, device.name)) },
-        text = { Text(stringResource(R.string.whose_device_explained)) },
-        confirmButton = { TextButton({ answer(isFriend = false) }) { Text(stringResource(R.string.device_is_mine)) } },
-        dismissButton = { TextButton({ answer(isFriend = true) }) { Text(stringResource(R.string.device_is_friends)) } },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                Text(stringResource(R.string.whose_device_explained))
+                if (touches.hasRefused)
+                    Warning(stringResource(R.string.screen_covered))
+            }
+        },
+        confirmButton = {
+            TextButton({ touches.unlessCovered { answer(isFriend = false) } }, touches.watch) { Text(stringResource(R.string.device_is_mine)) }
+        },
+        dismissButton = {
+            TextButton({ touches.unlessCovered { answer(isFriend = true) } }, touches.watch) { Text(stringResource(R.string.device_is_friends)) }
+        },
     )
 }
 
@@ -205,6 +216,8 @@ private fun AskedDeviceRows(asked: AskedDevice, sync: DeviceSync) = Column(
         else -> stringResource(R.string.accept_there, asked.name, asked.code)
     }
     Text(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    if (asked.code.isNotEmpty())
+        Text(stringResource(if (asked.isFriend) R.string.adding_friends else R.string.adding_mine))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
         if (asked.isConfirming)
             Button({ touches.unlessCovered(sync::confirmAdding) }, touches.watch) { Text(stringResource(R.string.confirm_adding)) }

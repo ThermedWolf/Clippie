@@ -79,14 +79,6 @@ DeviceSync::DeviceSync(const Options &options, QObject *parent)
         const bool otherIsSilent = m_pairing.asking ? !m_pairing.agreedThere : m_pairing.agreedHere;
         endPairing(otherIsSilent ? QT_TR_NOOP("%1 did not answer.") : nullptr);
     });
-    m_privateLimit.setSingleShot(true);
-    m_privateLimit.setInterval(OfferLimitMs);
-    connect(&m_privateLimit, &QTimer::timeout, this, [this] {
-        const bool missed = !m_privateFriend.isEmpty();
-        endPrivateOffer();
-        if (missed)
-            emit friendMissedCopy(LargeCopySender::NotArrived);
-    });
     m_searching.setSingleShot(true);
     m_searching.setInterval(SearchMs);
     connect(&m_searching, &QTimer::timeout, this, [this] {
@@ -447,7 +439,7 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
         if (std::exchange(device.takes, takes) != takes)
             saveDevices();
     } else if (type == Large) {
-        device.receiver->announced(message, device.sync && m_takesCopies);
+        device.receiver->announced(message, device.sync && m_takesCopies, device.isFriend);
     } else if (type == Part) {
         if (!device.receiver->partArrived(message))
             device.connection->abort();
@@ -476,14 +468,15 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
         answer.insert(Sequence, *device.wantedSequence);
         device.connection->send(answer);
     } else if (type == Want) {
-        if (!m_privateLimit.isActive() || !isWithinOfferLimit(m_privateOfferedAt) || !mayHavePrivate(id, device)
-            || message.value(Sequence).toInteger() != m_privateSequence)
+        const auto offer = m_privateOffers.constFind(offerFor(id, device));
+        if (offer == m_privateOffers.constEnd() || !isWithinOfferLimit(offer->offeredAt) || !mayHavePrivate(device)
+            || message.value(Sequence).toInteger() != offer->sequence)
             return;
-        QCborMap copy = messageOf(PrivateCopy, m_privateCopy);
-        copy.insert(Sequence, m_privateSequence);
+        QCborMap copy = messageOf(PrivateCopy, offer->text);
+        copy.insert(Sequence, offer->sequence);
         device.connection->send(copy);
         if (device.isFriend)
-            endPrivateOffer();
+            m_privateOffers.erase(offer);
     } else if (type == PrivateCopy) {
         const QString text = message.value(Value).toString();
         // This device may have slept since it asked, and then the password is old.
@@ -565,10 +558,8 @@ void DeviceSync::watchAnswers(const Device &device) {
         device.confirmLimit->start();
 }
 
-bool DeviceSync::mayHavePrivate(const QString &id, const Device &device) const {
-    if (!device.connection)
-        return false;
-    return m_privateFriend.isEmpty() ? device.syncs() && device.sharesPrivate : id == m_privateFriend && device.isFriend;
+bool DeviceSync::mayHavePrivate(const Device &device) {
+    return device.connection && (device.isFriend || (device.syncs() && device.sharesPrivate));
 }
 
 // Messages of their own, so a password can never end up among the copies that
@@ -579,28 +570,26 @@ void DeviceSync::sharePrivate(const QString &text) {
 }
 
 void DeviceSync::offerPrivate(const QString &text, const QString &friendId) {
-    m_privateFriend = friendId;
-    m_privateCopy = text;
-    m_privateSequence = ++m_lastCopy;
-    m_privateOfferedAt = QDateTime::currentMSecsSinceEpoch();
-    m_privateLimit.start();
+    const qint64 sequence = ++m_lastCopy;
+    m_privateOffers.insert(friendId, {text, sequence, QDateTime::currentMSecsSinceEpoch()});
+    QTimer::singleShot(OfferLimitMs, this, [this, friendId, sequence] {
+        // Another one can be on offer by now. That one replaces this on the clipboard there anyway.
+        if (m_privateOffers.value(friendId).sequence != sequence)
+            return;
+        m_privateOffers.remove(friendId);
+        if (!friendId.isEmpty())
+            emit friendMissedCopy(LargeCopySender::NotArrived);
+    });
     QCborMap offer = messageOf(Offer);
-    offer.insert(Sequence, m_privateSequence);
+    offer.insert(Sequence, sequence);
     for (auto it = m_devices.constBegin(); it != m_devices.constEnd(); ++it)
-        if (mayHavePrivate(it.key(), *it))
+        if (offerFor(it.key(), *it) == friendId && mayHavePrivate(*it))
             it->connection->send(offer);
 }
 
 // One for a friend stays: it has nothing to do with what the own devices get.
 void DeviceSync::forgetPrivateCopy() {
-    if (m_privateFriend.isEmpty())
-        endPrivateOffer();
-}
-
-void DeviceSync::endPrivateOffer() {
-    m_privateLimit.stop();
-    m_privateCopy.clear();
-    m_privateFriend.clear();
+    m_privateOffers.remove({});
 }
 
 DeviceSync::Device *DeviceSync::friendsDevice(const QString &id) {
@@ -746,10 +735,10 @@ void DeviceSync::addLargeCopies(const QString &id, Device &device) {
         if (const Device answering = m_devices.value(id); answering.confirmLimit)
             watchAnswers(answering);
     });
-    connect(device.sender, &LargeCopySender::filesNotSent, this, [this, id](LargeCopySender::Problem problem) {
+    connect(device.sender, &LargeCopySender::notSent, this, [this, id](LargeCopySender::Problem problem, bool isImage) {
         if (m_devices.value(id).isFriend)
             emit friendMissedCopy(problem);
-        else
+        else if (!isImage) // The user did not send that one on purpose.
             emit filesNotSent(problem);
     });
 
@@ -768,12 +757,12 @@ void DeviceSync::addLargeCopies(const QString &id, Device &device) {
         if (!late || sender.isFriend)
             emit largeCopyArrived(sender.kind, sender.barSide, sender.accent, sender.friendName());
     };
-    connect(device.receiver, &LargeCopyReceiver::imageArrived, this, [this, arrived](const ClipImage &image, bool late) {
-        emit imageReceived(image, late);
+    connect(device.receiver, &LargeCopyReceiver::imageArrived, this, [this, id, arrived](const ClipImage &image, bool late) {
+        emit imageReceived(image, late, m_devices.value(id).isFriend);
         arrived(late);
     });
-    connect(device.receiver, &LargeCopyReceiver::filesArrived, this, [this, arrived](const ClipFiles &files, bool late) {
-        emit filesReceived(files, late);
+    connect(device.receiver, &LargeCopyReceiver::filesArrived, this, [this, id, arrived](const ClipFiles &files, bool late) {
+        emit filesReceived(files, late, m_devices.value(id).isFriend);
         arrived(late);
     });
 }

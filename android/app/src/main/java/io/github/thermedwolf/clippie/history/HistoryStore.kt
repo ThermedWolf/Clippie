@@ -24,7 +24,7 @@ import org.json.JSONException
  */
 class HistoryStore(
     context: Context, private val pictures: File, private val received: File, private val historyKeys: HistoryKeys = HistoryKeys(),
-) : SQLiteOpenHelper(context, "history.db", null, IMAGES_VERSION) {
+) : SQLiteOpenHelper(context, "history.db", null, FRIENDS_VERSION) {
     @Volatile private var cipher: HistoryCipher? = null
 
     override fun onConfigure(database: SQLiteDatabase) {
@@ -40,6 +40,7 @@ class HistoryStore(
         database.execSQL("CREATE INDEX clips_by_time ON clips (copied_at DESC)")
         createSecret(database)
         addImages(database)
+        addFriends(database)
     }
 
     override fun onUpgrade(database: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -47,6 +48,8 @@ class HistoryStore(
             createSecret(database)
         if (oldVersion < IMAGES_VERSION)
             addImages(database)
+        if (oldVersion < FRIENDS_VERSION)
+            addFriends(database)
     }
 
     /** Holds the locked keys, or nothing while the history is still readable. */
@@ -62,6 +65,10 @@ class HistoryStore(
             "CREATE TRIGGER picture_of_clip AFTER DELETE ON clips BEGIN DELETE FROM pictures WHERE clip_id = old.id; END",
         )
     }
+
+    /** Marks what friends sent, which has limits of its own. */
+    private fun addFriends(database: SQLiteDatabase) =
+        database.execSQL("ALTER TABLE clips ADD COLUMN from_friend INTEGER NOT NULL DEFAULT 0")
 
     /** Also encrypts what was saved before, by an older version or while the Keystore did not work. */
     override fun onOpen(database: SQLiteDatabase) {
@@ -106,39 +113,47 @@ class HistoryStore(
         if (keys == null) rows.getString(column) else keys.decrypt(rows.getBlob(column))
 
     /** Copying the same text again moves it to the front. */
-    fun add(text: String) = insert(text, TEXT)
+    fun add(text: String, fromFriend: Boolean = false) = insert(text, TEXT, fromFriend)
 
-    fun addFiles(files: List<File>): Long =
-        insert(JSONArray(files.map { it.relativeTo(received).path }).toString(), FILES)
+    fun addFiles(files: List<File>, fromFriend: Boolean = false): Long =
+        insert(JSONArray(files.map { it.relativeTo(received).path }).toString(), FILES, fromFriend)
 
-    private fun insert(text: String, kind: Int): Long {
+    private fun insert(text: String, kind: Int, fromFriend: Boolean): Long {
         val database = writableDatabase
         val keys = cipher(database)
         val hash = keys?.hash(text) ?: MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
         val saved: Any = keys?.encrypt(text) ?: text
         var id = 0L
         database.transaction {
+            // What the user has already does not become a friend's.
+            val ownRows = compileStatement("SELECT count(*) FROM clips WHERE hash = ? AND from_friend = 0").use {
+                it.bindBlob(1, hash)
+                it.simpleQueryForLong()
+            }
             execSQL("DELETE FROM clips WHERE hash = ?", arrayOf(hash))
-            id = insertClip(this, saved, hash, kind)
+            id = insertClip(this, saved, hash, kind, fromFriend && ownRows == 0L)
             limit(this)
         }
         removeLoosePictures()
         return id
     }
 
-    private fun insertClip(database: SQLiteDatabase, saved: Any, hash: ByteArray, kind: Int): Long = database.insertOrThrow(
-        "clips", null, contentValuesOf("text" to saved, "hash" to hash, "copied_at" to nextMoment(database), "kind" to kind),
-    )
+    private fun insertClip(database: SQLiteDatabase, saved: Any, hash: ByteArray, kind: Int, fromFriend: Boolean): Long {
+        val values = contentValuesOf(
+            "text" to saved, "hash" to hash, "copied_at" to nextMoment(database), "kind" to kind, "from_friend" to if (fromFriend) 1 else 0,
+        )
+        return database.insertOrThrow("clips", null, values)
+    }
 
     /** The same image again moves to the front. Null when images cannot be saved. */
-    fun addImage(image: ClipImage): Long? {
+    fun addImage(image: ClipImage, fromFriend: Boolean = false): Long? {
         val database = writableDatabase
         val keys = cipher(database) ?: return null // A screenshot can show anything.
         val hash = keys.hash(image.png)
         val known = database.rawQuery("SELECT id FROM clips WHERE hash = x'${hash.toHexString()}'", null)
             .use { if (it.moveToFirst()) it.getLong(0) else null }
         if (known != null) {
-            moveToFront(known)
+            if (fromFriend) touch(known) else moveToFront(known)
             return known
         }
         val name = UUID.randomUUID().toString()
@@ -153,7 +168,7 @@ class HistoryStore(
         }
         var id = 0L
         database.transaction {
-            id = insertClip(this, keys.encrypt(""), hash, IMAGE)
+            id = insertClip(this, keys.encrypt(""), hash, IMAGE, fromFriend)
             val picture = contentValuesOf(
                 "clip_id" to id, "file" to name, "preview" to keys.encrypt(image.preview, "preview $name"),
                 "width" to image.width, "height" to image.height, "size" to image.png.size,
@@ -165,7 +180,13 @@ class HistoryStore(
         return id
     }
 
-    fun moveToFront(id: Long) = writableDatabase.run {
+    /** The user picked it, so it is their own from then on. */
+    fun moveToFront(id: Long) {
+        touch(id)
+        writableDatabase.execSQL("UPDATE clips SET from_friend = 0 WHERE id = ?", arrayOf(id))
+    }
+
+    private fun touch(id: Long) = writableDatabase.run {
         execSQL("UPDATE clips SET copied_at = ? WHERE id = ?", arrayOf(nextMoment(this), id))
     }
 
@@ -175,15 +196,24 @@ class HistoryStore(
         return maxOf(System.currentTimeMillis(), newest + 1)
     }
 
-    /** The oldest go first, and never the newest copy. */
+    /** What friends sent gets a part of both limits on top of them, so it never pushes out the user's own copies. */
     private fun limit(database: SQLiteDatabase) {
-        database.execSQL("DELETE FROM clips WHERE id NOT IN (SELECT id FROM clips ORDER BY copied_at DESC LIMIT $MOST_CLIPS)")
-        val tooMany = database.rawQuery("SELECT id, size FROM pictures JOIN clips ON id = clip_id ORDER BY copied_at DESC", null).use {
+        limit(database, "from_friend = 0", MOST_CLIPS, MOST_PICTURE_BYTES)
+        limit(database, "from_friend = 1", MOST_CLIPS / FRIEND_SHARE, MOST_PICTURE_BYTES / FRIEND_SHARE)
+    }
+
+    /** The oldest go first, and never the newest copy. */
+    private fun limit(database: SQLiteDatabase, which: String, mostClips: Int, mostBytes: Long) {
+        database.execSQL(
+            "DELETE FROM clips WHERE $which AND id NOT IN (SELECT id FROM clips WHERE $which ORDER BY copied_at DESC LIMIT $mostClips)",
+        )
+        val images = "SELECT id, size FROM pictures JOIN clips ON id = clip_id WHERE $which ORDER BY copied_at DESC"
+        val tooMany = database.rawQuery(images, null).use {
             var total = 0L
             buildList {
                 while (it.moveToNext()) {
                     total += it.getLong(1)
-                    if (total > MOST_PICTURE_BYTES)
+                    if (total > mostBytes)
                         add(it.getLong(0))
                 }
             }
@@ -294,8 +324,10 @@ class HistoryStore(
     private companion object {
         const val ENCRYPTED_VERSION = 2
         const val IMAGES_VERSION = 3
+        const val FRIENDS_VERSION = 4
         const val MOST_CLIPS = 500
         const val MOST_PICTURE_BYTES = 1024L * 1024 * 1024
+        const val FRIEND_SHARE = 4
         const val PREVIEW_LENGTH = 300
         // The kinds of copies, as they are saved.
         const val TEXT = 0

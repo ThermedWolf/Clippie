@@ -295,7 +295,7 @@ class Clippie(private val context: Context) {
 
     private inner class Receiver : DeviceSync.Receiver {
         override fun copyReceived(text: String, late: Boolean, from: CopySender) {
-            history.add(text)
+            history.add(text, from.isFriend)
             scope.launch {
                 // A late copy must not replace what the user copied since.
                 if (late) {
@@ -319,11 +319,11 @@ class Clippie(private val context: Context) {
         }
 
         override fun imageReceived(image: ClipImage, late: Boolean, from: CopySender) =
-            received(late, from) { history.addImage(image).also { if (it == null) say(R.string.image_not_saved_here) } }
+            received(late, from) { history.addImage(image, from.isFriend).also { if (it == null) say(R.string.image_not_saved_here) } }
 
         override fun filesReceived(files: List<File>, late: Boolean, from: CopySender) {
             planRemoval()
-            received(late, from) { history.addFiles(files) }
+            received(late, from) { history.addFiles(files, from.isFriend) }
         }
 
         private fun received(late: Boolean, from: CopySender, save: suspend () -> Clip?) {

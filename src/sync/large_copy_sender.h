@@ -51,7 +51,8 @@ public:
 signals:
     void answerAwaited();
     void answered();
-    void filesNotSent(LargeCopySender::Problem problem);
+    // It will not go again.
+    void notSent(LargeCopySender::Problem problem, bool isImage);
 
 private:
     struct LargeCopy {

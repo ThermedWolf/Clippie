@@ -220,6 +220,21 @@ class DeviceSyncTest {
     }
 
     @Test
+    fun privateCopiesForSeveralDevicesDoNotReplaceEachOther() {
+        val mine = phone("Mine")
+        val friend = phone("Sam")
+        val own = phone("My tablet")
+        pair(mine, friend, isFriend = true)
+        pairBesides(mine, own)
+        mine.sync.sendPrivateTo(friend.sync.id, "for Sam")
+        mine.sync.sharePrivate("for my own")
+        eventually("each gets its own") { friend.privateCopies == listOf("for Sam") && own.privateCopies == listOf("for my own") }
+        Thread.sleep(3_200) // Longer than they are on offer.
+        assertTrue(mine.missedByFriends.isEmpty())
+        assertEquals(2, friend.privateCopies.size + own.privateCopies.size)
+    }
+
+    @Test
     fun aFriendWhoIsAwayGetsTextsAndImagesLater() {
         val mine = phone("Mine")
         val friend = phone("Sam")

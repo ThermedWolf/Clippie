@@ -32,12 +32,12 @@ class ReceivedFiles(private val folder: File, private val limits: Limits = Limit
 
     /** Null when there are too many, or no room. */
     @Synchronized
-    fun begin(files: List<AnnouncedFile>): Arriving? {
+    fun begin(files: List<AnnouncedFile>, fromFriend: Boolean = false): Arriving? {
         val sizes = files.map { it.size }
         // Each one first, so that the sum cannot overflow.
         if (files.isEmpty() || files.size > MOST_FILES || sizes.any { it !in 0..MAX_BYTES } || sizes.sum() > MAX_BYTES)
             return null
-        makeRoom(sizes.sum())
+        makeRoom(sizes.sum(), fromFriend)
         val place = File(folder, ARRIVING + UUID.randomUUID())
         if (!place.mkdirs())
             return null
@@ -45,7 +45,7 @@ class ReceivedFiles(private val folder: File, private val limits: Limits = Limit
             place.deleteRecursively()
             return null
         }
-        return Arriving(place, SafeName.allOf(files.map { it.name }), sizes)
+        return Arriving(place, SafeName.allOf(files.map { it.name }), sizes, fromFriend)
     }
 
     /** What arrived until then. */
@@ -67,11 +67,13 @@ class ReceivedFiles(private val folder: File, private val limits: Limits = Limit
     /** The name of a folder starts with when its files arrived. */
     private fun arrivalOf(place: File) = place.name.substringBefore('-').toLongOrNull() ?: 0
 
-    private fun makeRoom(size: Long) {
-        val sizes = folders().associateWith { place -> place.walk().filter { it.isFile }.sumOf { it.length() } }
+    private fun makeRoom(size: Long, forFriend: Boolean) {
+        val limit = if (forFriend) limits.totalBytes / FRIEND_SHARE else limits.totalBytes
+        val sizes = folders().filter { (OF_FRIEND in it.name) == forFriend }
+            .associateWith { place -> place.walk().filter { it.isFile }.sumOf { it.length() } }
         var total = size + sizes.values.sum()
         for ((place, freed) in sizes) {
-            if (total <= limits.totalBytes)
+            if (total <= limit)
                 return
             place.deleteRecursively()
             total -= freed
@@ -79,7 +81,9 @@ class ReceivedFiles(private val folder: File, private val limits: Limits = Limit
     }
 
     /** Files that are still arriving, in a folder of their own. They only stay once [finish] worked. */
-    inner class Arriving internal constructor(private val place: File, private val names: List<String>, private val sizes: List<Long>) {
+    inner class Arriving internal constructor(
+        private val place: File, private val names: List<String>, private val sizes: List<Long>, private val fromFriend: Boolean,
+    ) {
         private var index = 0
         private var left = 0L
         private var output: OutputStream? = null
@@ -107,7 +111,7 @@ class ReceivedFiles(private val folder: File, private val limits: Limits = Limit
             while (left == 0L && index < sizes.size && sizes[index] == 0L)
                 startNext()
             output?.close()
-            val finished = File(folder, "${System.currentTimeMillis()}-${UUID.randomUUID()}")
+            val finished = File(folder, "${System.currentTimeMillis()}${if (fromFriend) OF_FRIEND else "-"}${UUID.randomUUID()}")
             val isWhole = left == 0L && index == sizes.size
             if (isWhole && place.renameTo(finished)) names.map { File(finished, it) } else null
         } catch (_: IOException) {
@@ -141,7 +145,11 @@ class ReceivedFiles(private val folder: File, private val limits: Limits = Limit
         const val MAX_BYTES = 100L * 1024 * 1024
         const val MOST_FILES = 500
         const val SPARE_BYTES = 512L * 1024 * 1024
+        /** Files of friends get this part of the total, on top of it. So they never push out others. */
+        private const val FRIEND_SHARE = 4
         private const val ARRIVING = "arriving-"
+        /** After the moment, for files that a friend sent. */
+        private const val OF_FRIEND = "-friend-"
 
         /** Android could free more by emptying what other apps keep for speed, which a copy is not worth. */
         @SuppressLint("UsableSpace")

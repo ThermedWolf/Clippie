@@ -27,7 +27,8 @@ class DeviceList : public QAbstractListModel {
 
 public:
     enum Role { DeviceIdRole = Qt::UserRole + 1, NameRole, StatusRole, SyncRole, SharesPrivateRole, KindRole, BarSideRole, AccentRole };
-    enum Status { NotConnected, Connected, TurnedOffThere };
+    // A device that is gone only shows where a list keeps its lines: in SharePicker.
+    enum Status { NotConnected, Connected, TurnedOffThere, Gone };
     Q_ENUM(Status)
 
     using QAbstractListModel::QAbstractListModel;
@@ -36,6 +37,7 @@ public:
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
     int count() const { return int(m_devices.size()); }
+    const QList<DeviceEntry> &devices() const { return m_devices; }
     void setDevices(const QList<DeviceEntry> &devices);
 
 signals:
