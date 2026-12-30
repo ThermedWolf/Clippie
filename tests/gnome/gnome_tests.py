@@ -123,12 +123,16 @@ class Input:
 
 
 class Clippie:
-    def __init__(self, setting=""):
+    def __init__(self, setting="", friend=""):
         self.home = Path(tempfile.mkdtemp(prefix="clippie-test-"))
         config = self.home / "config/clippie"
         config.mkdir(parents=True)
         # Nothing but the shortcuts may answer here.
         (config / "settings.ini").write_text("[General]\ndiscoverable=false\nfirewallAnswered=true\n" + setting)
+        if friend:  # One whose device is away.
+            data = self.home / "data/clippie"
+            data.mkdir(parents=True)
+            (data / "devices.ini").write_text(f"[friend-{'ab' * 32}]\nname={friend}\nkind=laptop\n")
         self.log = open(self.home / "log", "w+")
         self.environment = os.environ | {"XDG_DATA_HOME": str(self.home / "data"), "XDG_CONFIG_HOME": str(self.home / "config")}
         self.process = subprocess.Popen(["/usr/bin/clippie"], env=self.environment, stdout=self.log, stderr=self.log)
@@ -425,7 +429,7 @@ def a_click_closes_the_history_over_a_fullscreen_app():
 
 
 def others_cannot_use_the_extension():
-    for method, arguments in (("Start", GLib.Variant("(ua{sv})", (1, {}))), ("Paste", GLib.Variant("(b)", (False,))),
+    for method, arguments in (("Start", GLib.Variant("(ua{sv})", (3, {}))), ("Paste", GLib.Variant("(b)", (False,))),
                               ("Type", GLib.Variant("(su)", ("x", 0))), ("CatchKeys", GLib.Variant("(as)", (["a"],)))):
         try:
             call(EXTENSION, "/" + EXTENSION.replace(".", "/"), EXTENSION, method, arguments)
@@ -462,6 +466,49 @@ def an_ordinary_drag_copies_only_when_asked():
     keys.move_to(100, 900)
     drag_over_the_field()
     until("the dragged text is saved", copied)
+    field.close()
+
+
+def sharing_takes_the_numbers_and_gives_them_back():
+    global clippie
+    field = Field()
+    keys.tap(CTRL, ALT, SHIFT, ONE)
+    time.sleep(0.5)
+    assert not clippie.history_is_open(), "It shares without anybody to share with"
+    field.close()
+    clippie.quit()
+    clippie = Clippie(friend="Sam")
+    until("the bar shows", lambda: clippie.shows("Clippie"), 10)
+    time.sleep(0.5)
+    copy(keys, "for Sam")
+    field = Field()
+    keys.tap(CTRL, ALT, SHIFT, ONE)
+    until("the share screen opens", clippie.history_is_open)
+    time.sleep(0.3)
+    keys.tap(ONE + 1)  # There is no second device.
+    time.sleep(0.3)
+    assert clippie.history_is_open(), "The wrong number closed it"
+    keys.tap(ONE)
+    until("the app has the keys back", lambda: not clippie.history_is_open())
+    keys.tap(ONE)
+    field.reads("1")
+    # Without letting go of the keys in between.
+    keys.down(CTRL, ALT, SHIFT)
+    until("the copies to share show", lambda: clippie.shows("Clippie keys"), 2)
+    keys.move_to(640, 480)
+    time.sleep(HOLD_SECONDS)
+    assert clippie.shows("Clippie keys"), "They go away when the pointer moves"
+    keys.tap(ONE)
+    until("the share screen opens again", clippie.history_is_open)
+    until("the copies to share are gone", lambda: not clippie.shows("Clippie keys"))
+    keys.tap(ONE)
+    until("the second number sends it", lambda: not clippie.history_is_open())
+    keys.up(SHIFT, ALT, CTRL)
+    field.reads("1")
+    keys.down(CTRL, ALT, SHIFT)
+    until("they show again", lambda: clippie.shows("Clippie keys"), 2)
+    keys.up(SHIFT, ALT, CTRL)
+    until("they close with the keys", lambda: not clippie.shows("Clippie keys"), 2)
     field.close()
 
 
@@ -531,7 +578,8 @@ TESTS = [the_bar_rests_below_the_panel, copies_are_saved, types_while_the_keys_a
          pastes_into_an_app_on_xwayland, pastes_into_a_terminal_without_running_it, holding_the_keys_shows_the_hints,
          the_history_closes_with_its_animation, the_history_takes_the_keys_it_needs, the_bar_opens_under_the_pointer_and_hides_for_fullscreen,
          a_click_closes_the_history_over_a_fullscreen_app, files_are_saved_and_pasted, dragging_with_the_keys_copies, others_cannot_use_the_extension, the_settings_open_in_front,
-         works_again_after_the_screen_was_locked, says_why_the_extension_does_not_run, an_ordinary_drag_copies_only_when_asked, quitting_gives_the_keys_back]
+         works_again_after_the_screen_was_locked, says_why_the_extension_does_not_run, sharing_takes_the_numbers_and_gives_them_back,
+         an_ordinary_drag_copies_only_when_asked, quitting_gives_the_keys_back]
 
 if __name__ == "__main__":
     until("GNOME starts", has_started, 30)

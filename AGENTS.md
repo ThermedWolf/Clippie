@@ -16,7 +16,7 @@ Commands and architecture are in `CLAUDE.md`.
 - The settings window ignores the chosen bar color, so an unreadable choice can always be undone there.
 - Start on boot is turned on once, at the first start of an installed copy. A build folder cannot turn it on, because it may be gone at the next login.
 - Dates and times follow the system region, not the chosen language.
-- The pop-up for held keys never takes the pointer or the keyboard, and closes when the pointer moves, so dragging to copy keeps working. As a card, a paste that starts from the bar shows its number and never the text.
+- The pop-up for held keys never takes the pointer or the keyboard, and closes when the pointer moves, so dragging to copy keeps working. With the keys for sharing it shows without waiting and stays when the pointer moves, since those are held for nothing else. As a card, a paste that starts from the bar shows its number and never the text.
 - Copies and pastes fly as letters by default, or as one card; each has its own switch and style. Letters of a paste go to the middle of the window, also on Windows, so no app is asked for its text cursor. A private copy never flies as letters, since those can be read.
 - A paste and its animation start together, as soon as the digit goes down. They never wait for the keys to go up. The pop-up stays until the last letter has left its card, or the letters would come out of nowhere.
 - Where the letters of a copy start is a guess from the dragged area (`LetterPlaces`), the same on every system. Asking the app would be exact, but only possible on Windows, and has the cost described below.
@@ -40,6 +40,11 @@ Commands and architecture are in `CLAUDE.md`.
 - `share/clippie.svg` is the logo. `share/windows/clippie.ico` is made from it (16 to 256 px), so change both together.
 - A new version number goes into both `CMakeLists.txt` (which the Ubuntu package uses too) and `share/arch/PKGBUILD`; `bin/package` stops when they differ.
 - Sync is automatic between devices the user added; there is no share button. A device is added only after someone accepts it on that device and then confirms the code on the asking one. Without that second step a stranger can pose as the device and accept itself.
+- Friends' devices: someone else's, or any that should not get everything. Every copy for them is picked by the user, so they have no switches, also not for private copies or files. They work on the same network only: a relay would put a server in between.
+- Friends' devices: adding one always asks whose device it is, since a wrong guess would send everything to someone else. To change it, remove the device and add it again. An older Clippie is refused, because it would make the friend's device one of the user's own.
+- Friends' devices: a copy goes onto the clipboard there at once and names who sent it, as the user chose. A late one names the sender too, since nothing else tells that it came.
+- Friends' devices: what waits is a text or an image, at most 9 of each, and gone with a cleared history. It is not overtaken by what the user copies later, which the friend never gets.
+- The keys for sharing are never the same as those for pasting. When the user makes them the same, the ones for sharing change.
 - A received copy is never passed on to a third device, and clearing the history stays on that device.
 - The firewall is only opened after the user agrees, in the bar at the first start or later in the settings. `Firewall` reads the rules of `ufw`, so it does not ask when the port is open already. The rules let in only the private address ranges, not the network of that moment, since a laptop moves between networks.
 - Private copies (marked by a password manager) are shared only when the user turns that on, and each device can be left out. They never wait for a device that is away, and leave the receiving clipboard after 30 seconds. A connection can look alive while the other device sleeps, so Clippie sends an `offer` first and the text (`private`) only after a quick `want`. The receiver refuses a text that comes long after its `want`, in case it slept in between.
@@ -58,6 +63,8 @@ Commands and architecture are in `CLAUDE.md`.
 - Windows: never send plain Ctrl+C to a terminal. Without a selection it stops the running program. Windows Terminal passes on Ctrl+Shift+C as well then, so it gets Ctrl+Insert. A copy nobody asked for (`copyEveryDrag`) uses Ctrl+Insert in ordinary apps too, since they can contain a terminal.
 - Android: an accessibility service (`CopyWatcher`) notices copies, off until the user turns it on. The first start asks once, since many would otherwise miss it. It may only look for signs of a copy, and never keeps or sends anything else it can see. It misses some copies, so the selection menu, Share, the button and the Clippie keyboard stay.
 - Android: any app can open `SaveActivity` and `SendFilesActivity`, and so save or send something of its own without a tap. That is accepted: Android does not tell such an app from the share menu, every app can write to the clipboard anyway, and asking each time would spoil sharing.
+- Android: "Send to a friend" from another app always asks for whom, also with one friend, since any app can open that screen. Only a shortcut that Android itself passed on skips the question. Its id is random (`FriendShortcuts`), because the id of a device is known on the network.
+- Android: what is sent to a friend does not go into the phone's own history. A photo goes as an image, and as a file when it is too large for that.
 - Android: an image is a PNG or a JPEG, and `ImageReader` makes a PNG of a JPEG, since a photo is most of what a phone copies. That also takes out where it was taken. No other formats, for the same reason as on a computer.
 - Android: files that the user copies or shares on the phone are only sent, never kept in its history: Android lets Clippie see them only for a moment. Received files are kept, for 24 hours.
 - Android: other apps get an image or file only through `CopyProvider`, which is not exported and has no path in its addresses. Never read an address of its own authority, or one that is not `content://`: any app can ask Clippie for its own files that way.
@@ -113,6 +120,8 @@ Commands and architecture are in `CLAUDE.md`.
 - Large copies are sent one at a time, and the receiver asks for each part (`next`). Never send a part it did not ask for: that is what lets texts and passwords through in between, and it keeps a slow device from being flooded.
 - A device counts as connected only once it told `sync`, the last message after the handshake. What it takes is not known before that.
 - The Android app up to 1.0.1 ends the connection over a message that holds anything but text, bytes, whole numbers and booleans, also one of a type it does not know. Lists only go to a device that said it takes images or files.
+- `share` and the like must never reach a friend's device. Loop over devices with `syncs()` (`syncs` on Android), not with `sync` alone.
+- The history model starts over at each new copy, so a row number is no hold on a copy. `SharePicker` therefore keeps what it is sharing.
 - The sync protocol exists twice: `src/sync/` and `android/.../sync/`. Change both, and run `bin/test` and `bin/android test`.
 - The Arch package is built with Omarchy's packages, which are older than Arch's. A program does not start with an older Qt than it was built with, so `PKGBUILD` also makes `pacman` refuse that. `pacman -U` may instead upgrade only Qt or glibc, which can break the desktop, so `Updater` asks it first what it would do.
 - After an update on Linux, the new Clippie may only start once the old one is gone. Otherwise it hands its command to the old one and quits.
@@ -125,6 +134,7 @@ Commands and architecture are in `CLAUDE.md`.
 - Android: the clipboard holds the id of an image, not the image. Copying the same one again must keep its row, or a paste finds nothing.
 - Android: a provider can be asked something before `ClippieApp.onCreate` is done, so it waits with `awaitClippie`.
 - Android: what Clippie places on the clipboard has the label `Clippie`. That is how it recognises its own copies, so they are not sent around again.
+- Android: a component that is off in the manifest (`SendToFriendActivity`) stays on after it was turned on in code, also after an update. `FriendShortcuts.offer` sets it both ways.
 - Android: the system draws a bar of its own below a keyboard, higher than the usual navigation bar. Without room for all system bars, the bottom keys end up under its back button.
 - Android: since Android 12, a touch does not reach the app below another app's window that ignores touches, unless that window is see-through enough. `CopyArrival` therefore uses `maximumObscuringOpacityForTouch`.
 - Android: before Android 12, windows of other apps cannot be hidden. A button that adds a device therefore needs `CoveredTouches`. On Android 10 the edge handle counts as covering too, so it stays away while Clippie is on screen.

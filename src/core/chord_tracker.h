@@ -16,7 +16,7 @@ public:
 
     enum Arrow { LeftKey = 0x25, UpKey = 0x26, RightKey = 0x27, DownKey = 0x28 };
 
-    enum class Action { None, OpenBar, OpenHistory, Paste, StartDrag, MoveInBar };
+    enum class Action { None, OpenBar, OpenHistory, Paste, Share, StartDrag, MoveInBar };
     struct Outcome {
         Action action = Action::None;
         bool swallow = false; // The app must not see this key.
@@ -24,9 +24,12 @@ public:
 
     // `taken` keys belong to another program and are left alone.
     void setKeys(Modifiers chord, int historyKey, int barKey, const QSet<int> &taken);
+    // The digits share a copy with these keys held. None turns that off.
+    void setShareKeys(Modifiers chord, const QSet<int> &taken);
     // These arrow keys go to the bar, repeats included. Each is named by the edge it points to.
     void setCaughtArrows(Qt::Edges arrows) { m_caughtArrows = arrows; }
     bool isChord(Modifiers held) const { return m_chord && held == m_chord; }
+    bool isShareChord(Modifiers held) const { return m_shareChord && held == m_shareChord; }
     bool usesDrag() const { return !m_taken.contains(DragKey); }
 
     // `wasDown` is whether the app already saw this key go down. It keeps such an
@@ -37,10 +40,12 @@ public:
 
 private:
     Modifiers m_chord;
+    Modifiers m_shareChord;
     int m_historyKey = 0;
     int m_barKey = 0;
     Qt::Edges m_caughtArrows;
     QSet<int> m_taken;
+    QSet<int> m_takenForSharing;
     QSet<int> m_swallowed;
 };
 

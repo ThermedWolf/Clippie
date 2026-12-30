@@ -10,6 +10,7 @@
 //   Question -> a new device, the firewall or an update needs an answer
 //   Row     -> one row of recent copies, opened with the shortcut or a button
 //   Grid    -> several rows of copies
+//   Share   -> one copy and the friends' devices it can go to
 class BarController : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -22,7 +23,7 @@ class BarController : public QObject {
     Q_PROPERTY(int columns READ columns CONSTANT)
 
 public:
-    enum Mode { Strip, Buttons, Question, Row, Grid };
+    enum Mode { Strip, Buttons, Question, Row, Grid, Share };
     Q_ENUM(Mode)
     // From left to right, or from top to bottom.
     enum Button { HistoryButton, PauseButton, ClearButton, SettingsButton };
@@ -49,6 +50,7 @@ public:
     // Opens the buttons for the arrow keys, or closes them again.
     void toggleButtons();
     Q_INVOKABLE void toggleHistory();
+    void openShare();
     Q_INVOKABLE void close();
     Q_INVOKABLE void openSettings();
     Q_INVOKABLE void moveLeft();

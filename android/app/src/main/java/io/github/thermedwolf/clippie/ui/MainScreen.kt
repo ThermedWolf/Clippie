@@ -109,13 +109,18 @@ private fun HistoryPage(clippie: Clippie, messages: SnackbarHostState, modifier:
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
     val context = LocalContext.current
-    ClipList(history, clippie.history::preview, stringResource(R.string.copy_again), modifier = modifier, onShare = { shareCopy(context, it) }, onTap = { clip ->
-        scope.launch {
-            val isCopied = clippie.copyAgain(clip)
-            messages.currentSnackbarData?.dismiss()
-            messages.showSnackbar(resources.getString(if (isCopied) R.string.copied else R.string.not_copied))
-        }
-    })
+    suspend fun say(message: String) {
+        messages.currentSnackbarData?.dismiss()
+        messages.showSnackbar(message)
+    }
+    val send = sendingToFriend(clippie) { scope.launch { say(it) } }
+    ClipList(
+        history, clippie.history::preview, stringResource(R.string.copy_again), modifier = modifier,
+        onShare = { shareCopy(context, it) }, onSend = send,
+        onTap = { clip ->
+            scope.launch { say(resources.getString(if (clippie.copyAgain(clip)) R.string.copied else R.string.not_copied)) }
+        },
+    )
 }
 
 /** Stays as long as the clear can be undone; [History][io.github.thermedwolf.clippie.history.History] ends that. */
@@ -136,7 +141,7 @@ private fun RequestDialog(request: PairingRequest, onAccept: (String) -> Unit, o
     AlertDialog(
         // Only the buttons answer, so a stray tap beside it does not refuse the device.
         onDismissRequest = {},
-        title = { Text(stringResource(R.string.request_title, request.name)) },
+        title = { Text(stringResource(if (request.isFriend) R.string.friend_request_title else R.string.request_title, request.name)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 Text(stringResource(R.string.request_code, request.name, request.code))

@@ -130,6 +130,11 @@ public:
         m_tracker.setKeys(chord, historyKey, barKey, taken);
     }
 
+    void setShareKeys(ChordTracker::Modifiers chord, const QSet<int> &taken) {
+        const QMutexLocker locker(&m_mutex);
+        m_tracker.setShareKeys(chord, taken);
+    }
+
     void setCaughtArrows(Qt::Edges arrows) {
         const QMutexLocker locker(&m_mutex);
         m_tracker.setCaughtArrows(arrows);
@@ -193,7 +198,7 @@ private:
             return m_tracker.release(key);
         // This still tells how the key was before this event.
         const auto outcome = m_tracker.press(key, held(), isDown(key));
-        const bool chordHeld = m_chordHeld;
+        const bool chordHeld = m_heldKeys == Held::ShortcutKeys;
         // The text comes at once, and with these keys down its letters would be shortcuts.
         const bool pastes = outcome.action == ChordTracker::Action::Paste;
         WindowsInput::Sequence sequence = pastes ? hideModifiers() : WindowsInput::Sequence();
@@ -210,6 +215,8 @@ private:
             tellOwner([](WindowsShortcuts &owner) { emit owner.barRequested(); });
         if (outcome.action == ChordTracker::Action::OpenHistory)
             tellOwner([](WindowsShortcuts &owner) { emit owner.historyRequested(); });
+        if (outcome.action == ChordTracker::Action::Share)
+            tellOwner([index = key - '1'](WindowsShortcuts &owner) { emit owner.shareRequested(index); });
         if (pastes)
             tellOwner([index = key - '1'](WindowsShortcuts &owner) { owner.pick(index); });
         else if (chordHeld) // The user knows what to press, or uses another shortcut.
@@ -231,14 +238,16 @@ private:
         }
         // Windows drops a slow hook without a word. The one that always stays gets
         // renewed here, or dragging would stop working until the next start.
-        const bool chordHeld = m_tracker.isChord(modifiers);
-        if (chordHeld != m_chordHeld)
-            tellOwner([chordHeld](WindowsShortcuts &owner) { owner.watchHold(chordHeld); });
-        if (chordHeld && !std::exchange(m_chordHeld, chordHeld) && m_mouse && !m_dragging) {
+        const Held heldKeys = m_tracker.isChord(modifiers)        ? Held::ShortcutKeys
+                              : m_tracker.isShareChord(modifiers) ? Held::ShareKeys
+                                                                  : Held::Nothing;
+        const bool changed = std::exchange(m_heldKeys, heldKeys) != heldKeys;
+        if (changed)
+            tellOwner([heldKeys](WindowsShortcuts &owner) { owner.watchHold(heldKeys); });
+        if (changed && heldKeys == Held::ShortcutKeys && m_mouse && !m_dragging) {
             UnhookWindowsHookEx(m_mouse);
             m_mouse = nullptr;
         }
-        m_chordHeld = chordHeld;
         watchMouse(modifiers);
         return swallow;
     }
@@ -370,7 +379,7 @@ private:
     POINT m_dragStart{};
     // Whether drags without the shortcut keys count, and the one going on now.
     bool m_everyDrag = false;
-    bool m_chordHeld = false;
+    Held m_heldKeys = Held::Nothing;
     bool m_plainDrag = false;
     bool m_startedOverText = false;
     // Modifiers the user holds while the app was told they are up.
@@ -410,6 +419,15 @@ void WindowsShortcuts::applyKeys() {
     for (int digit = 1; digit <= PasteShortcuts; ++digit)
         check('0' + digit, QString::number(digit));
     m_hooks->setKeys(chord, history, bar, taken);
+    const auto shareChord = modifiersFrom(shareModifiers());
+    QSet<int> takenForSharing;
+    for (int digit = 1; shareChord && digit <= PasteShortcuts; ++digit) {
+        if (isUsedElsewhere(shareChord, '0' + digit)) {
+            takenForSharing << '0' + digit;
+            takenNames << shareName(digit);
+        }
+    }
+    m_hooks->setShareKeys(shareChord, takenForSharing);
     m_hooks->setEveryDrag(copiesEveryDrag());
     if (m_hooks->installed())
         setTakenKeys(takenNames);
@@ -432,10 +450,17 @@ void WindowsShortcuts::reportArrow(int key) {
         emit downPressed();
 }
 
-void WindowsShortcuts::watchHold(bool chordHeld) {
+void WindowsShortcuts::watchHold(Held held) {
     endHold();
-    if (!chordHeld)
+    m_held = held;
+    if (held == Held::Nothing)
         return;
+    if (held == Held::ShareKeys) { // Shows at once.
+        m_holdAnnounced = true;
+        m_hold.start(HoldPointerCheckMs);
+        emit shareKeysHeld(activeWindowArea());
+        return;
+    }
     m_holdStart = QCursor::pos();
     m_hold.start(HoldMs);
     lookForField();
@@ -456,10 +481,12 @@ void WindowsShortcuts::lookForField() {
 
 // After announcing the hold, this keeps looking whether the pointer moves. The hook
 // misses keys that are let go on the lock screen, so it looks at those as well.
+// Nothing is dragged with the keys that share, so then the pointer may move.
 void WindowsShortcuts::checkHold() {
     const QPoint moved = QCursor::pos() - m_holdStart;
-    const bool pointerMoved = std::max(std::abs(moved.x()), std::abs(moved.y())) > HoldPointerSlack;
-    if (pointerMoved || !areDown(modifiersFrom(modifiers()))) {
+    const bool sharing = m_held == Held::ShareKeys;
+    const bool pointerMoved = !sharing && std::max(std::abs(moved.x()), std::abs(moved.y())) > HoldPointerSlack;
+    if (pointerMoved || !areDown(modifiersFrom(sharing ? shareModifiers() : modifiers()))) {
         endHold();
         return;
     }

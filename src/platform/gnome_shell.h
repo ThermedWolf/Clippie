@@ -41,6 +41,8 @@ public:
     // The arrow keys for the hovered bar, and those for a window that has taken the
     // keyboard. The app below keeps the real keyboard, and gets every other key.
     void catchArrows(Qt::Edges arrows);
+    // Whether that window also takes 1 to 9.
+    void setCatchesDigits(bool catches);
     void giveKeyboardTo(QObject *window);
     void takeKeyboardFrom(QObject *window);
 
@@ -91,6 +93,7 @@ private:
     QDBusServiceWatcher m_watcher;
     QVariantMap m_options;
     Qt::Edges m_arrows;
+    bool m_catchesDigits = false;
     QObject *m_keyboardOwner = nullptr;
     QStringList m_fullscreen;
     // By the name of the screen, as the extension told them.

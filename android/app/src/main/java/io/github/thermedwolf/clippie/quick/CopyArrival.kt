@@ -11,6 +11,8 @@ import android.hardware.input.InputManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.TextPaint
+import android.text.TextUtils
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.AccelerateInterpolator
@@ -18,6 +20,7 @@ import android.view.animation.DecelerateInterpolator
 import androidx.core.animation.doOnEnd
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
+import io.github.thermedwolf.clippie.sync.CopySender
 import io.github.thermedwolf.clippie.sync.DeviceLook
 import io.github.thermedwolf.clippie.ui.DeviceDrawing
 import kotlin.math.min
@@ -25,6 +28,7 @@ import kotlin.math.min
 /**
  * Shows that a copy came from another device, as CopyArrival.qml does on the desktop:
  * a card with that device slides out of the edge handle and then merges back into it.
+ * For a friend's device the card also has its name.
  */
 class CopyArrival(private val context: Context, private val colors: HandleColors) {
     private val windows = context.getSystemService(WindowManager::class.java)
@@ -32,13 +36,14 @@ class CopyArrival(private val context: Context, private val colors: HandleColors
     private val card = CardView(context)
     private var animation: AnimatorSet? = null
 
-    /** [handle] is where the edge handle is now. */
-    fun show(look: DeviceLook, handle: WindowManager.LayoutParams, isOnLeft: Boolean) {
+    /** [handle] is where the edge handle is now. False when it does not show. */
+    fun show(from: CopySender, handle: WindowManager.LayoutParams, isOnLeft: Boolean): Boolean {
         cancel()
         val isSeen = context.getSystemService(PowerManager::class.java).isInteractive
         if (!isSeen || !ValueAnimator.areAnimatorsEnabled() || !Settings.canDrawOverlays(context))
-            return
-        card.look = look
+            return false
+        card.look = from.look
+        card.setName(from.friendName.orEmpty())
         card.isOnLeft = isOnLeft
         card.out = 0f
         windows.addView(card, layoutOver(handle))
@@ -53,6 +58,7 @@ class CopyArrival(private val context: Context, private val colors: HandleColors
             }
             start()
         }
+        return true
     }
 
     fun cancel() {
@@ -66,7 +72,7 @@ class CopyArrival(private val context: Context, private val colors: HandleColors
     }
 
     private fun layoutOver(handle: WindowManager.LayoutParams) = WindowManager.LayoutParams(
-        ((EdgeHandle.STRIP_WIDTH + GAP + CARD_WIDTH) * density).toInt(), handle.height,
+        ((EdgeHandle.STRIP_WIDTH + GAP + card.fullWidth) * density).toInt(), handle.height,
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
         PixelFormat.TRANSLUCENT,
@@ -82,8 +88,24 @@ class CopyArrival(private val context: Context, private val colors: HandleColors
     private inner class CardView(context: Context) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val picture = DeviceDrawing(colors.line, colors.screen, ownAccent = colors.accent)
+        private val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = colors.line
+            // In dp like the rest, and as large as the user has text. The canvas is scaled by the density.
+            textSize = min(NAME_SIZE * context.resources.configuration.fontScale, MOST_NAME_SIZE)
+        }
+        private var name = ""
+        var fullWidth = CARD_WIDTH.toFloat()
+            private set
         var look = DeviceLook()
         var isOnLeft = false
+
+        fun setName(friend: String) {
+            val room = NAMED_WIDTH - 2 * PADDING - DeviceDrawing.WIDTH - GAP
+            name = TextUtils.ellipsize(friend, namePaint, room, TextUtils.TruncateAt.END).toString()
+            fullWidth = if (name.isEmpty()) CARD_WIDTH.toFloat() else 2 * PADDING + contentWidth
+        }
+
+        private val contentWidth get() = DeviceDrawing.WIDTH + if (name.isEmpty()) 0f else GAP + namePaint.measureText(name)
 
         /** 0 is the strip of the handle, 1 the card beside it. */
         var out = 0f
@@ -102,10 +124,10 @@ class CopyArrival(private val context: Context, private val colors: HandleColors
                 canvas.scale(-1f, 1f, windowWidth / 2, 0f) // Drawn below for the right side.
             // The strip as the handle draws it, inside its outline of 1 dp.
             val right = windowWidth - between(1f, (EdgeHandle.STRIP_WIDTH + GAP).toFloat())
-            val cardWidth = between(EdgeHandle.STRIP_WIDTH - 1f, CARD_WIDTH.toFloat())
+            val cardWidth = between(EdgeHandle.STRIP_WIDTH - 1f, fullWidth)
             val cardHeight = between(2 * middle - 2f, CARD_HEIGHT.toFloat())
             drawCard(canvas, right - cardWidth, middle - cardHeight / 2, cardWidth, cardHeight)
-            drawPicture(canvas, right - cardWidth / 2, middle)
+            drawContent(canvas, right - cardWidth / 2, middle)
         }
 
         private fun drawCard(canvas: Canvas, left: Float, top: Float, width: Float, height: Float) {
@@ -117,12 +139,14 @@ class CopyArrival(private val context: Context, private val colors: HandleColors
             canvas.drawRoundRect(left + BORDER, top + BORDER, left + width - BORDER, top + height - BORDER, inner, inner, paint)
         }
 
-        private fun drawPicture(canvas: Canvas, centreX: Float, centreY: Float) = canvas.withSave {
+        private fun drawContent(canvas: Canvas, centreX: Float, centreY: Float) = canvas.withSave {
             translate(centreX, centreY)
             scale(if (isOnLeft) -out else out, out) // Mirrored back, or its bar would be on the other side.
-            translate(-DeviceDrawing.WIDTH / 2f, -DeviceDrawing.HEIGHT / 2f)
-            saveLayerAlpha(0f, 0f, DeviceDrawing.WIDTH.toFloat(), DeviceDrawing.HEIGHT.toFloat(), (out * out * 255).toInt())
+            translate(-contentWidth / 2, -DeviceDrawing.HEIGHT / 2f)
+            saveLayerAlpha(0f, 0f, contentWidth, DeviceDrawing.HEIGHT.toFloat(), (out * out * 255).toInt())
             picture.draw(this, look)
+            val baseline = (DeviceDrawing.HEIGHT - namePaint.ascent() - namePaint.descent()) / 2
+            drawText(name, DeviceDrawing.WIDTH + GAP.toFloat(), baseline, namePaint)
             restore()
         }
     }
@@ -130,7 +154,12 @@ class CopyArrival(private val context: Context, private val colors: HandleColors
     // The same sizes and times as in Tokens.qml.
     private companion object {
         const val CARD_WIDTH = 72
+        const val NAMED_WIDTH = 240
         const val CARD_HEIGHT = 48
+        const val PADDING = 16f
+        const val NAME_SIZE = 14f
+        /** What still fits in the height of the card. */
+        const val MOST_NAME_SIZE = 24f
         const val CARD_RADIUS = 12f
         const val GAP = 8
         const val BORDER = 2f

@@ -41,7 +41,7 @@ void reportState(DeviceSync &sync) {
     const DeviceList &yours = *sync.yours();
     const QString status = yours.count() ? yours.data(yours.index(0), DeviceList::StatusRole).toString() : QStringLiteral("-");
     const QString code = sync.pairingCode().isEmpty() ? QStringLiteral("-") : QString(sync.pairingCode()).remove(u' ');
-    const QString question = !sync.requestName().isEmpty() ? QStringLiteral("asked")
+    const QString question = !sync.requestName().isEmpty() ? (sync.pairingFriend() ? QStringLiteral("asked-friend") : QStringLiteral("asked"))
                            : sync.confirming()             ? QStringLiteral("confirming")
                                                            : QStringLiteral("-");
     const auto kind = yours.count() ? yours.data(yours.index(0), DeviceList::KindRole).value<DeviceKind::Kind>() : DeviceKind::Unknown;
@@ -50,12 +50,19 @@ void reportState(DeviceSync &sync) {
     report({"state", question, code, status, DeviceKind::nameOf(kind), BarSide::nameOf(side), accent});
 }
 
+void reportFriend(DeviceSync &sync) {
+    const DeviceList &friends = *sync.friends();
+    report({"friend", friends.count() ? friends.data(friends.index(0), DeviceList::StatusRole).toString() : QStringLiteral("-")});
+}
+
 void obey(DeviceSync &sync, const QStringList &words) {
     const QString command = words.value(0), first = words.value(1);
     if (command == "found")
         sync.deviceFound({first, QStringLiteral("Phone"), QHostAddress::LocalHost, quint16(words.value(2).toUInt())});
     else if (command == "add")
         sync.add(first);
+    else if (command == "befriend")
+        sync.addFriend(first);
     else if (command == "accept")
         sync.acceptRequest();
     else if (command == "decline")
@@ -70,6 +77,12 @@ void obey(DeviceSync &sync, const QStringList &words) {
         sync.shareFiles({.paths = {fromHex(first), fromHex(words.value(2))}, .size = 0});
     else if (command == "private")
         sync.sharePrivate(fromHex(first));
+    else if (command == "send")
+        sync.sendTo(first, fromHex(words.value(2)));
+    else if (command == "sendimage")
+        sync.sendImageTo(first, contentOf(words.value(2)));
+    else if (command == "sendprivate")
+        sync.sendPrivateTo(first, fromHex(words.value(2)));
     else if (command == "sync")
         sync.setSync(first, words.value(2) == "on");
     else if (command == "bar")
@@ -105,6 +118,9 @@ int main(int argc, char *argv[]) {
     QObject::connect(&sync, &DeviceSync::pairingChanged, &app, [&] { reportState(sync); });
     QObject::connect(sync.yours(), &QAbstractItemModel::dataChanged, &app, [&] { reportState(sync); });
     QObject::connect(sync.yours(), &DeviceList::countChanged, &app, [&] { reportState(sync); });
+
+    QObject::connect(sync.friends(), &QAbstractItemModel::dataChanged, &app, [&] { reportFriend(sync); });
+    QObject::connect(sync.friends(), &DeviceList::countChanged, &app, [&] { reportFriend(sync); });
 
     QSocketNotifier input(0, QSocketNotifier::Read);
     QObject::connect(&input, &QSocketNotifier::activated, &app, [&] {

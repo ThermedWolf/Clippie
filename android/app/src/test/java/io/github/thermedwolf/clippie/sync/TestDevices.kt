@@ -4,6 +4,7 @@ import io.github.thermedwolf.clippie.copies.ClipImage
 import io.github.thermedwolf.clippie.copies.OutgoingFiles
 import io.github.thermedwolf.clippie.copies.PngFile
 import io.github.thermedwolf.clippie.copies.ReceivedFiles
+import org.json.JSONObject
 import org.junit.Assert.fail
 import java.io.File
 import java.net.InetAddress
@@ -67,12 +68,14 @@ class TestPhone(private val name: String, private val identity: DeviceIdentity? 
     var checkGate = CountDownLatch(0)
     val receivedFolder get() = File(folder, "received")
     /** What each of those copies came from. */
-    val senders = CopyOnWriteArrayList<DeviceLook>()
+    val senders = CopyOnWriteArrayList<CopySender>()
+    val missedByFriends = CopyOnWriteArrayList<String>()
     var sync = start()
         private set
 
     val state get() = sync.state.value
     val isConnected get() = state.yours.singleOrNull()?.status == DeviceStatus.CONNECTED
+    val hasFriend get() = state.friends.singleOrNull()?.isConnected == true
 
     private fun start() = DeviceSync(
         identity, DeviceStorage(File(folder, "devices.json")),
@@ -111,21 +114,23 @@ class TestPhone(private val name: String, private val identity: DeviceIdentity? 
 
     fun asFound() = FoundDevice(sync.id, name, sync.port, InetAddress.getLoopbackAddress(), DeviceLook(DeviceKind.PHONE))
 
-    override fun copyReceived(text: String, late: Boolean, from: DeviceLook) {
+    override fun copyReceived(text: String, late: Boolean, from: CopySender) {
         senders += from
         (if (late) lateCopies else copies) += text
     }
 
-    override fun privateCopyReceived(text: String, from: DeviceLook) {
+    override fun privateCopyReceived(text: String, from: CopySender) {
         senders += from
         privateCopies += text
     }
 
-    override fun imageReceived(image: ClipImage, late: Boolean, from: DeviceLook) {
+    override fun imageReceived(image: ClipImage, late: Boolean, from: CopySender) {
+        senders += from
         (if (late) lateImages else images) += image.png
     }
 
-    override fun filesReceived(files: List<File>, late: Boolean, from: DeviceLook) {
+    override fun filesReceived(files: List<File>, late: Boolean, from: CopySender) {
+        senders += from
         (if (late) lateFiles else this.files) += files
     }
 
@@ -133,22 +138,29 @@ class TestPhone(private val name: String, private val identity: DeviceIdentity? 
         filesNotSent.incrementAndGet()
     }
 
+    override fun friendMissedCopy(name: String) {
+        missedByFriends += name
+    }
+
+    /** A saved file of a Clippie from before friends' devices reads only the names without this. */
+    val savedKeys get() = JSONObject(File(folder, "devices.json").readText()).keys().asSequence().toList()
+
     override fun close() {
         sync.close()
         folder.deleteRecursively()
     }
 }
 
-fun ask(from: TestPhone, to: TestPhone) {
+fun ask(from: TestPhone, to: TestPhone, isFriend: Boolean = false) {
     from.sync.deviceFound(to.asFound())
-    from.sync.add(to.sync.id)
+    from.sync.add(to.sync.id, isFriend)
     eventually("the question appears") { to.state.request != null && from.state.asked?.code?.isNotEmpty() == true }
 }
 
-fun pair(from: TestPhone, to: TestPhone) {
-    ask(from, to)
+fun pair(from: TestPhone, to: TestPhone, isFriend: Boolean = false) {
+    ask(from, to, isFriend)
     to.sync.acceptRequest(to.state.request!!.code)
     eventually("it is accepted") { from.state.asked?.isConfirming == true }
     from.sync.confirmAdding()
-    eventually("both are connected") { from.isConnected && to.isConnected }
+    eventually("both are connected") { if (isFriend) from.hasFriend && to.hasFriend else from.isConnected && to.isConnected }
 }

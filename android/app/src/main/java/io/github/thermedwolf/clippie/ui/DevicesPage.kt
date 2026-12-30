@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -29,15 +30,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.thermedwolf.clippie.Choices
 import io.github.thermedwolf.clippie.Clippie
 import io.github.thermedwolf.clippie.R
+import io.github.thermedwolf.clippie.quick.SendCopiedActivity
 import io.github.thermedwolf.clippie.sync.AskedDevice
 import io.github.thermedwolf.clippie.sync.DeviceFinder
 import io.github.thermedwolf.clippie.sync.DeviceStatus
 import io.github.thermedwolf.clippie.sync.DeviceSync
+import io.github.thermedwolf.clippie.sync.FriendsDevice
+import io.github.thermedwolf.clippie.sync.NearbyDevice
 import io.github.thermedwolf.clippie.sync.SyncProblem
 import io.github.thermedwolf.clippie.sync.SyncState
 import io.github.thermedwolf.clippie.sync.YourDevice
 
-/** The user's own devices, and the ones on the network that can be added. */
+/** The user's own devices, those of friends, and the ones on the network that can be added. */
 @Composable
 fun DevicesPage(clippie: Clippie, modifier: Modifier) {
     val state by clippie.sync.state.collectAsStateWithLifecycle()
@@ -46,6 +50,7 @@ fun DevicesPage(clippie: Clippie, modifier: Modifier) {
 
     CardPage(modifier) {
         YourDevices(clippie, state, choices)
+        FriendsDevices(clippie, state, choices)
         SettingsCard(stringResource(R.string.on_your_network)) { Network(clippie, state, choices) }
     }
 }
@@ -70,6 +75,32 @@ private fun YourDevices(clippie: Clippie, state: SyncState, choices: Choices) =
             }
     }
 
+/** They get only what the user sends to them, so they need no settings. */
+@Composable
+private fun FriendsDevices(clippie: Clippie, state: SyncState, choices: Choices) =
+    SettingsCard(stringResource(R.string.friends_devices)) {
+        Explanation(stringResource(if (state.friends.isEmpty()) R.string.no_friends else R.string.friends_explained))
+        for (friend in state.friends) {
+            FriendRows(friend, clippie.sync)
+            RowDivider()
+        }
+        if (state.friends.isNotEmpty() && state.yours.isEmpty() && choices.receivesInBackground)
+            NotificationHint(clippie)
+    }
+
+@Composable
+private fun FriendRows(friend: FriendsDevice, sync: DeviceSync) {
+    val context = LocalContext.current
+    ActionRow(
+        friend.name, stringResource(if (friend.isConnected) R.string.connected else R.string.not_connected),
+        picture = { DevicePicture(friend.look, friend.isConnected) },
+    )
+    FlowRow(Modifier.padding(horizontal = Space.small)) {
+        TextButton({ context.startActivity(SendCopiedActivity.intentFor(context, friend.id)) }) { Text(stringResource(R.string.send_copied)) }
+        RemoveButton(friend.id, friend.name, sync)
+    }
+}
+
 @Composable
 private fun Network(clippie: Clippie, state: SyncState, choices: Choices) {
     val canSearch = state.problem?.kind != SyncProblem.Kind.NO_KEY
@@ -89,7 +120,6 @@ private fun Network(clippie: Clippie, state: SyncState, choices: Choices) {
 
 @Composable
 private fun YourDeviceRows(device: YourDevice, sharesPrivate: Boolean, sync: DeviceSync) {
-    var isRemoving by rememberSaveable(device.id) { mutableStateOf(false) }
     val status = when {
         !device.sync -> R.string.sync_off
         device.status == DeviceStatus.TURNED_OFF_THERE -> R.string.sync_off_there
@@ -104,16 +134,20 @@ private fun YourDeviceRows(device: YourDevice, sharesPrivate: Boolean, sync: Dev
         SwitchRow(stringResource(R.string.private_too), device.sharesPrivate, isEnabled = device.sync) {
             sync.setSharesPrivate(device.id, it)
         }
-    TextButton({ isRemoving = true }, Modifier.padding(horizontal = Space.small)) {
-        Text(stringResource(R.string.remove_device, device.name))
-    }
-    // Asks once more, since adding it again needs both devices.
+    RemoveButton(device.id, device.name, sync, Modifier.padding(horizontal = Space.small))
+}
+
+/** Asks once more, since adding it again needs both devices. */
+@Composable
+private fun RemoveButton(id: String, name: String, sync: DeviceSync, modifier: Modifier = Modifier) {
+    var isRemoving by rememberSaveable(id) { mutableStateOf(false) }
+    TextButton({ isRemoving = true }, modifier) { Text(stringResource(R.string.remove_device, name)) }
     if (isRemoving)
         AlertDialog(
             onDismissRequest = { isRemoving = false },
-            title = { Text(stringResource(R.string.remove_question, device.name)) },
+            title = { Text(stringResource(R.string.remove_question, name)) },
             text = { Text(stringResource(R.string.remove_explained)) },
-            confirmButton = { TextButton({ sync.remove(device.id) }) { Text(stringResource(R.string.remove)) } },
+            confirmButton = { TextButton({ sync.remove(id) }) { Text(stringResource(R.string.remove)) } },
             dismissButton = { TextButton({ isRemoving = false }) { Text(stringResource(R.string.cancel)) } },
         )
 }
@@ -122,18 +156,38 @@ private fun YourDeviceRows(device: YourDevice, sharesPrivate: Boolean, sync: Dev
 private fun NearbyDevices(state: SyncState, sync: DeviceSync) {
     // The asked one also shows when it is no longer listed.
     val asked = state.asked
+    var adding by remember { mutableStateOf<NearbyDevice?>(null) }
+    adding?.let { device ->
+        OwnerQuestion(device, onAnswer = { isFriend -> sync.add(device.id, isFriend) }, onEnd = { adding = null })
+    }
     if (asked != null)
         AskedDeviceRows(asked, sync)
     for (device in state.nearby.filter { it.id != asked?.id })
         ActionRow(
             device.name, action = stringResource(R.string.add), isEnabled = asked == null,
             picture = { DevicePicture(device.look, isLit = device.look.accent.isNotEmpty()) },
-        ) { sync.add(device.id) }
+        ) { adding = device }
     if (state.nearby.isEmpty() && asked == null)
         Explanation(
             if (state.isSearching) stringResource(R.string.searching)
             else stringResource(R.string.none_found, DeviceFinder.PORT.toString()),
         )
+}
+
+/** A wrong guess would send everything the user copies to somebody else, so it always asks. */
+@Composable
+private fun OwnerQuestion(device: NearbyDevice, onAnswer: (isFriend: Boolean) -> Unit, onEnd: () -> Unit) {
+    fun answer(isFriend: Boolean) {
+        onAnswer(isFriend)
+        onEnd()
+    }
+    AlertDialog(
+        onDismissRequest = onEnd,
+        title = { Text(stringResource(R.string.whose_device, device.name)) },
+        text = { Text(stringResource(R.string.whose_device_explained)) },
+        confirmButton = { TextButton({ answer(isFriend = false) }) { Text(stringResource(R.string.device_is_mine)) } },
+        dismissButton = { TextButton({ answer(isFriend = true) }) { Text(stringResource(R.string.device_is_friends)) } },
+    )
 }
 
 @Composable
@@ -166,6 +220,7 @@ private fun Problem(problem: SyncProblem) {
         SyncProblem.Kind.DID_NOT_ANSWER -> stringResource(R.string.did_not_answer, problem.name)
         SyncProblem.Kind.DID_NOT_ACCEPT -> stringResource(R.string.did_not_accept, problem.name)
         SyncProblem.Kind.NOT_REACHED -> stringResource(R.string.not_reached, problem.name)
+        SyncProblem.Kind.TOO_OLD -> stringResource(R.string.too_old, problem.name)
         SyncProblem.Kind.NO_NETWORK -> stringResource(R.string.no_network)
         SyncProblem.Kind.NO_KEY -> stringResource(R.string.no_key)
         SyncProblem.Kind.NOT_SAVED -> stringResource(R.string.devices_not_saved)

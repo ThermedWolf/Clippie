@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lets the devices of friends show up in Android's share menu. FriendShortcuts adds them. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="io.github.thermedwolf.clippie.quick.SendToFriendActivity">
+        <data android:mimeType="*/*" />
+        <category android:name="io.github.thermedwolf.clippie.FRIEND" />
+    </share-target>
+</shortcuts>

@@ -51,7 +51,7 @@ object Notifications {
         }
         val notification = Notification.Builder(context, REQUEST_CHANNEL)
             .setSmallIcon(R.drawable.ic_copies)
-            .setContentTitle(context.getString(R.string.request_title, request.name))
+            .setContentTitle(context.getString(if (request.isFriend) R.string.friend_request_title else R.string.request_title, request.name))
             .setContentText(context.getString(R.string.request_open))
             .setContentIntent(open(context, MainActivity::class.java))
             .setAutoCancel(true)

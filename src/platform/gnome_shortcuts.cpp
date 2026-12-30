@@ -7,9 +7,12 @@
 
 namespace {
 
-QString gnomeModifier(const QString &modifier) {
+QStringList gnomeModifiers(const QStringList &modifiers) {
     static const QHash<QString, QString> names{{"CTRL", "Control"}, {"ALT", "Alt"}, {"SHIFT", "Shift"}, {"SUPER", "Super"}};
-    return names.value(modifier);
+    QStringList held;
+    for (const QString &modifier : modifiers)
+        held << names.value(modifier);
+    return held;
 }
 
 } // namespace
@@ -52,11 +55,15 @@ void GnomeShortcuts::applyKeys() {
     QMap<QString, QString> keys{{historyKey(), ShortcutKeys::gnomeKey(historyKey())}, {barKey(), ShortcutKeys::gnomeKey(barKey())}};
     for (int number = 1; number <= PasteShortcuts; ++number)
         keys.insert(QString::number(number), ShortcutKeys::gnomeDigit(number));
-    QStringList held;
-    for (const QString &modifier : modifiers())
-        held << gnomeModifier(modifier);
-    emit dragEnded(); // The extension starts again, and forgets a drag that is going on.
-    m_shell.start({{"modifiers", held},
+    QMap<QString, QString> shareKeys;
+    for (int number = 1; !shareModifiers().isEmpty() && number <= PasteShortcuts; ++number)
+        shareKeys.insert(shareName(number), ShortcutKeys::gnomeDigit(number));
+    // The extension starts again, and forgets held keys and a drag that is going on.
+    emit keysReleased();
+    emit dragEnded();
+    m_shell.start({{"modifiers", gnomeModifiers(modifiers())},
+                   {"shareModifiers", gnomeModifiers(shareModifiers())},
+                   {"shareShortcuts", QVariant::fromValue(shareKeys)},
                    {"shortcuts", QVariant::fromValue(keys)},
                    {"everyDrag", copiesEveryDrag()},
                    {"holdMs", HoldMs},
@@ -68,6 +75,9 @@ void GnomeShortcuts::applyArrows() {
 }
 
 void GnomeShortcuts::pressed(const QString &name, const QRect &target) {
+    for (int shared = 1; shared <= PasteShortcuts; ++shared)
+        if (name == shareName(shared))
+            emit shareRequested(shared - 1);
     const int number = name.toInt();
     if (number >= 1 && number <= PasteShortcuts)
         emit pasteRequested(number - 1, target);
@@ -80,6 +90,8 @@ void GnomeShortcuts::pressed(const QString &name, const QRect &target) {
 void GnomeShortcuts::follow(const QString &event, const QString &detail, const QRect &area) {
     if (event == QLatin1String("hold")) {
         emit keysHeld(area);
+    } else if (event == QLatin1String("share-hold")) {
+        emit shareKeysHeld(area);
     } else if (event == QLatin1String("release")) {
         emit keysReleased();
     } else if (event == QLatin1String("drag-start")) {

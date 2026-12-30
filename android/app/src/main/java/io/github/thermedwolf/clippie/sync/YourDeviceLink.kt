@@ -2,8 +2,8 @@ package io.github.thermedwolf.clippie.sync
 
 import java.net.InetAddress
 
-/** One of the user's devices: what is known about it, and what still has to go there. */
-internal class YourDeviceLink(val id: String, var name: String) {
+/** One of the user's devices, or that of a friend: what is known about it, and what still has to go there. */
+internal class YourDeviceLink(val id: String, var name: String, val isFriend: Boolean) {
     lateinit var sender: LargeCopySender
     lateinit var receiver: LargeCopyReceiver
     var look = DeviceLook()
@@ -33,7 +33,11 @@ internal class YourDeviceLink(val id: String, var name: String) {
 
     class WantedPassword(val sequence: Long, val since: Long)
 
-    val mayHavePrivate get() = sync && syncThere && sharesPrivate && connection != null
+    /** Whether it gets every copy. */
+    val syncs get() = !isFriend && sync && syncThere
+    val mayHavePrivate get() = syncs && sharesPrivate && connection != null
+    val isConnected get() = connection != null && toldSync
+    val asSender get() = CopySender(look, name.takeIf { isFriend })
     val hasUnconfirmed get() = unconfirmed.isNotEmpty()
     val hasWaiting get() = waiting.isNotEmpty()
 
@@ -75,19 +79,21 @@ internal class YourDeviceLink(val id: String, var name: String) {
 
     fun forgetWaiting() = waiting.clear()
 
-    fun toSaved() = SavedDevice(id, name, look, sync, sharesPrivate, takes, address, port)
+    fun toSaved() = SavedDevice(id, name, look, sync, sharesPrivate, takes, address, port, isFriend)
 
     fun toShown() = YourDevice(
         id, name, look,
         when {
-            connection == null || !toldSync -> DeviceStatus.NOT_CONNECTED
+            !isConnected -> DeviceStatus.NOT_CONNECTED
             syncThere -> DeviceStatus.CONNECTED
             else -> DeviceStatus.TURNED_OFF_THERE
         },
         sync, sharesPrivate, takesFiles = mayTake(LargeKind.FILES),
     )
 
-    fun mayTake(kind: String) = sync && syncThere && kind in takes
+    fun toShownFriend() = FriendsDevice(id, name, look, isConnected)
+
+    fun mayTake(kind: String) = syncs && kind in takes
 
     companion object {
         /** Copies made while a device is away that it still gets later. */

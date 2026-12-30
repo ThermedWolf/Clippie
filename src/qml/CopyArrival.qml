@@ -2,7 +2,7 @@ import QtQuick
 
 // Shows that a copy came from another device: a card with that device comes
 // out of the bar and then merges back into it. With the history open, it does
-// so at the side of the history.
+// so at the side of the history. For a friend's device the card also has its name.
 OverlayWindow {
     id: arrival
 
@@ -12,20 +12,23 @@ OverlayWindow {
     required property size panelSize
     // Next to the open history instead of the resting bar.
     property bool besideHistory: false
+    property string friendName: ""
     // How far the card is from the history when at rest.
     readonly property int besideGap: tokens.spaceMedium
     // The room this window needs at the side of the history.
-    readonly property int besideRoom: besideGap + tokens.arrivalWidth
+    readonly property int besideRoom: besideGap + tokens.arrivalNamedWidth
+    readonly property int cardWidth: friendName === "" ? tokens.arrivalWidth : Math.min(tokens.arrivalNamedWidth, picture.width + Math.ceil(nameSize.advanceWidth) + tokens.spaceMedium + 2 * tokens.spaceExtraLarge)
 
     // The card is about to be the bar again.
     signal merged
 
     // A next copy takes over the card where it is.
-    function arrive(kind: int, barSide: int, accent: string, beside: bool): void {
+    function arrive(kind: int, barSide: int, accent: string, friend: string, beside: bool): void {
         animation.stop();
         picture.kind = kind;
         picture.barSide = barSide;
         picture.accent = accent;
+        friendName = friend;
         besideHistory = beside;
         visible = true;
         animation.start();
@@ -43,6 +46,12 @@ OverlayWindow {
     aboveFullscreen: besideHistory
     edge: dock.side
 
+    TextMetrics {
+        id: nameSize
+        font: label.font
+        text: arrival.friendName
+    }
+
     Rectangle {
         id: card
         objectName: "arrivalCard"
@@ -57,7 +66,7 @@ OverlayWindow {
 
         x: arrival.besideHistory ? besideX() : arrival.dock.placeX(arrival.width, width, stripGap)
         y: arrival.besideHistory ? arrival.dock.placeY(arrival.height, arrival.panelSize.height, 0) + (arrival.panelSize.height - height) / 2 : arrival.dock.placeY(arrival.height, height, stripGap)
-        width: startWidth + (arrival.tokens.arrivalWidth - startWidth) * grown
+        width: startWidth + (arrival.cardWidth - startWidth) * grown
         height: startHeight + (arrival.tokens.arrivalHeight - startHeight) * grown
         radius: Math.min(arrival.tokens.radiusCard, width / 2, height / 2)
         color: Qt.tint(arrival.tokens.accent, Qt.alpha(arrival.tokens.surface, grown))
@@ -74,15 +83,34 @@ OverlayWindow {
             return Math.min(arrival.width - width, panelX + arrival.panelSize.width + distance);
         }
 
-        DevicePicture {
-            id: picture
-            objectName: "arrivalPicture"
+        Item {
             anchors.centerIn: parent
-            tokens: arrival.tokens
-            kind: DeviceKind.Unknown
-            lit: true
+            width: arrival.cardWidth - 2 * arrival.tokens.spaceExtraLarge
+            height: picture.height
             opacity: card.grown * card.grown
             scale: card.grown
+
+            DevicePicture {
+                id: picture
+                objectName: "arrivalPicture"
+                tokens: arrival.tokens
+                kind: DeviceKind.Unknown
+                lit: true
+            }
+            SettingsText {
+                id: label
+                objectName: "arrivalName"
+                anchors {
+                    left: picture.right
+                    leftMargin: arrival.tokens.spaceMedium
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
+                }
+                tokens: arrival.tokens
+                text: arrival.friendName
+                wrapMode: Text.NoWrap
+                elide: Text.ElideRight
+            }
         }
     }
 

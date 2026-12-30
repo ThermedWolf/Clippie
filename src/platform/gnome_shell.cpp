@@ -14,10 +14,12 @@
 #include <QScreen>
 #include <algorithm>
 
+#include "shortcut_keys.h"
+
 namespace {
 
 // Raise this together with the one in extension.js when the interface changes.
-constexpr uint Protocol = 1;
+constexpr uint Protocol = 3;
 constexpr auto Service = "io.github.thermedwolf.Clippie.Shell";
 // The extension runs inside GNOME Shell, so this name reaches it as well. Its own name is free
 // while the screen is locked, and another program could take that to receive copies.
@@ -49,6 +51,16 @@ constexpr CaughtKey CaughtKeys[]{
     {"Return", Qt::Key_Return},           {"KP_Enter", Qt::Key_Enter},
     {"Escape", Qt::Key_Escape},
 };
+
+constexpr int Digits = 9;
+
+// The one of these that the extension calls `name`, or 0.
+int digitNamed(const QString &name) {
+    for (int digit = 1; digit <= Digits; ++digit)
+        if (name == ShortcutKeys::gnomeDigit(digit))
+            return digit;
+    return 0;
+}
 
 // The extension tells a place as the size of the monitor and the area within it. Qt may
 // count the pixels of that screen in another way.
@@ -226,6 +238,11 @@ void GnomeShell::catchArrows(Qt::Edges arrows) {
     applyKeys();
 }
 
+void GnomeShell::setCatchesDigits(bool catches) {
+    m_catchesDigits = catches;
+    applyKeys();
+}
+
 void GnomeShell::giveKeyboardTo(QObject *window) {
     m_keyboardOwner = window;
     // Items only take keys in a window that has the focus.
@@ -246,6 +263,8 @@ void GnomeShell::applyKeys() {
     for (const CaughtKey &known : CaughtKeys)
         if (m_keyboardOwner || (known.direction && m_arrows.testFlag(known.direction)))
             keys << QLatin1String(known.name);
+    for (int digit = 1; m_keyboardOwner && m_catchesDigits && digit <= Digits; ++digit)
+        keys << ShortcutKeys::gnomeDigit(digit);
     if (!m_running || keys == m_caught)
         return;
     m_caught = keys;
@@ -254,17 +273,19 @@ void GnomeShell::applyKeys() {
 
 void GnomeShell::keyPressed(const QString &name) {
     const auto found = std::ranges::find_if(CaughtKeys, [&](const CaughtKey &known) { return name == QLatin1String(known.name); });
-    if (found == std::end(CaughtKeys))
+    const bool known = found != std::end(CaughtKeys);
+    const int digit = digitNamed(name);
+    if (!known && !digit)
         return;
     if (!m_keyboardOwner) {
-        if (found->direction)
+        if (known && found->direction)
             emit arrowPressed(found->direction);
         return;
     }
     // The first of these may close the window's part that takes keys.
     const QPointer<QObject> owner = m_keyboardOwner;
     for (const QEvent::Type type : {QEvent::KeyPress, QEvent::KeyRelease}) {
-        QKeyEvent event(type, found->key, Qt::NoModifier);
+        QKeyEvent event(type, known ? found->key : Qt::Key_0 + digit, Qt::NoModifier);
         if (owner)
             QCoreApplication::sendEvent(owner, &event);
     }

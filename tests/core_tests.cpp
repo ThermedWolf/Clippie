@@ -1032,6 +1032,62 @@ private slots:
         QCOMPARE(tracker.press('2', chord).action, Action::Paste);
     }
 
+    void digitsShareWithTheirOwnKeys() {
+        using Action = ChordTracker::Action;
+        const auto chord = ChordTracker::Ctrl | ChordTracker::Alt;
+        const auto shareChord = chord | ChordTracker::Shift;
+        ChordTracker tracker;
+        tracker.setKeys(chord, 'V', ChordTracker::DownKey, {'1'});
+        QVERIFY(!tracker.press('1', shareChord).swallow); // Nobody to share with yet.
+        QVERIFY(!tracker.isShareChord(shareChord) && !tracker.isShareChord({}));
+        tracker.setShareKeys(shareChord, {'3'});
+        QVERIFY(tracker.isShareChord(shareChord) && !tracker.isShareChord(chord) && !tracker.isChord(shareChord));
+        const auto shared = tracker.press('1', shareChord); // Only taken with the other keys.
+        QVERIFY(shared.swallow && shared.action == Action::Share);
+        QCOMPARE(tracker.press('1', shareChord).action, Action::None); // A repeat.
+        QVERIFY(tracker.release('1'));
+        QCOMPARE(tracker.press('1', shareChord).action, Action::Share);
+        QVERIFY(!tracker.press('3', shareChord).swallow);
+        QVERIFY(!tracker.press('V', shareChord).swallow);
+        QVERIFY(!tracker.press('2', shareChord | ChordTracker::AltGr).swallow);
+        QCOMPARE(tracker.press('2', chord).action, Action::Paste);
+    }
+
+    void theKeysForSharingAreNeverThoseForPasting() {
+        const QString path = m_directory.filePath("share.ini");
+        const QStringList usual{"CTRL", "ALT", "SHIFT"}, other{"SUPER", "CTRL", "ALT"};
+        {
+            Settings settings(path);
+            QCOMPARE(settings.shareModifiers(), usual);
+            settings.setShareModifiers({"ALT", "CTRL"}); // Those paste.
+            settings.setShareModifiers({"SHIFT"});
+            QCOMPARE(settings.shareModifiers(), usual);
+            settings.setModifiers(usual);
+            QCOMPARE(settings.shareModifiers(), other); // They made way.
+        }
+        {
+            Settings settings(path);
+            QCOMPARE(settings.modifiers(), usual);
+            QCOMPARE(settings.shareModifiers(), other);
+            settings.setShareModifiers({"SHIFT", "SUPER"});
+        }
+        QCOMPARE(Settings(path).shareModifiers(), QStringList({"SUPER", "SHIFT"}));
+
+        // Chosen in a Clippie that knew nothing of sharing.
+        QSettings(m_directory.filePath("older.ini"), QSettings::IniFormat).setValue("modifiers", usual);
+        QCOMPARE(Settings(m_directory.filePath("older.ini")).shareModifiers(), other);
+    }
+
+    void aQuestionWaitsForSharingToo() {
+        BarController bar;
+        bar.openShare();
+        bar.setQuestionWaiting(true);
+        QCOMPARE(bar.mode(), BarController::Share);
+        QVERIFY(!bar.browsing());
+        bar.close();
+        QCOMPARE(bar.mode(), BarController::Question);
+    }
+
     void hoverOpensAndLeavingCloses() {
         BarController bar(10);
         bar.setHovered(true);

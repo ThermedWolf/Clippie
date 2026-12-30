@@ -63,6 +63,10 @@ private:
         QVariant yours(int role) const {
             return sync->yours()->count() ? sync->yours()->data(sync->yours()->index(0), role) : QVariant();
         }
+        bool friendConnected() const {
+            const DeviceList &friends = *sync->friends();
+            return friends.count() && friends.data(friends.index(0), DeviceList::StatusRole).toInt() == DeviceList::Connected;
+        }
         bool connected() const { return yours(DeviceList::StatusRole) == QVariant(int(DeviceList::Connected)); }
         QStringList received() const {
             QStringList texts;
@@ -84,6 +88,18 @@ private:
         QTRY_VERIFY(a.sync->confirming());
         a.sync->confirmAdding();
         QTRY_VERIFY(a.connected() && b.connected());
+    }
+
+    static void befriend(Computer &a, Computer &b) {
+        a.sync->deviceFound(b.asFound());
+        a.sync->addFriend(b.sync->id());
+        QTRY_COMPARE(b.sync->requestName(), a.name);
+        QVERIFY(b.sync->pairingFriend());
+        b.sync->acceptRequest();
+        QTRY_VERIFY(a.sync->confirming());
+        QVERIFY(a.sync->pairingFriend());
+        a.sync->confirmAdding();
+        QTRY_VERIFY(a.friendConnected() && b.friendConnected());
     }
 
     // Speaks the protocol by hand, to do what a real Clippie never would.
@@ -562,25 +578,150 @@ private slots:
         QCOMPARE(orko.sync->yours()->count(), 0);
     }
 
+    void aFakeDeviceCannotAcceptItself_data() {
+        QTest::addColumn<QString>("question");
+        QTest::newRow("as one of the user's own") << "commit";
+        QTest::newRow("as a friend's") << "befriend";
+    }
     void aFakeDeviceCannotAcceptItself() {
+        QFETCH(QString, question);
         Computer orko("Orko");
         Attacker attacker;
-        attacker.onSecured = [](PeerConnection &connection) { connection.send(Attacker::hello()); };
-        attacker.onMessage = [](PeerConnection &connection, const QCborMap &message) {
-            if (message.value("type").toString() == "commit")
+        attacker.onSecured = [](PeerConnection &connection) {
+            QCborMap hello = Attacker::hello();
+            hello.insert(QStringLiteral("friends"), true);
+            connection.send(hello);
+        };
+        attacker.onMessage = [question](PeerConnection &connection, const QCborMap &message) {
+            if (message.value("type").toString() == question)
                 connection.send({{"type", "number"}, {"value", QByteArray(PairingCode::NumberSize, 'x')}});
             else if (message.value("type").toString() == "reveal")
                 connection.send({{"type", "accept"}});
         };
         orko.sync->deviceFound(attacker.asFound("Wiz"));
-        orko.sync->add(attacker.identity.id());
+        if (question == "befriend")
+            orko.sync->addFriend(attacker.identity.id());
+        else
+            orko.sync->add(attacker.identity.id());
         QTRY_VERIFY(orko.sync->confirming());
         orko.sync->share("private");
+        orko.sync->sendTo(attacker.identity.id(), "private");
         QTest::qWait(200);
-        QCOMPARE(orko.sync->yours()->count(), 0);
+        QCOMPARE(orko.sync->yours()->count() + orko.sync->friends()->count(), 0);
         QVERIFY(!attacker.messages.contains("copy"));
         orko.sync->cancelAdding();
+        QCOMPARE(orko.sync->yours()->count() + orko.sync->friends()->count(), 0);
+    }
+
+    // It would make this one of its own devices, and send it everything.
+    void anOlderClippieIsNotAskedToBeAFriend() {
+        Computer orko("Orko");
+        Attacker older;
+        older.onSecured = [](PeerConnection &connection) { connection.send(Attacker::hello()); };
+        orko.sync->deviceFound(older.asFound("Wiz"));
+        orko.sync->addFriend(older.identity.id());
+        QTRY_VERIFY(orko.sync->problem().contains("Wiz has an older Clippie"));
+        QVERIFY(orko.sync->askedId().isEmpty());
+        QTest::qWait(100);
+        QCOMPARE(older.messages, QStringList("hello"));
+    }
+
+    void aFriendGetsOnlyWhatIsSentToIt() {
+        Computer orko("Orko"), wiz("Wiz"), anna("Anna");
+        pair(orko, wiz);
+        befriend(orko, anna);
+        QCOMPARE(orko.sync->yours()->count() + anna.sync->friends()->count(), 2);
+        QCOMPARE(anna.sync->yours()->count(), 0);
+        QSignalSpy secrets(anna.sync.get(), &DeviceSync::privateCopyReceived), own(wiz.sync.get(), &DeviceSync::privateCopyReceived);
+        QSignalSpy missed(orko.sync.get(), &DeviceSync::friendMissedCopy);
+        QTemporaryDir folder;
+        const ClipFiles files = *ClipFiles::fromPaths({makeFile(folder, "a.txt", "a")});
+        const QByteArray first = Pictures::plain(5, 5), second = Pictures::plain(6, 6);
+        const QString id = anna.sync->id();
+
+        orko.sync->share("for my own devices");
+        orko.sync->shareImage(first);
+        orko.sync->shareFiles(files);
+        orko.sync->sharePrivate("hunter2");
+        anna.sync->share("not from Anna either");
+        QTRY_VERIFY(wiz.copies->count() == 1 && wiz.images->count() == 1 && wiz.files->count() == 1 && own.count() == 1);
+        orko.sync->sendTo(id, "for Anna");
+        QTRY_COMPARE(anna.received(), QStringList("for Anna"));
+        QCOMPARE(anna.copies->at(0).at(1).toBool(), false);
+        QCOMPARE(anna.copies->at(0).at(5).toString(), QStringLiteral("Orko")); // Who sent it.
+        QCOMPARE(wiz.copies->at(0).at(5).toString(), QString());
+        orko.sync->sendImageTo(id, second);
+        QTRY_COMPARE(anna.images->count(), 1);
+        QCOMPARE(anna.images->at(0).at(0).value<ClipImage>().png, second);
+        QCOMPARE(anna.shown->at(0).at(3).toString(), QStringLiteral("Orko"));
+        orko.sync->sendFilesTo(id, files);
+        QTRY_COMPARE(anna.files->count(), 1);
+        orko.sync->sendPrivateTo(id, "hunter3");
+        QTRY_COMPARE(secrets.count(), 1);
+        QCOMPARE(secrets.at(0).at(0).toString(), QStringLiteral("hunter3"));
+        QCOMPARE(secrets.at(0).at(4).toString(), QStringLiteral("Orko"));
+
+        // The user's own device is none of a friend's.
+        orko.sync->sendTo(wiz.sync->id(), "a mistake");
+        QTest::qWait(3200); // Longer than a private copy is on offer.
+        QCOMPARE(wiz.copies->count() + wiz.images->count() + wiz.files->count() + own.count(), 4);
+        QCOMPARE(orko.copies->count() + missed.count(), 0);
+    }
+
+    void aFriendIsRememberedAndWhatWasSentWaits() {
+        Computer orko("Orko"), anna("Anna");
+        befriend(orko, anna);
+        QFile file(orko.folder.filePath("devices.ini"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray saved = file.readAll();
+        // An older Clippie takes a group with only an id for one of the user's own devices.
+        QVERIFY(saved.contains("[friend-" + anna.sync->id().toLatin1()) && !saved.contains("[" + anna.sync->id().toLatin1()));
+        orko.stop();
+        orko.start();
+        QCOMPARE(orko.sync->friends()->count(), 1);
         QCOMPARE(orko.sync->yours()->count(), 0);
+
+        anna.stop();
+        const QString id = orko.sync->friends()->data(orko.sync->friends()->index(0), DeviceList::DeviceIdRole).toString();
+        QSignalSpy missed(orko.sync.get(), &DeviceSync::friendMissedCopy);
+        QTemporaryDir folder;
+        orko.sync->sendPrivateTo(id, "hunter2");
+        orko.sync->sendFilesTo(id, *ClipFiles::fromPaths({makeFile(folder, "a.txt", "a")}));
+        QCOMPARE(missed.count(), 2); // These do not wait.
+        orko.sync->sendTo(id, "for later");
+        orko.sync->sendImageTo(id, Pictures::plain(5, 5));
+        orko.sync->share("not for Anna");
+        orko.sync->forgetFiles(); // As when the user does not share files with own devices.
+        anna.start();
+        QSignalSpy secrets(anna.sync.get(), &DeviceSync::privateCopyReceived);
+        orko.sync->deviceFound(anna.asFound());
+        QTRY_VERIFY_WITH_TIMEOUT(anna.copies->count() == 1 && anna.images->count() == 1, ReturnMs);
+        QCOMPARE(anna.received(), QStringList("for later"));
+        QVERIFY(anna.copies->at(0).at(1).toBool() && anna.images->at(0).at(1).toBool());
+        QCOMPARE(anna.shown->count(), 1); // Nobody would notice it otherwise.
+        QCOMPARE(anna.files->count() + secrets.count(), 0);
+
+        anna.sync->remove(orko.sync->id());
+        QTRY_COMPARE(orko.sync->friends()->count(), 0);
+    }
+
+    // What the user copies next is nothing the friend's device gets.
+    void aNewerCopyHereDoesNotHoldUpWhatAFriendGets() {
+        Computer orko("Orko"), anna("Anna");
+        befriend(orko, anna);
+        const QByteArray large = Pictures::noise(900, 900, 5);
+        QVERIFY(large.size() > 2 * LargeCopySender::PartBytes);
+        orko.sync->sendImageTo(anna.sync->id(), large);
+        orko.sync->sendImageTo(anna.sync->id(), Pictures::plain(5, 5));
+        orko.sync->share("copied here");
+        orko.sync->forgetPrivateCopy();
+        QTRY_COMPARE(anna.images->count(), 2);
+        QVERIFY(!anna.images->at(0).at(1).toBool() && !anna.images->at(1).at(1).toBool());
+        orko.sync->sendPrivateTo(anna.sync->id(), "hunter2");
+        QSignalSpy secrets(anna.sync.get(), &DeviceSync::privateCopyReceived);
+        orko.sync->share("copied here too");
+        QTRY_COMPARE(secrets.count(), 1);
+        QCOMPARE(anna.copies->count(), 0);
     }
 
     void fakePacketsDoNotChangeWhatIsSaved() {

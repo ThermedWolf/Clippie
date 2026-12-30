@@ -72,10 +72,12 @@ QString plainArrow(const QString &arrow) {
     return QStringLiteral("plain ") + arrow;
 }
 
-bool isOurKey(const QString &key, const QStringList &openingKeys) {
-    if (key == QLatin1String(Shortcuts::DragKey) || openingKeys.contains(key))
-        return true;
+bool isDigit(const QString &key) {
     return key.size() == 1 && key.at(0) >= u'1' && key.at(0) <= u'9';
+}
+
+bool isOurKey(const QString &key, const QStringList &openingKeys) {
+    return key == QLatin1String(Shortcuts::DragKey) || openingKeys.contains(key) || isDigit(key);
 }
 
 // Missing arrow keys are no problem worth reporting: the bar works without them.
@@ -167,9 +169,10 @@ void HyprlandShortcuts::applyArrows() {
 }
 
 QStringList HyprlandShortcuts::takenKeys(const QByteArray &bindsJson, const QStringList &modifiers,
-                                         const QStringList &openingKeys) {
+                                         const QStringList &openingKeys, const QStringList &shareModifiers) {
     QStringList taken;
     const int mask = modifierMask(modifiers);
+    const int shareMask = modifierMask(shareModifiers);
     const QJsonArray binds = QJsonDocument::fromJson(bindsJson).array();
     for (const auto &value : binds) {
         const QJsonObject bind = value.toObject();
@@ -182,6 +185,8 @@ QStringList HyprlandShortcuts::takenKeys(const QByteArray &bindsJson, const QStr
             continue;
         if (held == mask && isOurKey(key, openingKeys))
             taken << key;
+        else if (shareMask != 0 && held == shareMask && isDigit(key))
+            taken << shareName(key.toInt());
         else if (held == 0 && isArrow(key))
             taken << plainArrow(key);
     }
@@ -212,12 +217,18 @@ void HyprlandShortcuts::handleMessage(const QByteArray &message) {
         emit barRequested();
     } else if (name == "hold" && words.size() == 5) {
         emit keysHeld(areaIn(words));
+    } else if (name == "share-hold" && words.size() == 5) {
+        emit shareKeysHeld(areaIn(words));
     } else if (name == "release") {
         emit keysReleased();
     } else if (name == "paste" && words.size() == 6) {
         const int number = words.at(1).toInt();
         if (number >= 1 && number <= PasteShortcuts)
             emit pasteRequested(number - 1, areaIn(words));
+    } else if (name == "share" && words.size() == 2) {
+        const int number = words.at(1).toInt();
+        if (number >= 1 && number <= PasteShortcuts)
+            emit shareRequested(number - 1);
     } else if (name == "arrow" && words.size() == 2) {
         for (const Arrow &arrow : Arrows)
             if (words.at(1) == arrow.name)
@@ -247,7 +258,7 @@ void HyprlandShortcuts::addShortcuts() {
     m_adding = true;
     emit dragEnded(); // The new script knows nothing of a drag that is going on.
     Hyprctl::run(this, m_hyprctl, {"-j", "binds"}, [this](bool listed, const QByteArray &output) {
-        const QStringList taken = takenKeys(output, modifiers(), {historyKey(), barKey()});
+        const QStringList taken = takenKeys(output, modifiers(), {historyKey(), barKey()}, shareModifiers());
         Hyprctl::run(this, m_hyprctl, {"eval", startScript(taken)}, [this, listed, taken](bool added, const QByteArray &) {
             m_added = m_added || added;
             finishAdding(listed && added, taken);
@@ -263,13 +274,14 @@ QString HyprlandShortcuts::startScript(const QStringList &taken) const {
         return QStringLiteral("{ name = \"%1\", key = \"%2\" }").arg(name, ShortcutKeys::hyprlandKey(name));
     };
     return sessionScript()
-         + QStringLiteral("\nclippie.start({ modifiers = { %1 }, history = %2, bar = %3, taken = { %4}, every_drag = %5, terminals = { %6 }, pid = %7, "
+         + QStringLiteral("\nclippie.start({ modifiers = { %1 }, share = {%11}, history = %2, bar = %3, taken = { %4}, every_drag = %5, terminals = { %6 }, pid = %7, "
                             "hold_ms = %8, pointer_slack = %9, pointer_check_ms = %10 })")
                .arg(quotedList(modifiers()), openingKey(historyKey()), openingKey(barKey()), takenTable,
                     copiesEveryDrag() ? "true" : "false", quotedList(TerminalNames::all()),
                     QString::number(QCoreApplication::applicationPid()), QString::number(HoldMs))
                .arg(HoldPointerSlack)
-               .arg(HoldPointerCheckMs);
+               .arg(HoldPointerCheckMs)
+               .arg(quotedList(shareModifiers()));
 }
 
 void HyprlandShortcuts::finishAdding(bool added, const QStringList &taken) {

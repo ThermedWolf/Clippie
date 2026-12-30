@@ -38,7 +38,7 @@ void BarController::setClipCount(int count) {
 
 void BarController::setQuestionWaiting(bool waiting) {
     m_questionWaiting = waiting;
-    if (waiting && !browsing())
+    if (waiting && !browsing() && m_mode != Share)
         setMode(Question);
     else if (!waiting && m_mode == Question)
         setMode(Strip);
@@ -80,6 +80,11 @@ void BarController::toggleHistory() {
     }
     select(0);
     setMode(Row);
+}
+
+void BarController::openShare() {
+    m_collapse.stop();
+    setMode(Share);
 }
 
 void BarController::close() {

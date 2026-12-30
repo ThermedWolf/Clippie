@@ -1,5 +1,6 @@
 package io.github.thermedwolf.clippie.sync
 
+import io.github.thermedwolf.clippie.copies.Png
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -10,6 +11,7 @@ import java.net.ServerSocket
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 class DeviceSyncTest {
     private val open = mutableListOf<AutoCloseable>()
@@ -183,6 +185,92 @@ class DeviceSyncTest {
     }
 
     @Test
+    fun aFriendGetsOnlyWhatIsSentToIt() {
+        val mine = phone("Mine")
+        val friend = phone("Sam")
+        val own = phone("My tablet")
+        pair(mine, friend, isFriend = true)
+        assertTrue(mine.state.yours.isEmpty() && friend.state.yours.isEmpty())
+        assertTrue(mine.savedKeys.none(DeviceIdentity::isId)) // An older Clippie would send it everything.
+        pairBesides(mine, own)
+        mine.sync.share("a text")
+        mine.sync.shareImage(Png.noise(4, 4, seed = 1))
+        mine.sync.shareFiles(mine.outgoing("a.txt" to byteArrayOf(1)))
+        mine.sync.sharePrivate("a password")
+        eventually("my own device has everything") {
+            own.copies.size == 1 && own.images.size + own.lateImages.size == 1 && own.files.size + own.lateFiles.size == 1 && own.privateCopies.size == 1
+        }
+        mine.sync.sendTo(friend.sync.id, "for Sam")
+        mine.sync.sendPrivateTo(friend.sync.id, "a password for Sam")
+        eventually("the friend has its copies") { friend.copies == listOf("for Sam") && friend.privateCopies == listOf("a password for Sam") }
+        aMoment()
+        assertTrue(friend.images.isEmpty() && friend.lateImages.isEmpty() && friend.files.isEmpty() && friend.lateFiles.isEmpty())
+        assertEquals(listOf("a text"), own.copies)
+        assertEquals(listOf("a password"), own.privateCopies)
+        assertEquals(setOf<String?>("Mine"), friend.senders.map { it.friendName }.toSet())
+        assertEquals(setOf<String?>(null), own.senders.map { it.friendName }.toSet())
+    }
+
+    private fun pairBesides(mine: TestPhone, own: TestPhone) {
+        ask(mine, own)
+        own.sync.acceptRequest(own.state.request!!.code)
+        eventually("it is accepted") { mine.state.asked?.isConfirming == true }
+        mine.sync.confirmAdding()
+        eventually("both are connected") { mine.isConnected && own.isConnected }
+    }
+
+    @Test
+    fun aFriendWhoIsAwayGetsTextsAndImagesLater() {
+        val mine = phone("Mine")
+        val friend = phone("Sam")
+        pair(mine, friend, isFriend = true)
+        mine.restart()
+        eventually("they find each other again") { mine.hasFriend }
+        friend.sync.setActive(false)
+        eventually("the friend is away") { !mine.hasFriend }
+        val png = Png.noise(5, 5, seed = 2)
+        mine.sync.sendTo(friend.sync.id, "for later")
+        mine.sync.sendImageTo(friend.sync.id, png)
+        mine.sync.sendFilesTo(friend.sync.id, mine.outgoing("a.txt" to byteArrayOf(1)))
+        mine.sync.sendPrivateTo(friend.sync.id, "a password")
+        eventually("I hear what cannot wait") { mine.missedByFriends == listOf("Sam", "Sam") }
+        eventually("the file for sending is gone") { mine.outgoingFolders == 0 }
+        friend.sync.setActive(true)
+        eventually("the friend listens again") { friend.sync.port != 0 }
+        mine.sync.deviceFound(friend.asFound())
+        eventually("the rest arrives") { friend.lateCopies == listOf("for later") && friend.lateImages.singleOrNull().contentEquals(png) }
+        assertTrue(friend.privateCopies.isEmpty() && friend.files.isEmpty())
+    }
+
+    @Test
+    fun doesNotAskAnOlderClippieToBeAFriend() {
+        val mine = phone("Mine")
+        val port = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        val old = newIdentity()
+        val loop = SyncLoop()
+        val heard = CopyOnWriteArrayList<String?>()
+        thread(isDaemon = true) {
+            val socket = port.accept()
+            loop.run {
+                PeerConnection.accept(old, loop, object : PeerConnection.Listener {
+                    override fun secured(connection: PeerConnection) =
+                        connection.send(messageOf(Type.HELLO, null, Field.VERSION to 1L, Field.KNOWN to false, Field.NAME to "Old"))
+                    override fun received(connection: PeerConnection, message: Message) {
+                        heard += message.type
+                    }
+                    override fun closed(connection: PeerConnection) = Unit
+                }, socket)
+            }
+        }
+        mine.sync.deviceFound(FoundDevice(old.id, "Old", port.localPort, InetAddress.getLoopbackAddress(), DeviceLook()))
+        mine.sync.add(old.id, isFriend = true)
+        eventually("it says why not") { mine.state.problem == SyncProblem(SyncProblem.Kind.TOO_OLD, "Old") }
+        assertTrue(mine.state.asked == null && heard.all { it == Type.HELLO })
+        loop.close()
+        port.close()
+    }
+
+    @Test
     fun ignoresAStrangerWhoClaimsToBeKnown() {
         val victim = phone("Victim")
         val attacker = Attacker { message ->
@@ -230,7 +318,7 @@ class DeviceSyncTest {
         assertEquals("Victim", helloTo(victim)[Field.NAME])
         pair(victim, own) // Keeps it on the network.
         victim.sync.setDiscoverable(false)
-        assertEquals(setOf(Field.TYPE, Field.VERSION, Field.KNOWN), helloTo(victim).keys)
+        assertEquals(setOf(Field.TYPE, Field.VERSION, Field.KNOWN, Field.FRIENDS), helloTo(victim).keys)
     }
 
     private fun helloTo(victim: TestPhone) = Attacker {}.call(victim).hello.get(5, TimeUnit.SECONDS)

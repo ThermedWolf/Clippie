@@ -1,14 +1,14 @@
 package io.github.thermedwolf.clippie.sync
 
 /**
- * Makes another device the user's own. It is accepted there and confirmed here:
+ * Makes another device the user's own, or adds that of a friend. It is accepted there and confirmed here:
  * each side has to see that the codes match, or a stranger could pose as the other.
  * Used on the loop only.
  */
 internal class Pairing(private val loop: SyncLoop, private val ownId: String, private val owner: Owner) {
     interface Owner {
         fun pairingChanged()
-        fun paired(connection: PeerConnection, name: String)
+        fun paired(connection: PeerConnection, name: String, isFriend: Boolean)
         fun pairingFailed(problem: SyncProblem)
     }
 
@@ -18,6 +18,7 @@ internal class Pairing(private val loop: SyncLoop, private val ownId: String, pr
         val name: String,
         val look: DeviceLook,
         val isAsking: Boolean,
+        val isFriend: Boolean,
         /** Of the asking device's number. */
         val commitment: ByteArray = ByteArray(0),
     ) {
@@ -33,10 +34,10 @@ internal class Pairing(private val loop: SyncLoop, private val ownId: String, pr
     private var lastRefusal: Long? = null
 
     val asked: AskedDevice?
-        get() = session?.takeIf { it.isAsking }?.let { AskedDevice(it.id, it.name, it.look, it.code, isConfirming = it.agreedThere) }
+        get() = session?.takeIf { it.isAsking }?.let { AskedDevice(it.id, it.name, it.look, it.code, isConfirming = it.agreedThere, it.isFriend) }
 
     val request: PairingRequest?
-        get() = session?.takeIf { !it.isAsking && !it.agreedHere && it.code.isNotEmpty() }?.let { PairingRequest(it.name, it.code) }
+        get() = session?.takeIf { !it.isAsking && !it.agreedHere && it.code.isNotEmpty() }?.let { PairingRequest(it.name, it.code, it.isFriend) }
 
     fun uses(connection: PeerConnection) = session?.connection === connection
 
@@ -44,21 +45,25 @@ internal class Pairing(private val loop: SyncLoop, private val ownId: String, pr
     fun isWrongDevice(connection: PeerConnection) =
         session?.let { it.connection === connection && it.isAsking && it.id != connection.peerId } ?: false
 
-    fun ask(device: FoundDevice, connect: () -> PeerConnection) {
+    fun ask(device: FoundDevice, isFriend: Boolean, connect: () -> PeerConnection) {
         if (session != null)
             end() // What the user asks for goes before a stranger's question.
-        session = Session(connect(), device.id, device.name, device.look, isAsking = true)
+        session = Session(connect(), device.id, device.name, device.look, isAsking = true, isFriend)
         restartLimit()
         owner.pairingChanged()
     }
 
-    /** The asked device said hello. */
-    fun commitTo(connection: PeerConnection) {
+    /** The asked device said hello, and with it whether it knows friends' devices. */
+    fun commitTo(connection: PeerConnection, knowsFriends: Boolean) {
         val current = session ?: return
         if (current.connection !== connection || !current.isAsking || current.hasCommitted)
             return
+        if (current.isFriend && !knowsFriends) {
+            end(SyncProblem.Kind.TOO_OLD)
+            return
+        }
         current.hasCommitted = true
-        connection.send(messageOf(Type.COMMIT, PairingCode.commitment(current.number)))
+        connection.send(messageOf(if (current.isFriend) Type.BEFRIEND else Type.COMMIT, PairingCode.commitment(current.number)))
     }
 
     /** [name] is what a stranger calls itself; empty when it may not ask. */
@@ -67,7 +72,8 @@ internal class Pairing(private val loop: SyncLoop, private val ownId: String, pr
         // A commitment is a hash, which has the same size as the numbers.
         val value = (message[Field.VALUE] as? ByteArray)?.takeIf { it.size == PairingCode.NUMBER_SIZE }
         when (message.type) {
-            Type.COMMIT if value != null && current == null && !connection.isOutgoing -> answer(connection, value, name)
+            Type.COMMIT if value != null && current == null && !connection.isOutgoing -> answer(connection, value, name, isFriend = false)
+            Type.BEFRIEND if value != null && current == null && !connection.isOutgoing -> answer(connection, value, name, isFriend = true)
             Type.NUMBER if value != null && current != null && current.hasCommitted && current.code.isEmpty() ->
                 reveal(current, value)
             Type.REVEAL if value != null && current != null && !current.isAsking && current.code.isEmpty() ->
@@ -84,13 +90,13 @@ internal class Pairing(private val loop: SyncLoop, private val ownId: String, pr
         }
     }
 
-    private fun answer(connection: PeerConnection, commitment: ByteArray, name: String) {
+    private fun answer(connection: PeerConnection, commitment: ByteArray, name: String, isFriend: Boolean) {
         if (session != null || isResting() || name.isEmpty()) {
             connection.send(messageOf(Type.DECLINE))
             connection.finish()
             return
         }
-        val asking = Session(connection, connection.peerId, name, DeviceLook(connection.kind), isAsking = false, commitment)
+        val asking = Session(connection, connection.peerId, name, DeviceLook(connection.kind), isAsking = false, isFriend, commitment)
         session = asking
         restartLimit(REVEAL_LIMIT_MS)
         connection.send(messageOf(Type.NUMBER, asking.number))
@@ -157,7 +163,7 @@ internal class Pairing(private val loop: SyncLoop, private val ownId: String, pr
             return
         session = null
         limit?.cancel()
-        owner.paired(current.connection, current.name)
+        owner.paired(current.connection, current.name, current.isFriend)
     }
 
     fun connectionClosed(connection: PeerConnection) {

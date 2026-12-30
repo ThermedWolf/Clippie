@@ -12,6 +12,7 @@
 #include "bar_controller.h"
 #include "clipboard_monitor.h"
 #include "device_sync.h"
+#include "share_picker.h"
 #include "fake_github.h"
 #include "firewall.h"
 #include "history_model.h"
@@ -56,6 +57,7 @@ struct Bar {
     Autostart autostart{directory.filePath("autostart"), "/usr/bin/clippie"};
 #endif
     DeviceSync devices{{directory.path(), "Orko", 0, false}};
+    std::unique_ptr<SharePicker> sharePicker;
     // Agreeing runs "false", so it always fails here.
     Firewall firewall{47653, directory.path(), "false"};
     FakeGitHub github{"v2.0.0", "clippie" + Updater::fileSuffix(), "new"};
@@ -70,6 +72,7 @@ struct Bar {
         for (int i = 1; i <= clips; ++i)
             store.add(QStringLiteral("clip %1").arg(i));
         history = std::make_unique<HistoryModel>(store);
+        sharePicker = std::make_unique<SharePicker>(*history, devices, 100);
         controller.setClipCount(history->count());
         QObject::connect(history.get(), &HistoryModel::countChanged, &controller,
                          [this] { controller.setClipCount(history->count()); });
@@ -88,6 +91,7 @@ struct Bar {
             {"settings", QVariant::fromValue(&settings)},
             {"autostart", QVariant::fromValue(&autostart)},
             {"devices", QVariant::fromValue(&devices)},
+            {"sharePicker", QVariant::fromValue(sharePicker.get())},
             {"firewall", QVariant::fromValue(&firewall)},
             {"updater", QVariant::fromValue(&updater)},
         });
@@ -388,7 +392,7 @@ private slots:
 
         auto *arrival = bar.window->findChild<OverlayWindow *>("copyArrival");
         QCOMPARE(arrival->edge(), side);
-        emit bar.devices.copyReceived("from the phone", false, DeviceKind::Phone, side, QString());
+        emit bar.devices.copyReceived("from the phone", false, DeviceKind::Phone, side, QString(), QString());
         auto *card = arrival->findChild<QQuickItem *>("arrivalCard");
         QTRY_COMPARE(card->size(), QSizeF(72, 48));
         QVERIFY(QRectF({}, arrival->size()).contains(QRectF(card->position(), card->size())));
@@ -531,7 +535,7 @@ private slots:
         Bar bar(1);
         auto *arrival = bar.window->findChild<OverlayWindow *>("copyArrival");
         QVERIFY(arrival && !arrival->isVisible() && arrival->ignoresPointer());
-        emit bar.devices.copyReceived("from the phone", false, DeviceKind::Phone, Qt::LeftEdge, "#E85D9E");
+        emit bar.devices.copyReceived("from the phone", false, DeviceKind::Phone, Qt::LeftEdge, "#E85D9E", QString());
         QVERIFY(arrival->isVisible());
         auto *picture = arrival->findChild<QQuickItem *>("arrivalPicture");
         QCOMPARE(picture->property("kind").toInt(), int(DeviceKind::Phone));
@@ -550,14 +554,24 @@ private slots:
         QCOMPARE(resized.count(), 0);
         QTRY_COMPARE(bar.window->inputArea().width(), 120);
 
-        emit bar.devices.privateCopyReceived("secret", DeviceKind::Laptop, Qt::TopEdge, QString());
+        emit bar.devices.privateCopyReceived("secret", DeviceKind::Laptop, Qt::TopEdge, QString(), QString());
         QVERIFY(arrival->isVisible());
         QCOMPARE(picture->property("kind").toInt(), int(DeviceKind::Laptop));
         // An older Clippie tells no color, so it gets the one of this device.
         QCOMPARE(pictureBar->property("color").value<QColor>(), bar.theme.accent());
         bar.controller.toggleHistory();
         QVERIFY(!arrival->isVisible()); // The bar it came out of is gone.
-        QCOMPARE(bar.warnings, QStringList());
+        bar.controller.close();
+
+        // Of a friend's device the name matters, also for a copy that waited.
+        emit bar.devices.copyReceived("from a friend", true, DeviceKind::Laptop, Qt::TopEdge, QString(), "Sam's laptop");
+        QVERIFY(arrival->isVisible());
+        QCOMPARE(arrival->findChild<QQuickItem *>("arrivalName")->property("text").toString(), QStringLiteral("Sam's laptop"));
+        QTRY_VERIFY(card->width() > 72 && card->width() <= 240);
+        QTRY_VERIFY(!arrival->isVisible());
+        emit bar.devices.copyReceived("from the phone", false, DeviceKind::Phone, Qt::TopEdge, QString(), QString());
+        QTRY_COMPARE(card->width(), 72.0);
+        QCOMPARE(bar.warnings.join(u' '), QString());
     }
 
     void aCopyFromAnotherDeviceSlidesIntoTheOpenHistory_data() { everySideHasItsOwnLayout_data(); }
@@ -571,7 +585,7 @@ private slots:
         auto *card = arrival->findChild<QQuickItem *>("arrivalCard");
         auto *panel = bar.item("panel");
         QTRY_COMPARE(panel->size(), QSizeF(bar.window->inputArea().size()));
-        emit bar.devices.copyReceived("from the phone", false, DeviceKind::Phone, side, QString());
+        emit bar.devices.copyReceived("from the phone", false, DeviceKind::Phone, side, QString(), QString());
         QVERIFY(arrival->isVisible());
 
         // Both windows are docked in the middle of the same edge.
@@ -607,7 +621,7 @@ private slots:
         QTRY_VERIFY(!arrival->isVisible());
         QVERIFY(bar.controller.browsing());
 
-        emit bar.devices.largeCopyArrived(DeviceKind::Phone, side, QString()); // An image.
+        emit bar.devices.largeCopyArrived(DeviceKind::Phone, side, QString(), QString()); // An image.
         QVERIFY(arrival->isVisible());
         bar.controller.close();
         QVERIFY(!arrival->isVisible());
@@ -617,16 +631,59 @@ private slots:
     void onlyACopyThatCanBePastedIsAnnounced() {
         Bar bar(1);
         auto *arrival = bar.window->findChild<OverlayWindow *>("copyArrival");
-        emit bar.devices.copyReceived("missed while away", true, DeviceKind::Phone, Qt::TopEdge, QString());
+        emit bar.devices.copyReceived("missed while away", true, DeviceKind::Phone, Qt::TopEdge, QString(), QString());
         bar.clipboard.setPaused(true);
-        emit bar.devices.copyReceived("while paused", false, DeviceKind::Phone, Qt::TopEdge, QString());
+        emit bar.devices.copyReceived("while paused", false, DeviceKind::Phone, Qt::TopEdge, QString(), QString());
         bar.clipboard.setPaused(false);
         bar.settings.setAnimateCopy(false);
-        emit bar.devices.copyReceived("without animations", false, DeviceKind::Phone, Qt::TopEdge, QString());
+        emit bar.devices.copyReceived("without animations", false, DeviceKind::Phone, Qt::TopEdge, QString(), QString());
         QVERIFY(!arrival->isVisible());
         bar.settings.setAnimateCopy(true);
-        emit bar.devices.copyReceived("from an unknown device", false, DeviceKind::Unknown, Qt::TopEdge, QString());
+        emit bar.devices.copyReceived("from an unknown device", false, DeviceKind::Unknown, Qt::TopEdge, QString(), QString());
         QVERIFY(arrival->isVisible());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void addsAFriendsDeviceInTheSettings() {
+        QTemporaryDir folder;
+        DeviceSync friendly({folder.path(), "Friend", 0, false, DeviceKind::Laptop});
+        Bar bar(1);
+        for (DeviceSync *device : {&bar.devices, &friendly})
+            device->setDiscoverable(true);
+        bar.controller.openSettings();
+        QQuickWindow *settings = bar.settingsWindow();
+        settings->resize(600, 2000);
+        QVERIFY(QTest::qWaitForWindowExposed(settings));
+        openTab(settings, "tab-devices");
+        const auto find = [&](const char *name) { return findVisual(settings->contentItem(), name); };
+        QVERIFY(find("friendsText")->property("text").toString().startsWith("None yet"));
+        bar.devices.deviceFound({friendly.id(), "Friend", QHostAddress::LocalHost, friendly.port()});
+        QTRY_VERIFY(find("nearby-Friend") && find("nearbyAdd")->width() > 0);
+        QTest::qWait(50);
+        Bar::click(settings, find("nearbyAdd"));
+        QTRY_VERIFY(find("nearbyFriend")->isVisible() && find("nearbyFriend")->width() > 0);
+        QTest::qWait(50);
+        Bar::click(settings, find("nearbyFriend"));
+        QTRY_COMPARE(friendly.requestName(), QStringLiteral("Orko"));
+        QVERIFY(friendly.pairingFriend());
+        friendly.acceptRequest();
+        QTRY_VERIFY(bar.devices.confirming());
+        bar.devices.confirmAdding();
+        QTRY_VERIFY(find("friend-Friend") && find("friendStatus")->property("text").toString() == "Connected");
+        QCOMPARE(bar.devices.yours()->count(), 0);
+        QVERIFY(find("friendsText")->property("text").toString().contains("Ctrl+Alt+Shift"));
+
+        auto *hints = bar.window->findChild<OverlayWindow *>("keyHints");
+        emit bar.shortcuts.keysHeld({});
+        QVERIFY(findVisual(hints->contentItem(), "hintShare")->isVisible());
+        emit bar.shortcuts.keysReleased();
+
+        QTest::qWait(50);
+        Bar::click(settings, find("friendRemove"));
+        QCOMPARE(bar.devices.friends()->count(), 1); // It asks first.
+        QTest::qWait(50);
+        Bar::click(settings, find("friendRemove"));
+        QCOMPARE(bar.devices.friends()->count(), 0);
         QCOMPARE(bar.warnings, QStringList());
     }
 
@@ -643,6 +700,7 @@ private slots:
         QVERIFY(!find("hint-2") && !find("hint-6")); // One is used elsewhere, the other does not fit.
         QCOMPARE(find("hintOlder")->property("key").toString(), QStringLiteral("6–7"));
         QVERIFY(find("hintDrag")->isVisible() && !find("hintHistory")->isVisible());
+        QVERIFY(!find("hintShare")->isVisible()); // Nobody to share with.
         QTRY_COMPARE(find("hintsPanel")->opacity(), 1.0);
         QVERIFY(find("hintsPanel")->x() >= 0);
         bar.history->add("just arrived");
@@ -659,6 +717,43 @@ private slots:
         bar.controller.close();
         bar.settings.setShowHints(false);
         emit bar.shortcuts.keysHeld({});
+        QVERIFY(!hints->isVisible());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void holdingTheShareKeysShowsWhatCanBeShared() {
+        Bar bar(7);
+        bar.shortcuts.take({"1", Shortcuts::shareName(2)});
+        auto *hints = bar.window->findChild<OverlayWindow *>("keyHints");
+        const auto find = [&](const char *name) { return findVisual(hints->contentItem(), name); };
+        emit bar.shortcuts.shareKeysHeld({});
+        QVERIFY(hints->isVisible() && find("hintSharing")->isVisible());
+        QVERIFY(find("hint-1") && !find("hint-2")); // Only what is taken for sharing counts here.
+        QCOMPARE(find("hintOlder")->property("key").toString(), QStringLiteral("6–7"));
+        for (const char *other : {"hintBar", "hintHistory", "hintDrag", "hintShare"})
+            QVERIFY(!find(other)->isVisible());
+        emit bar.shortcuts.keysReleased();
+        QTRY_VERIFY(!hints->isVisible());
+
+        emit bar.shortcuts.shareKeysHeld({});
+        emit bar.shortcuts.shareRequested(8); // No such copy, and nobody tells of the keys any more.
+        QTRY_VERIFY(!hints->isVisible());
+
+        // The usual keys show the usual pop-up again.
+        emit bar.shortcuts.shareKeysHeld({});
+        emit bar.shortcuts.keysReleased();
+        emit bar.shortcuts.keysHeld({});
+        QVERIFY(!find("hintSharing")->isVisible() && find("hintBar")->isVisible());
+        QVERIFY(!find("hint-1") && find("hint-2"));
+        emit bar.shortcuts.keysReleased();
+        QTRY_VERIFY(!hints->isVisible());
+
+        bar.controller.openShare(); // The devices are on the screen already.
+        emit bar.shortcuts.shareKeysHeld({});
+        QVERIFY(!hints->isVisible());
+        bar.controller.close();
+        bar.settings.setShowHints(false);
+        emit bar.shortcuts.shareKeysHeld({});
         QVERIFY(!hints->isVisible());
         QCOMPARE(bar.warnings, QStringList());
     }
@@ -1170,6 +1265,10 @@ private slots:
         QTRY_VERIFY(find("nearby-Wiz") && find("nearbyAdd")->width() > 0);
         QTest::qWait(50);
         Bar::click(settings, find("nearbyAdd"));
+        QTRY_VERIFY(find("nearbyMine")->isVisible());
+        QVERIFY(wiz.requestName().isEmpty()); // First it has to know whose it is.
+        QTest::qWait(50);
+        Bar::click(settings, find("nearbyMine"));
         QTRY_COMPARE(wiz.requestName(), QStringLiteral("Orko"));
         QTRY_VERIFY(text("nearbyCode").contains(wiz.pairingCode()));
 
@@ -1213,6 +1312,120 @@ private slots:
         Bar::click(settings, find("deviceRemove"));
         QCOMPARE(orko.devices.yours()->count(), 0);
         QCOMPARE(orko.warnings, QStringList());
+    }
+
+    // Has `friendly` as a friend's device of `bar`, and connected.
+    static void befriend(Bar &bar, DeviceSync &friendly) {
+        for (DeviceSync *device : {&bar.devices, &friendly})
+            device->setDiscoverable(true);
+        bar.devices.deviceFound({friendly.id(), "Friend", QHostAddress::LocalHost, friendly.port()});
+        bar.devices.addFriend(friendly.id());
+        QTRY_COMPARE(friendly.requestName(), QStringLiteral("Orko"));
+        friendly.acceptRequest();
+        QTRY_VERIFY(bar.devices.confirming());
+        bar.devices.confirmAdding();
+        const auto connected = [](DeviceSync &device) {
+            const DeviceList &friends = *device.friends();
+            return friends.count() == 1 && friends.data(friends.index(0), DeviceList::StatusRole).toInt() == DeviceList::Connected;
+        };
+        QTRY_VERIFY(connected(bar.devices) && connected(friendly));
+    }
+
+    void sharesACopyWithTheChosenDevice() {
+        QTemporaryDir folder;
+        DeviceSync friendly({folder.path(), "Friend", 0, false, DeviceKind::Laptop});
+        QSignalSpy received(&friendly, &DeviceSync::copyReceived);
+        QSignalSpy receivedPrivate(&friendly, &DeviceSync::privateCopyReceived);
+        Bar bar(3);
+        QVERIFY(!bar.sharePicker->start(0)); // Nobody to share with.
+        befriend(bar, friendly);
+        QObject::connect(bar.sharePicker.get(), &SharePicker::finished, &bar.controller, &BarController::close);
+        QVERIFY(QTest::qWaitForWindowExposed(bar.window));
+        const auto open = [&bar](int index) {
+            QVERIFY(bar.sharePicker->start(index));
+            bar.controller.openShare();
+            QVERIFY(bar.window->grabsKeyboard());
+            bar.window->requestActivate();
+            QVERIFY(QTest::qWaitForWindowActive(bar.window));
+        };
+        const auto part = [&bar](const char *name) { return findVisual(bar.window->contentItem(), name); };
+
+        open(1);
+        QCOMPARE(part("shareCard")->property("preview").toString(), QStringLiteral("clip 2"));
+        QCOMPARE(part("shareCard")->property("number").toInt(), 2);
+        QTRY_COMPARE(bar.item("panel")->height(), double(bar.window->inputArea().height()));
+        QVERIFY(QRectF({}, bar.window->size()).contains(bar.window->inputArea()));
+        // A new copy moves the others along, but not the one that is about to be shared.
+        bar.history->add("copied meanwhile");
+        QCOMPARE(part("shareCard")->property("preview").toString(), QStringLiteral("clip 2"));
+        QKeyEvent repeat(QEvent::KeyPress, Qt::Key_1, Qt::NoModifier, {}, true);
+        QCoreApplication::sendEvent(bar.window, &repeat);
+        QTest::keyClick(bar.window, Qt::Key_2); // There is only one.
+        QCOMPARE(bar.sharePicker->sentTo(), -1);
+        QTest::keyClick(bar.window, Qt::Key_1);
+        QVERIFY(!bar.window->grabsKeyboard()); // The app has it back at once.
+        QCOMPARE(part("shareState")->property("text").toString(), QStringLiteral("Sent"));
+        QTRY_COMPARE(received.count(), 1);
+        QCOMPARE(received.at(0).at(0).toString(), QStringLiteral("clip 2"));
+        QCOMPARE(received.at(0).at(5).toString(), QStringLiteral("Orko"));
+        QTRY_COMPARE(bar.controller.mode(), BarController::Strip);
+        QTRY_VERIFY(!bar.item("shareView")->isVisible());
+        QVERIFY(bar.sharePicker->copy().isEmpty()); // Nothing of it stays in memory.
+
+        open(0);
+        QTest::keyClick(bar.window, Qt::Key_Return);
+        QTRY_COMPARE(received.count(), 2);
+        QTRY_COMPARE(bar.controller.mode(), BarController::Strip);
+        open(0);
+        QTRY_VERIFY(part("share-Friend"));
+        QTRY_COMPARE(bar.item("panel")->height(), double(bar.window->inputArea().height()));
+        Bar::click(bar.window, part("share-Friend"));
+        QTRY_COMPARE(received.count(), 3);
+        QTRY_COMPARE(bar.controller.mode(), BarController::Strip);
+
+        // The setting for private copies is about the user's own devices.
+        QVERIFY(!bar.settings.sharePrivate());
+        bar.history->addPrivate("secret");
+        open(0);
+        QVERIFY(findVisual(part("shareCard"), "hiddenText")->isVisible());
+        QCOMPARE(part("shareCard")->property("preview").toString(), QString());
+        QTest::keyClick(bar.window, Qt::Key_1);
+        QTRY_COMPARE(receivedPrivate.count(), 1);
+        QCOMPARE(receivedPrivate.at(0).at(0).toString(), QStringLiteral("secret"));
+        QTRY_COMPARE(bar.controller.mode(), BarController::Strip);
+
+        open(2);
+        QTest::keyClick(bar.window, Qt::Key_Escape);
+        QCOMPARE(bar.controller.mode(), BarController::Strip);
+        QCOMPARE(received.count(), 3);
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void aFriendWhoIsAwayGetsOnlyWhatCanWait() {
+        Bar bar(1);
+        auto folder = std::make_unique<QTemporaryDir>();
+        auto friendly = std::make_unique<DeviceSync>(DeviceSync::Options{folder->path(), "Friend", 0, false});
+        befriend(bar, *friendly);
+        friendly.reset();
+        const auto friends = bar.devices.friends();
+        QTRY_COMPARE(friends->data(friends->index(0), DeviceList::StatusRole).toInt(), int(DeviceList::NotConnected));
+        QVERIFY(QTest::qWaitForWindowExposed(bar.window));
+        const auto part = [&bar](const char *name) { return findVisual(bar.window->contentItem(), name); };
+        const auto state = [&] { return part("shareState")->property("text").toString(); };
+
+        bar.history->addPrivate("secret");
+        QVERIFY(bar.sharePicker->start(0));
+        bar.controller.openShare();
+        QTRY_VERIFY(part("share-Friend") && !part("share-Friend")->isEnabled());
+        QCOMPARE(state(), QStringLiteral("Away: cannot get this"));
+        bar.sharePicker->sendToSelected();
+        QCOMPARE(bar.sharePicker->sentTo(), -1);
+        QVERIFY(bar.sharePicker->start(1));
+        QVERIFY(part("share-Friend")->isEnabled());
+        QCOMPARE(state(), QStringLiteral("Away: gets it later"));
+        bar.sharePicker->sendToSelected();
+        QCOMPARE(state(), QStringLiteral("Sent once it is back"));
+        QCOMPARE(bar.warnings, QStringList());
     }
 
     void asksInTheBarBeforeAcceptingADevice() {

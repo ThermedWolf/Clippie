@@ -6,10 +6,10 @@ import java.io.RandomAccessFile
 
 /**
  * Files on their way to other devices. Android lets Clippie read the files of another app
- * only for a moment, so these are copies of its own, in [folder]. That is gone once every
- * device is done with it.
+ * only for a moment, so those are copies of its own, in [folder]. That is gone once every
+ * device is done with it. Without one, the files belong to the history and stay.
  */
-class OutgoingFiles(private val folder: File, private val files: List<File>) {
+class OutgoingFiles(private val folder: File?, private val files: List<File>) {
     private var users = 0
     private val sizes = files.map { it.length() }
     val size = sizes.sum()
@@ -23,7 +23,13 @@ class OutgoingFiles(private val folder: File, private val files: List<File>) {
     @Synchronized
     fun release() {
         if (--users == 0)
-            folder.deleteRecursively()
+            folder?.deleteRecursively()
+    }
+
+    /** When they are not sent at all. */
+    fun discard() {
+        keep()
+        release()
     }
 
     /** The bytes from [start] of all files in a row. Null when they cannot be read. */

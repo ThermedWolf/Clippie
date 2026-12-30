@@ -50,7 +50,7 @@ class CopyProvider : ContentProvider() {
 
     private fun history() = (context!!.applicationContext as ClippieApp).awaitClippie().history
 
-    private fun clipOf(uri: Uri): Clip = uri.pathSegments.firstOrNull()?.toLongOrNull()?.let(history()::clipNow) ?: throw gone()
+    private fun clipOf(uri: Uri): Clip = idIn(uri)?.let(history()::clipNow) ?: throw gone()
 
     private fun indexOf(uri: Uri) = uri.pathSegments.getOrNull(1)?.toIntOrNull() ?: -1
 
@@ -110,6 +110,9 @@ class CopyProvider : ContentProvider() {
                     .appendPath(clip.id.toString()).appendPath(index.toString()).appendPath(name).build()
             }
         }
+
+        /** The number of the copy that an address names, which may be made up. */
+        fun idIn(address: Uri): Long? = address.pathSegments.firstOrNull()?.toLongOrNull()
 
         /** For the clipboard, or to share with another app. */
         fun clipDataOf(label: String, addresses: List<Uri>): ClipData {

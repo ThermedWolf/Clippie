@@ -42,6 +42,9 @@ constexpr int RetryDelaysMs[]{1000, 5000, 20000};
 constexpr int SameMomentMs = 5000;
 // On a local network, a device that is really there answers sooner.
 constexpr int StuckMs = 1000;
+// In front of the id of a friend's device in the saved file. An older Clippie skips those,
+// where it would otherwise send them every copy.
+constexpr QLatin1StringView FriendGroup("friend-");
 
 // By the clock on the wall, because timers stand still while a computer sleeps.
 bool isWithinOfferLimit(qint64 since) {
@@ -78,7 +81,12 @@ DeviceSync::DeviceSync(const Options &options, QObject *parent)
     });
     m_privateLimit.setSingleShot(true);
     m_privateLimit.setInterval(OfferLimitMs);
-    connect(&m_privateLimit, &QTimer::timeout, this, &DeviceSync::forgetPrivateCopy);
+    connect(&m_privateLimit, &QTimer::timeout, this, [this] {
+        const bool missed = !m_privateFriend.isEmpty();
+        endPrivateOffer();
+        if (missed)
+            emit friendMissedCopy(LargeCopySender::NotArrived);
+    });
     m_searching.setSingleShot(true);
     m_searching.setInterval(SearchMs);
     connect(&m_searching, &QTimer::timeout, this, [this] {
@@ -245,6 +253,7 @@ void DeviceSync::greet(PeerConnection *connection) {
         hello.insert(Kind, DeviceKind::nameOf(m_options.kind));
     }
     hello.insert(Known, m_devices.contains(id));
+    hello.insert(Friends, true);
     connection->send(hello);
 }
 
@@ -287,8 +296,12 @@ void DeviceSync::handleHello(PeerConnection *connection, const QCborMap &message
     if (m_devices.contains(id))
         forgetDevice(id);
     if (m_pairing.connection == connection && m_pairing.asking && !m_pairing.committed) {
+        if (m_pairing.isFriend && !message.value(Friends).toBool()) {
+            endPairing(QT_TR_NOOP("%1 has an older Clippie. Update it there first."));
+            return;
+        }
         m_pairing.committed = true;
-        connection->send(messageOf(Commit, PairingCode::commitment(m_pairing.number)));
+        connection->send(messageOf(m_pairing.isFriend ? Befriend : Commit, PairingCode::commitment(m_pairing.number)));
     } else if (!name.isEmpty()) {
         connection->setProperty("name", name);
     }
@@ -453,7 +466,7 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
             return;
         if (!late)
             copiedHere();
-        emit copyReceived(text, late, device.kind, device.barSide, device.accent);
+        emit copyReceived(text, late, device.kind, device.barSide, device.accent, device.friendName());
     } else if (type == Offer) {
         if (!device.sync)
             return;
@@ -463,12 +476,14 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
         answer.insert(Sequence, *device.wantedSequence);
         device.connection->send(answer);
     } else if (type == Want) {
-        if (!m_privateLimit.isActive() || !isWithinOfferLimit(m_privateOfferedAt) || !mayHavePrivate(device)
+        if (!m_privateLimit.isActive() || !isWithinOfferLimit(m_privateOfferedAt) || !mayHavePrivate(id, device)
             || message.value(Sequence).toInteger() != m_privateSequence)
             return;
         QCborMap copy = messageOf(PrivateCopy, m_privateCopy);
         copy.insert(Sequence, m_privateSequence);
         device.connection->send(copy);
+        if (device.isFriend)
+            endPrivateOffer();
     } else if (type == PrivateCopy) {
         const QString text = message.value(Value).toString();
         // This device may have slept since it asked, and then the password is old.
@@ -477,7 +492,7 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
         if (!inTime || !device.sync || !isUsable(text))
             return;
         copiedHere();
-        emit privateCopyReceived(text, device.kind, device.barSide, device.accent);
+        emit privateCopyReceived(text, device.kind, device.barSide, device.accent, device.friendName());
     } else if (type == Confirm) {
         device.sender->handle(message);
         device.unconfirmed.remove(message.value(Sequence).toInteger());
@@ -492,19 +507,21 @@ void DeviceSync::share(const QString &text) {
     copiedHere();
     const auto ids = m_devices.keys();
     for (const QString &id : ids) {
-        Device &device = m_devices[id];
-        if (!device.sync || !device.syncThere)
-            continue;
-        if (device.connection) {
-            sendCopy(device, text, false);
-            continue;
-        }
-        device.waiting.removeAll(text);
-        device.waiting << text;
-        if (device.waiting.size() > MostWaitingCopies)
-            device.waiting.removeFirst();
-        connectDevice(id);
+        if (Device &device = m_devices[id]; device.syncs())
+            sendOrKeep(id, device, text);
     }
+}
+
+void DeviceSync::sendOrKeep(const QString &id, Device &device, const QString &text) {
+    if (device.connection) {
+        sendCopy(device, text, false);
+        return;
+    }
+    device.waiting.removeAll(text);
+    device.waiting << text;
+    if (device.waiting.size() > MostWaitingCopies)
+        device.waiting.removeFirst();
+    connectDevice(id);
 }
 
 void DeviceSync::shareImage(const QByteArray &png) {
@@ -512,7 +529,7 @@ void DeviceSync::shareImage(const QByteArray &png) {
     const auto ids = m_devices.keys();
     for (const QString &id : ids) {
         const Device &device = m_devices[id];
-        if (!device.sync || !device.syncThere || !device.takes.contains(Image))
+        if (!device.syncs() || !device.takes.contains(Image))
             continue;
         device.sender->addImage(png);
         connectDevice(id);
@@ -522,19 +539,21 @@ void DeviceSync::shareImage(const QByteArray &png) {
 void DeviceSync::shareFiles(const ClipFiles &files) {
     forgetPrivateCopy();
     for (const Device &device : std::as_const(m_devices))
-        if (device.sync && device.syncThere && device.takes.contains(Files))
+        if (device.syncs() && device.takes.contains(Files))
             device.sender->addFiles(files.paths);
 }
 
 void DeviceSync::forgetFiles() {
     for (const Device &device : std::as_const(m_devices))
-        device.sender->forgetFiles();
+        if (!device.isFriend)
+            device.sender->forgetFiles();
 }
 
 void DeviceSync::copiedHere() {
     for (const Device &device : std::as_const(m_devices)) {
         device.receiver->overtake();
-        device.sender->overtake();
+        if (!device.isFriend) // It never gets that newer copy.
+            device.sender->overtake();
     }
 }
 
@@ -546,28 +565,83 @@ void DeviceSync::watchAnswers(const Device &device) {
         device.confirmLimit->start();
 }
 
-bool DeviceSync::mayHavePrivate(const Device &device) {
-    return device.sync && device.syncThere && device.sharesPrivate && device.connection;
+bool DeviceSync::mayHavePrivate(const QString &id, const Device &device) const {
+    if (!device.connection)
+        return false;
+    return m_privateFriend.isEmpty() ? device.syncs() && device.sharesPrivate : id == m_privateFriend && device.isFriend;
 }
 
 // Messages of their own, so a password can never end up among the copies that
 // wait or are sent again, and a Clippie that does not know them ignores them.
 void DeviceSync::sharePrivate(const QString &text) {
     copiedHere();
+    offerPrivate(text, {});
+}
+
+void DeviceSync::offerPrivate(const QString &text, const QString &friendId) {
+    m_privateFriend = friendId;
     m_privateCopy = text;
     m_privateSequence = ++m_lastCopy;
     m_privateOfferedAt = QDateTime::currentMSecsSinceEpoch();
     m_privateLimit.start();
     QCborMap offer = messageOf(Offer);
     offer.insert(Sequence, m_privateSequence);
-    for (const Device &device : std::as_const(m_devices))
-        if (mayHavePrivate(device))
-            device.connection->send(offer);
+    for (auto it = m_devices.constBegin(); it != m_devices.constEnd(); ++it)
+        if (mayHavePrivate(it.key(), *it))
+            it->connection->send(offer);
 }
 
+// One for a friend stays: it has nothing to do with what the own devices get.
 void DeviceSync::forgetPrivateCopy() {
+    if (m_privateFriend.isEmpty())
+        endPrivateOffer();
+}
+
+void DeviceSync::endPrivateOffer() {
     m_privateLimit.stop();
     m_privateCopy.clear();
+    m_privateFriend.clear();
+}
+
+DeviceSync::Device *DeviceSync::friendsDevice(const QString &id) {
+    const auto device = m_devices.find(id);
+    return device != m_devices.end() && device->isFriend ? &*device : nullptr;
+}
+
+void DeviceSync::sendTo(const QString &id, const QString &text) {
+    Device *device = friendsDevice(id);
+    if (!device || !isUsable(text))
+        return;
+    device->sender->overtake();
+    sendOrKeep(id, *device, text);
+}
+
+void DeviceSync::sendImageTo(const QString &id, const QByteArray &png) {
+    if (const Device *device = friendsDevice(id)) {
+        device->sender->addImage(png);
+        connectDevice(id);
+    }
+}
+
+void DeviceSync::sendFilesTo(const QString &id, const ClipFiles &files) {
+    const Device *device = friendsDevice(id);
+    if (!device)
+        return;
+    if (device->connection && device->toldSync && device->takes.contains(Files))
+        device->sender->addFiles(files.paths);
+    else
+        emit friendMissedCopy(LargeCopySender::NotArrived);
+}
+
+void DeviceSync::sendPrivateTo(const QString &id, const QString &text) {
+    const Device *device = friendsDevice(id);
+    if (!device)
+        return;
+    device->sender->overtake();
+    if (device->connection)
+        offerPrivate(text, id);
+    else
+        emit friendMissedCopy(LargeCopySender::NotArrived);
 }
 
 void DeviceSync::sendWaiting(Device &device) {
@@ -606,7 +680,7 @@ void DeviceSync::forgetCopies(Device &device) {
 
 void DeviceSync::setSync(const QString &id, bool sync) {
     const auto device = m_devices.find(id);
-    if (device == m_devices.end() || device->sync == sync)
+    if (device == m_devices.end() || device->isFriend || device->sync == sync)
         return;
     device->sync = sync;
     forgetCopies(*device);
@@ -619,7 +693,7 @@ void DeviceSync::setSync(const QString &id, bool sync) {
 
 void DeviceSync::setSharesPrivate(const QString &id, bool shares) {
     const auto device = m_devices.find(id);
-    if (device == m_devices.end() || device->sharesPrivate == shares)
+    if (device == m_devices.end() || device->isFriend || device->sharesPrivate == shares)
         return;
     device->sharesPrivate = shares;
     saveDevices();
@@ -672,20 +746,27 @@ void DeviceSync::addLargeCopies(const QString &id, Device &device) {
         if (const Device answering = m_devices.value(id); answering.confirmLimit)
             watchAnswers(answering);
     });
-    connect(device.sender, &LargeCopySender::filesNotSent, this, &DeviceSync::filesNotSent);
+    connect(device.sender, &LargeCopySender::filesNotSent, this, [this, id](LargeCopySender::Problem problem) {
+        if (m_devices.value(id).isFriend)
+            emit friendMissedCopy(problem);
+        else
+            emit filesNotSent(problem);
+    });
 
     device.receiver = new LargeCopyReceiver(m_receivedFiles, send, this);
     const auto arrived = [this, id](bool late) {
-        if (late)
-            return;
         const Device sender = m_devices.value(id);
         // What comes next from the same device is newer than this.
         for (const Device &device : std::as_const(m_devices)) {
+            if (late)
+                break;
             if (device.receiver != sender.receiver)
                 device.receiver->overtake();
-            device.sender->overtake();
+            if (!device.isFriend)
+                device.sender->overtake();
         }
-        emit largeCopyArrived(sender.kind, sender.barSide, sender.accent);
+        if (!late || sender.isFriend)
+            emit largeCopyArrived(sender.kind, sender.barSide, sender.accent, sender.friendName());
     };
     connect(device.receiver, &LargeCopyReceiver::imageArrived, this, [this, arrived](const ClipImage &image, bool late) {
         emit imageReceived(image, late);
@@ -714,7 +795,7 @@ void DeviceSync::forgetDevice(const QString &id) {
 
 // --- Pairing
 
-void DeviceSync::add(const QString &id) {
+void DeviceSync::ask(const QString &id, bool isFriend) {
     const auto found = m_nearby.constFind(id);
     if (found == m_nearby.constEnd() || m_pairing.asking)
         return;
@@ -724,6 +805,7 @@ void DeviceSync::add(const QString &id) {
     m_pairing = {};
     m_pairing.id = id;
     m_pairing.name = found->name;
+    m_pairing.isFriend = isFriend;
     m_pairing.asking = true;
     m_pairing.number = PairingCode::randomNumber();
     m_pairing.connection = newConnection();
@@ -738,7 +820,7 @@ void DeviceSync::handlePairing(PeerConnection *connection, const QCborMap &messa
     const bool current = m_pairing.connection == connection;
     // A commitment is a hash, which has the same size as the numbers.
     const bool rightSize = value.size() == PairingCode::NumberSize;
-    if (type == Commit && rightSize && !current && !connection->isOutgoing()) {
+    if ((type == Commit || type == Befriend) && rightSize && !current && !connection->isOutgoing()) {
         const QString name = connection->property("name").toString();
         const bool resting = m_lastRefusal.isValid() && m_lastRefusal.elapsed() < RefusalRestMs;
         if (m_pairing.connection || resting || name.isEmpty() || !m_discoverable) {
@@ -746,7 +828,7 @@ void DeviceSync::handlePairing(PeerConnection *connection, const QCborMap &messa
             connection->finish();
             return;
         }
-        m_pairing = {connection, connection->peerId(), name, PairingCode::randomNumber(), value, {}};
+        m_pairing = {connection, connection->peerId(), name, PairingCode::randomNumber(), value, type == Befriend, {}};
         m_pairingLimit.start(RevealLimitMs);
         connection->send(messageOf(Number, m_pairing.number));
     } else if (type == Number && rightSize && current && m_pairing.committed && m_pairing.code.isEmpty()) {
@@ -794,7 +876,7 @@ void DeviceSync::confirmAdding() {
 
 void DeviceSync::finishPairing() {
     if (m_pairing.agreedHere && m_pairing.agreedThere)
-        addDevice(m_pairing.connection, m_pairing.name);
+        addPairedDevice();
 }
 
 void DeviceSync::declineRequest() {
@@ -809,10 +891,12 @@ void DeviceSync::cancelAdding() {
         endPairing();
 }
 
-void DeviceSync::addDevice(PeerConnection *connection, const QString &name) {
+void DeviceSync::addPairedDevice() {
+    PeerConnection *connection = m_pairing.connection;
     const QString id = connection->peerId();
     const FoundDevice found = m_nearby.take(id);
-    Device &device = createDevice(id, name);
+    Device &device = createDevice(id, m_pairing.name);
+    device.isFriend = m_pairing.isFriend;
     device.kind = connection->property("kind").value<DeviceKind::Kind>();
     device.address = connection->address();
     device.port = found.port ? found.port : m_options.port;
@@ -845,12 +929,15 @@ void DeviceSync::setProblem(const char *problem, const QString &name) {
 
 void DeviceSync::loadDevices() {
     QSettings file(m_options.folder + QStringLiteral("/devices.ini"), QSettings::IniFormat);
-    const QStringList ids = file.childGroups();
-    for (const QString &id : ids) {
+    const QStringList groups = file.childGroups();
+    for (const QString &group : groups) {
+        const bool isFriend = group.startsWith(FriendGroup);
+        const QString id = isFriend ? group.sliced(FriendGroup.size()) : group;
         if (!DeviceIdentity::isId(id))
             continue;
-        file.beginGroup(id);
+        file.beginGroup(group);
         Device &device = createDevice(id, DeviceFinder::cleanName(file.value("name").toString()));
+        device.isFriend = isFriend;
         device.kind = DeviceKind::fromName(file.value("kind").toString());
         device.barSide = BarSide::fromName(file.value("bar").toString());
         device.accent = HexColor::normalized(file.value("color").toString());
@@ -870,7 +957,7 @@ void DeviceSync::saveDevices() const {
     QSettings file(path, QSettings::IniFormat);
     file.clear();
     for (auto it = m_devices.constBegin(); it != m_devices.constEnd(); ++it) {
-        file.beginGroup(it.key());
+        file.beginGroup(it->isFriend ? FriendGroup + it.key() : it.key());
         file.setValue("name", it->name);
         file.setValue("kind", DeviceKind::nameOf(it->kind));
         file.setValue("bar", BarSide::nameOf(it->barSide));
@@ -885,20 +972,21 @@ void DeviceSync::saveDevices() const {
 }
 
 void DeviceSync::updateLists() {
-    QList<DeviceEntry> yours;
+    QList<DeviceEntry> yours, friends;
     for (auto it = m_devices.constBegin(); it != m_devices.constEnd(); ++it) {
         const auto status = !it->connection || !it->toldSync ? DeviceList::NotConnected
                           : it->syncThere                    ? DeviceList::Connected
                                                              : DeviceList::TurnedOffThere;
-        yours << DeviceEntry{it.key(), it->name, status, it->sync, it->sharesPrivate, it->kind, it->barSide, it->accent};
+        (it->isFriend ? friends : yours) << DeviceEntry{it.key(), it->name, status, it->sync, it->sharesPrivate, it->kind, it->barSide, it->accent};
     }
     QList<DeviceEntry> nearby;
     for (const FoundDevice &found : std::as_const(m_nearby))
         nearby << DeviceEntry{found.id, found.name, DeviceList::NotConnected, false, false, found.kind, found.barSide, found.accent};
-    for (QList<DeviceEntry> *list : {&yours, &nearby})
+    for (QList<DeviceEntry> *list : {&yours, &friends, &nearby})
         std::stable_sort(list->begin(), list->end(), [](const DeviceEntry &a, const DeviceEntry &b) {
             return a.name.localeAwareCompare(b.name) < 0;
         });
     m_yours.setDevices(yours);
+    m_friends.setDevices(friends);
     m_nearbyList.setDevices(nearby);
 }

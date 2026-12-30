@@ -53,12 +53,12 @@ private val pictureHeight = 120.dp
 
 /**
  * The saved copies, newest first. [tapLabel] says what a tap does, for screen readers. Images
- * and files get a button for [onShare], when there is one.
+ * and files get a button for [onShare], when there is one, and every copy one for [onSend].
  */
 @Composable
 fun ClipList(
     state: HistoryState, preview: suspend (Clip) -> ByteArray?, tapLabel: String, onTap: (Clip) -> Unit,
-    modifier: Modifier = Modifier, onShare: ((Clip) -> Unit)? = null,
+    modifier: Modifier = Modifier, onShare: ((Clip) -> Unit)? = null, onSend: ((Clip) -> Unit)? = null,
 ) {
     val clips = state.clips ?: return // Read within a moment; a placeholder would only flash.
     if (state.hasProblem)
@@ -70,7 +70,7 @@ fun ClipList(
     else if (clips.isEmpty())
         Text(stringResource(R.string.history_empty), modifier.fillMaxWidth().padding(Space.large))
     else
-        Clips(clips, modifier) { ClipCard(it, preview, tapLabel, onShare) { onTap(it) } }
+        Clips(clips, modifier) { ClipCard(it, preview, tapLabel, onShare, onSend) { onTap(it) } }
 }
 
 @Composable
@@ -91,7 +91,8 @@ private fun Clips(clips: List<Clip>, modifier: Modifier, card: @Composable (Clip
 
 @Composable
 private fun ClipCard(
-    clip: Clip, preview: suspend (Clip) -> ByteArray?, tapLabel: String, onShare: ((Clip) -> Unit)?, onTap: () -> Unit,
+    clip: Clip, preview: suspend (Clip) -> ByteArray?, tapLabel: String, onShare: ((Clip) -> Unit)?, onSend: ((Clip) -> Unit)?,
+    onTap: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Card(
@@ -109,6 +110,8 @@ private fun ClipCard(
                 Text(detailOf(clip), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 if (onShare != null && clip.content !is ClipContent.Text)
                     IconButton({ onShare(clip) }) { Icon(painterResource(R.drawable.ic_share), stringResource(R.string.share_copy)) }
+                if (onSend != null)
+                    IconButton({ onSend(clip) }) { Icon(painterResource(R.drawable.ic_send), stringResource(R.string.send_to_friend)) }
             }
         }
     }
