@@ -27,6 +27,9 @@ private fun Intent.sharedAddresses(): List<Uri> = when (action) {
     else -> emptyList()
 }
 
+/** An app that shares a text may add a picture of it, as browsers do with a link. Then the text is what counts. */
+internal fun isSharedText(type: String?, text: CharSequence?) = type == "text/plain" && !text.isNullOrBlank()
+
 /** Waits here until everything is read: Android takes the permission for that away once this screen closes. */
 private fun ComponentActivity.saveWith(save: suspend () -> SaveResult) {
     setContent { ClippieTheme { ReadingDialog(onCancel = ::finish) } }
@@ -38,7 +41,7 @@ class SaveActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val addresses = intent.sharedAddresses()
-        if (addresses.isNotEmpty()) {
+        if (addresses.isNotEmpty() && !isSharedText(intent.type, intent.getCharSequenceExtra(Intent.EXTRA_TEXT))) {
             saveWith { clippie.save(addresses) }
             return
         }
