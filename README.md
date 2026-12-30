@@ -33,6 +33,7 @@ These are the default shortcuts. The keys you hold, for pasting and for sending 
 | Hold `Ctrl+Alt` and drag | Copy the selected text on release |
 | Hold `Ctrl+Alt` | Show the latest copies and what to press |
 | `Ctrl+Alt+1` … `9` | Paste the most recent copy, the second most recent, and so on. You can keep the keys held for the next one |
+| Hold `Ctrl+Shift+Alt` | Show the latest copies to send to [a friend's device](#friends-devices), at once |
 | `Ctrl+Shift+Alt+1` … `9` | Send that copy to [a friend's device](#friends-devices): press the number of the device, with or without the keys still held |
 | `Ctrl+Alt+↓` (Ubuntu: `Ctrl+Alt+Space`) | Open or close the bar |
 | `Ctrl+Alt+V` | Open or close the history |
@@ -94,7 +95,7 @@ Each device has its own switch to stop syncing, in both directions, and **Remove
 
 A friend's device gets only the copies you send to it, and you get only what your friend sends to you. Add it in the same way, but choose **It is a friend's**. Both devices then stay linked until one of you removes the other. Both need a Clippie that knows friends' devices.
 
-**On a computer**, hold `Ctrl+Shift+Alt` and press the number of a copy, as you would to paste it. That copy appears on the left and your friends' devices on the right: press the number of a device, click it, or use the arrows and `Enter`. The shortcut does nothing until you have added a friend's device. You can change its keys in the settings.
+**On a computer**, hold `Ctrl+Shift+Alt`: your latest copies show with their numbers. Press the number of the one to send. That copy appears on the left and your friends' devices on the right: press the number of a device, click it, or use the arrows and `Enter`. The shortcut does nothing until you have added a friend's device. You can change its keys in the settings.
 
 **On a phone:**
 

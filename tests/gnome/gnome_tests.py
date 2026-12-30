@@ -429,7 +429,7 @@ def a_click_closes_the_history_over_a_fullscreen_app():
 
 
 def others_cannot_use_the_extension():
-    for method, arguments in (("Start", GLib.Variant("(ua{sv})", (2, {}))), ("Paste", GLib.Variant("(b)", (False,))),
+    for method, arguments in (("Start", GLib.Variant("(ua{sv})", (3, {}))), ("Paste", GLib.Variant("(b)", (False,))),
                               ("Type", GLib.Variant("(su)", ("x", 0))), ("CatchKeys", GLib.Variant("(as)", (["a"],)))):
         try:
             call(EXTENSION, "/" + EXTENSION.replace(".", "/"), EXTENSION, method, arguments)
@@ -494,12 +494,21 @@ def sharing_takes_the_numbers_and_gives_them_back():
     field.reads("1")
     # Without letting go of the keys in between.
     keys.down(CTRL, ALT, SHIFT)
+    until("the copies to share show", lambda: clippie.shows("Clippie keys"), 2)
+    keys.move_to(640, 480)
+    time.sleep(HOLD_SECONDS)
+    assert clippie.shows("Clippie keys"), "They go away when the pointer moves"
     keys.tap(ONE)
     until("the share screen opens again", clippie.history_is_open)
+    until("the copies to share are gone", lambda: not clippie.shows("Clippie keys"))
     keys.tap(ONE)
     until("the second number sends it", lambda: not clippie.history_is_open())
     keys.up(SHIFT, ALT, CTRL)
     field.reads("1")
+    keys.down(CTRL, ALT, SHIFT)
+    until("they show again", lambda: clippie.shows("Clippie keys"), 2)
+    keys.up(SHIFT, ALT, CTRL)
+    until("they close with the keys", lambda: not clippie.shows("Clippie keys"), 2)
     field.close()
 
 

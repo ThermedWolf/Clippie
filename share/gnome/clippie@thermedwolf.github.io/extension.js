@@ -14,7 +14,7 @@ import {Paster} from './paster.js';
 
 // Raise this together with the one in gnome_shell.cpp when the interface changes. After an
 // update, GNOME keeps running the old extension until the user logs in again.
-const PROTOCOL = 2;
+const PROTOCOL = 3;
 const NAME = 'io.github.thermedwolf.Clippie.Shell';
 // The only keys that the bar, the history and the share screen take. The last ones are 1 to 9,
 // by their place on the keyboard.
@@ -140,7 +140,7 @@ export default class ClippieExtension extends Extension {
         this._desktop = new Desktop(send);
         this._paster = new Paster();
         this._caught = new KeyGrabs(key => send('key', key));
-        this._heldKeys = new HeldKeys({modifiers, everyDrag, holdMs, pointerSlack}, this._desktop, send);
+        this._heldKeys = new HeldKeys({modifiers, shareModifiers, everyDrag, holdMs, pointerSlack}, this._desktop, send);
         this._shortcuts = new KeyGrabs(name => {
             this._heldKeys.end();
             send('shortcut', name, this._desktop.activeArea());

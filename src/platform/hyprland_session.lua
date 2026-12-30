@@ -33,7 +33,7 @@ local shortest_drag = 8
 local drag_check_ms, drag_checks = 50, 200
 
 -- The modifier each key that is down now stands for, and what goes on while exactly the shortcut
--- keys are held. Each hold is a table of its own, so a late timer can tell that
+-- keys, or those for sharing, are held. Each hold is a table of its own, so a late timer can tell that
 -- it belongs to an earlier one.
 local pressed = {}
 local hold
@@ -104,7 +104,7 @@ local function watch_hold(this, options)
 end
 
 local function start_hold(options)
-  local this = { from = hl.get_cursor_pos() }
+  local this = { from = hl.get_cursor_pos(), sharing = false }
   hold = this
   -- Any other key means the user knows what to press, or uses another shortcut.
   -- In a text field, an input method sends each key once more, also the modifier
@@ -113,6 +113,12 @@ local function start_hold(options)
     if state == 1 and not modifier_codes[code] and not this.announced then this.cancelled = true end
   end)
   watch_hold(this, options)
+end
+
+-- Shows at once, and nothing is dragged with these keys, so there is no pointer to look at.
+local function start_sharing()
+  hold = { sharing = true, announced = true }
+  send("share-hold" .. active_area())
 end
 
 -- Hyprland tells no release when the keyboard itself goes away, as the virtual
@@ -127,8 +133,7 @@ local function forget_missed_releases()
   end
 end
 
-local function only_shortcut_keys_down(modifiers)
-  forget_missed_releases()
+local function only_these_down(modifiers)
   local others = {}
   for _, modifier in pairs(pressed) do others[modifier] = true end
   for _, modifier in ipairs(modifiers) do
@@ -139,11 +144,12 @@ local function only_shortcut_keys_down(modifiers)
 end
 
 local function modifiers_changed(options)
-  if not only_shortcut_keys_down(options.modifiers) then
-    end_hold()
-  elseif not hold then
-    start_hold(options)
-  end
+  forget_missed_releases()
+  local sharing = #options.share > 0 and only_these_down(options.share)
+  local held = sharing or only_these_down(options.modifiers)
+  if hold and not (held and hold.sharing == sharing) then end_hold() end
+  if hold or not held then return end
+  if sharing then start_sharing() else start_hold(options) end
 end
 
 function clippie.stop()

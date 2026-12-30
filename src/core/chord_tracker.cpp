@@ -43,7 +43,7 @@ ChordTracker::Outcome ChordTracker::press(int key, Modifiers held, bool wasDown)
     // Also holds back the repeats of a key that stays down after the modifiers are up.
     if (m_swallowed.contains(key))
         return {Action::None, true};
-    if (m_shareChord && held == m_shareChord && isPasteDigit(key) && !m_takenForSharing.contains(key)) {
+    if (isShareChord(held) && isPasteDigit(key) && !m_takenForSharing.contains(key)) {
         m_swallowed << key;
         return {Action::Share, true};
     }

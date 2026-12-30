@@ -19,7 +19,7 @@
 namespace {
 
 // Raise this together with the one in extension.js when the interface changes.
-constexpr uint Protocol = 2;
+constexpr uint Protocol = 3;
 constexpr auto Service = "io.github.thermedwolf.Clippie.Shell";
 // The extension runs inside GNOME Shell, so this name reaches it as well. Its own name is free
 // while the screen is locked, and another program could take that to receive copies.

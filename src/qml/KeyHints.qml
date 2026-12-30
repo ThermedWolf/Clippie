@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 // What the held shortcut keys can do: a pop-up with the latest copies and the
-// number that pastes each. A paste also flies from here into the window. It
+// number that pastes each, or with the keys for sharing, shares it. A paste also flies from here into the window. It
 // covers the screen but lets every click through.
 OverlayWindow {
     id: hints
@@ -25,6 +25,8 @@ OverlayWindow {
     // The keys are held, or a paste is still leaving its card.
     readonly property bool opened: held || leaving > 0
     property bool held: false
+    // The numbers share a copy instead of pasting it.
+    property bool sharing: false
     // How many pastes still have letters on their card.
     property int leaving: 0
     // { number, preview, isPrivate, privateLength, copiedAt, image, imageSize, fileCount, fileSize } for each copy in the pop-up.
@@ -38,9 +40,18 @@ OverlayWindow {
 
     // `target` is the window the user works in, on the desktop.
     function open(target: rect): void {
+        show(target, false);
+    }
+
+    function openToShare(target: rect): void {
+        show(target, true);
+    }
+
+    function show(target: rect, toShare: bool): void {
         // A paste is still landing on another screen.
         if (!moveToScreenOf(target))
             return;
+        sharing = toShare;
         refresh();
         held = true;
     }
@@ -93,7 +104,7 @@ OverlayWindow {
         const shown = [];
         const older = [];
         for (let number = 1; number <= Math.min(digits, history.count); ++number) {
-            if (shortcuts.isTaken(String(number)))
+            if (shortcuts.isTaken(sharing ? shortcuts.shareName(number) : String(number)))
                 continue;
             if (number > cardsShown) {
                 older.push(number);
@@ -114,10 +125,10 @@ OverlayWindow {
         }
         copies = shown;
         olderDigits = older.length > 1 ? older[0] + "–" + older[older.length - 1] : older.join("");
-        canOpenBar = !shortcuts.isTaken(barKey);
-        canOpenHistory = !shortcuts.isTaken(historyKey);
-        canDrag = shortcuts.canDrag();
-        canShare = shareKeys !== "" && history.count > 0;
+        canOpenBar = !sharing && !shortcuts.isTaken(barKey);
+        canOpenHistory = !sharing && !shortcuts.isTaken(historyKey);
+        canDrag = !sharing && shortcuts.canDrag();
+        canShare = !sharing && shareKeys !== "" && history.count > 0;
     }
 
     title: "Clippie keys"
@@ -237,6 +248,16 @@ OverlayWindow {
                     columnSpacing: hints.tokens.spaceExtraLarge
                     rowSpacing: hints.tokens.spaceMedium
 
+                    Text {
+                        objectName: "hintSharing"
+                        visible: hints.sharing && hints.copies.length > 0
+                        text: qsTr("Press the number of the copy to share")
+                        textFormat: Text.PlainText
+                        color: hints.tokens.text
+                        font.pixelSize: hints.tokens.fontBody
+                        width: hints.dock.upright ? panel.cardWidth : implicitWidth
+                        wrapMode: Text.WordWrap
+                    }
                     KeyHint {
                         objectName: "hintOlder"
                         visible: hints.olderDigits !== ""

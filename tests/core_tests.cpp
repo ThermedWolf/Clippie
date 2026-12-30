@@ -1039,7 +1039,9 @@ private slots:
         ChordTracker tracker;
         tracker.setKeys(chord, 'V', ChordTracker::DownKey, {'1'});
         QVERIFY(!tracker.press('1', shareChord).swallow); // Nobody to share with yet.
+        QVERIFY(!tracker.isShareChord(shareChord) && !tracker.isShareChord({}));
         tracker.setShareKeys(shareChord, {'3'});
+        QVERIFY(tracker.isShareChord(shareChord) && !tracker.isShareChord(chord) && !tracker.isChord(shareChord));
         const auto shared = tracker.press('1', shareChord); // Only taken with the other keys.
         QVERIFY(shared.swallow && shared.action == Action::Share);
         QCOMPARE(tracker.press('1', shareChord).action, Action::None); // A repeat.

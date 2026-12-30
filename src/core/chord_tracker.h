@@ -29,6 +29,7 @@ public:
     // These arrow keys go to the bar, repeats included. Each is named by the edge it points to.
     void setCaughtArrows(Qt::Edges arrows) { m_caughtArrows = arrows; }
     bool isChord(Modifiers held) const { return m_chord && held == m_chord; }
+    bool isShareChord(Modifiers held) const { return m_shareChord && held == m_shareChord; }
     bool usesDrag() const { return !m_taken.contains(DragKey); }
 
     // `wasDown` is whether the app already saw this key go down. It keeps such an

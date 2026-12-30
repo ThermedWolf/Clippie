@@ -471,10 +471,10 @@ private slots:
         QVERIFY(hyprland.listen(directory.filePath("events")));
         HyprlandShortcuts shortcuts(fakeHyprctl(directory, "[]"), hyprland.fullServerName());
         QSignalSpy held(&shortcuts, &Shortcuts::keysHeld), released(&shortcuts, &Shortcuts::keysReleased);
-        QSignalSpy pastes(&shortcuts, &Shortcuts::pasteRequested);
+        QSignalSpy pastes(&shortcuts, &Shortcuts::pasteRequested), sharing(&shortcuts, &Shortcuts::shareKeysHeld);
         QVERIFY(hyprland.hasPendingConnections() || hyprland.waitForNewConnection(1000));
         QLocalSocket *events = hyprland.nextPendingConnection();
-        events->write("custom>>clippie:hold 10 -20 300 200\ncustom>>clippie:hold\ncustom>>clippie:paste 3 10 20 300 200\n"
+        events->write("custom>>clippie:share-hold 1 2 30 40\ncustom>>clippie:share-hold\ncustom>>clippie:hold 10 -20 300 200\ncustom>>clippie:hold\ncustom>>clippie:paste 3 10 20 300 200\n"
                       "custom>>clippie:paste 0 10 20 300 200\ncustom>>clippie:paste 10 10 20 300 200\ncustom>>clippie:paste 3\ncustom>>clippie:release\n");
         events->flush();
         QTRY_COMPARE(released.count(), 1);
@@ -483,6 +483,8 @@ private slots:
         QCOMPARE(pastes.count(), 1);
         QCOMPARE(pastes.at(0).at(0).toInt(), 2);
         QCOMPARE(pastes.at(0).at(1).toRect(), QRect(10, 20, 300, 200));
+        QCOMPARE(sharing.count(), 1);
+        QCOMPARE(sharing.at(0).at(0).toRect(), QRect(1, 2, 30, 40));
         events->write("configreloaded>>\n"); // The script is gone, so nobody else would tell.
         events->flush();
         QTRY_COMPARE(released.count(), 2);

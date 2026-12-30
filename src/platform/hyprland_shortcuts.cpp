@@ -217,6 +217,8 @@ void HyprlandShortcuts::handleMessage(const QByteArray &message) {
         emit barRequested();
     } else if (name == "hold" && words.size() == 5) {
         emit keysHeld(areaIn(words));
+    } else if (name == "share-hold" && words.size() == 5) {
+        emit shareKeysHeld(areaIn(words));
     } else if (name == "release") {
         emit keysReleased();
     } else if (name == "paste" && words.size() == 6) {

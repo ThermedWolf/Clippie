@@ -721,6 +721,43 @@ private slots:
         QCOMPARE(bar.warnings, QStringList());
     }
 
+    void holdingTheShareKeysShowsWhatCanBeShared() {
+        Bar bar(7);
+        bar.shortcuts.take({"1", Shortcuts::shareName(2)});
+        auto *hints = bar.window->findChild<OverlayWindow *>("keyHints");
+        const auto find = [&](const char *name) { return findVisual(hints->contentItem(), name); };
+        emit bar.shortcuts.shareKeysHeld({});
+        QVERIFY(hints->isVisible() && find("hintSharing")->isVisible());
+        QVERIFY(find("hint-1") && !find("hint-2")); // Only what is taken for sharing counts here.
+        QCOMPARE(find("hintOlder")->property("key").toString(), QStringLiteral("6–7"));
+        for (const char *other : {"hintBar", "hintHistory", "hintDrag", "hintShare"})
+            QVERIFY(!find(other)->isVisible());
+        emit bar.shortcuts.keysReleased();
+        QTRY_VERIFY(!hints->isVisible());
+
+        emit bar.shortcuts.shareKeysHeld({});
+        emit bar.shortcuts.shareRequested(8); // No such copy, and nobody tells of the keys any more.
+        QTRY_VERIFY(!hints->isVisible());
+
+        // The usual keys show the usual pop-up again.
+        emit bar.shortcuts.shareKeysHeld({});
+        emit bar.shortcuts.keysReleased();
+        emit bar.shortcuts.keysHeld({});
+        QVERIFY(!find("hintSharing")->isVisible() && find("hintBar")->isVisible());
+        QVERIFY(!find("hint-1") && find("hint-2"));
+        emit bar.shortcuts.keysReleased();
+        QTRY_VERIFY(!hints->isVisible());
+
+        bar.controller.openShare(); // The devices are on the screen already.
+        emit bar.shortcuts.shareKeysHeld({});
+        QVERIFY(!hints->isVisible());
+        bar.controller.close();
+        bar.settings.setShowHints(false);
+        emit bar.shortcuts.shareKeysHeld({});
+        QVERIFY(!hints->isVisible());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
     void privateCopiesStayHiddenEverywhere() {
         Bar bar(1);
         QVERIFY(QTest::qWaitForWindowExposed(bar.window));

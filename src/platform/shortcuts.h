@@ -42,7 +42,7 @@ public:
     // The keys that share with 1 to 9, or none to leave those to other apps.
     void setShareKeys(const QStringList &modifiers);
     // How a digit for sharing is listed among the taken keys.
-    static QString shareName(int number) { return QStringLiteral("share %1").arg(number); }
+    Q_INVOKABLE static QString shareName(int number) { return QStringLiteral("share %1").arg(number); }
     // What a key is called on the user's keyboard: a modifier such as "CTRL", or one
     // of the ShortcutKeys.
     Q_INVOKABLE QString keyLabel(const QString &key) const;
@@ -66,7 +66,9 @@ signals:
     // The keys have been held for a while without anything else. `target` is the
     // window the user works in, on the desktop, or empty when there is none.
     void keysHeld(const QRect &target);
-    // After keysHeld(): they were let go, or the pointer moved.
+    // The keys that share are down. This comes at once, and moving the pointer does not end it.
+    void shareKeysHeld(const QRect &target);
+    // After keysHeld() or shareKeysHeld(): they were let go, or for the first the pointer moved.
     void keysReleased();
     void leftPressed();
     void rightPressed();

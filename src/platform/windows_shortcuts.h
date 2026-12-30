@@ -24,9 +24,11 @@ protected:
 
 private:
     class Hooks;
+    // Which keys are held, and no others.
+    enum class Held { Nothing, ShortcutKeys, ShareKeys };
 
     void reportArrow(int key);
-    void watchHold(bool chordHeld);
+    void watchHold(Held held);
     void checkHold();
     void endHold();
     void lookForField();
@@ -39,7 +41,8 @@ private:
 
     std::unique_ptr<Hooks> m_hooks;
     QPoint m_dragStart;
-    // Runs only while exactly the shortcut keys are held.
+    Held m_held = Held::Nothing;
+    // Runs only while exactly the shortcut keys, or those for sharing, are held.
     QTimer m_hold;
     QPoint m_holdStart;
     bool m_holdAnnounced = false;

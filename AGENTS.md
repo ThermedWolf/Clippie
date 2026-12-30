@@ -16,7 +16,7 @@ Commands and architecture are in `CLAUDE.md`.
 - The settings window ignores the chosen bar color, so an unreadable choice can always be undone there.
 - Start on boot is turned on once, at the first start of an installed copy. A build folder cannot turn it on, because it may be gone at the next login.
 - Dates and times follow the system region, not the chosen language.
-- The pop-up for held keys never takes the pointer or the keyboard, and closes when the pointer moves, so dragging to copy keeps working. As a card, a paste that starts from the bar shows its number and never the text.
+- The pop-up for held keys never takes the pointer or the keyboard, and closes when the pointer moves, so dragging to copy keeps working. With the keys for sharing it shows without waiting and stays when the pointer moves, since those are held for nothing else. As a card, a paste that starts from the bar shows its number and never the text.
 - Copies and pastes fly as letters by default, or as one card; each has its own switch and style. Letters of a paste go to the middle of the window, also on Windows, so no app is asked for its text cursor. A private copy never flies as letters, since those can be read.
 - A paste and its animation start together, as soon as the digit goes down. They never wait for the keys to go up. The pop-up stays until the last letter has left its card, or the letters would come out of nowhere.
 - Where the letters of a copy start is a guess from the dragged area (`LetterPlaces`), the same on every system. Asking the app would be exact, but only possible on Windows, and has the cost described below.

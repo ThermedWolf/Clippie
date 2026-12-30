@@ -88,6 +88,8 @@ void GnomeShortcuts::pressed(const QString &name, const QRect &target) {
 void GnomeShortcuts::follow(const QString &event, const QString &detail, const QRect &area) {
     if (event == QLatin1String("hold")) {
         emit keysHeld(area);
+    } else if (event == QLatin1String("share-hold")) {
+        emit shareKeysHeld(area);
     } else if (event == QLatin1String("release")) {
         emit keysReleased();
     } else if (event == QLatin1String("drag-start")) {

@@ -451,7 +451,15 @@ OverlayWindow {
             if (window.settings.showHints && !window.grabsKeyboard)
                 keyHints.open(target);
         }
+        function onShareKeysHeld(target) {
+            if (window.settings.showHints && !window.grabsKeyboard)
+                keyHints.openToShare(target);
+        }
         function onKeysReleased() {
+            keyHints.close();
+        }
+        // Also when there is no copy with that number.
+        function onShareRequested() {
             keyHints.close();
         }
         // Together with the paste itself, which main.cpp starts.

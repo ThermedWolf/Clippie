@@ -25,6 +25,10 @@ function distance(from, to) {
     return Math.max(Math.abs(from.x - to.x), Math.abs(from.y - to.y));
 }
 
+function maskOf(modifiers) {
+    return modifiers.reduce((all, name) => all | MASKS[name], 0);
+}
+
 function milliseconds() {
     return GLib.get_monotonic_time() / 1000;
 }
@@ -38,8 +42,10 @@ function pointer() {
 // keys change and when the pointer moves, but nothing about buttons. So the button is
 // looked at when the pointer moves, and with a timer only while it is down.
 export class HeldKeys {
-    constructor({modifiers, everyDrag, holdMs, pointerSlack}, desktop, send) {
-        this._wanted = modifiers.reduce((all, name) => all | MASKS[name], 0);
+    constructor({modifiers, shareModifiers, everyDrag, holdMs, pointerSlack}, desktop, send) {
+        this._wanted = maskOf(modifiers);
+        // 0 while there is nobody to share with.
+        this._sharing = maskOf(shareModifiers);
         this._everyDrag = everyDrag;
         this._holdMs = holdMs;
         this._slack = pointerSlack;
@@ -70,7 +76,7 @@ export class HeldKeys {
 
     // The keys were used for something, so holding them on shows nothing.
     end() {
-        this._hold = {spent: true};
+        this._hold = {keys: pointer().keys, spent: true};
     }
 
     _after(delay, run) {
@@ -84,16 +90,17 @@ export class HeldKeys {
 
     _followKeys() {
         const now = pointer();
-        const held = now.keys === this._wanted;
-        if (held && !this._hold)
-            this._startHold(now);
-        else if (!held)
+        if (this._hold && this._hold.keys !== now.keys)
             this._endHold();
+        if (!this._hold && now.keys === this._wanted)
+            this._startHold(now);
+        else if (!this._hold && this._sharing && now.keys === this._sharing)
+            this._startSharing(now);
         this._followPointer();
     }
 
     _startHold(from) {
-        const hold = {from, since: milliseconds(), announced: false};
+        const hold = {keys: from.keys, from, since: milliseconds(), announced: false};
         this._hold = hold;
         if (!this._drag) {
             this._free = from;
@@ -114,6 +121,12 @@ export class HeldKeys {
         });
     }
 
+    // Shows at once, and nothing is dragged with these keys, so the pointer may move.
+    _startSharing(now) {
+        this._hold = {keys: now.keys, announced: true};
+        this._send('share-hold', '', this._desktop.activeArea());
+    }
+
     _endHold() {
         if (this._hold?.announced)
             this._send('release');
@@ -122,7 +135,7 @@ export class HeldKeys {
 
     // Listens to the pointer only while that is needed.
     _followPointer() {
-        const needed = this._everyDrag || this._hold !== null || this._drag !== null;
+        const needed = this._everyDrag || this._hold?.keys === this._wanted || this._drag !== null;
         if (needed && !this._moved) {
             this._moved = this._tracker.connect('position-invalidated', () => this._pointerMoved());
         } else if (!needed && this._moved) {
@@ -133,9 +146,9 @@ export class HeldKeys {
 
     _pointerMoved() {
         const now = pointer();
-        if (this._hold?.announced && distance(this._hold.from, now) > this._slack) {
+        if (this._hold?.announced && this._hold.from && distance(this._hold.from, now) > this._slack) {
             this._send('release');
-            this._hold = {spent: true};
+            this._hold = {keys: this._hold.keys, spent: true};
         }
         if (this._drag)
             this._followDrag(now);

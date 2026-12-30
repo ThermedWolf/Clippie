@@ -896,17 +896,23 @@ private slots:
     void sharesWithKeysOfItsOwn() {
         WindowsShortcuts shortcuts; // Beside the running Clippie, which has nobody to share with.
         QSignalSpy shared(&shortcuts, &Shortcuts::shareRequested), pasted(&shortcuts, &Shortcuts::pasteRequested);
+        QSignalSpy held(&shortcuts, &Shortcuts::shareKeysHeld), released(&shortcuts, &Shortcuts::keysReleased);
         shortcuts.setShareKeys({"CTRL", "ALT", "SHIFT"});
         shortcuts.setKeys({"SUPER", "ALT", "SHIFT"}, "B", "Down");
         for (const int modifier : {VK_LCONTROL, VK_LMENU, VK_LSHIFT})
             key(modifier, true);
+        QTRY_COMPARE(held.count(), 1);
+        QTest::qWait(3 * Shortcuts::HoldPointerCheckMs);
+        QCOMPARE(released.count(), 0);
         for (const int digit : {'2', '1'}) { // Without letting go in between.
             key(digit, true);
             key(digit, false);
         }
         for (const int modifier : {VK_LSHIFT, VK_LMENU, VK_LCONTROL})
             key(modifier, false);
-        QTRY_COMPARE(shared.count(), 2);
+        QTRY_COMPARE(released.count(), 1);
+        QCOMPARE(held.count(), 1);
+        QCOMPARE(shared.count(), 2);
         QCOMPARE(shared.at(0).at(0).toInt(), 1);
         QCOMPARE(shared.at(1).at(0).toInt(), 0);
         QCOMPARE(pasted.count(), 0);
