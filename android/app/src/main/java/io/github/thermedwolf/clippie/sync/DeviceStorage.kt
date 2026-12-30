@@ -12,6 +12,7 @@ data class SavedDevice(
     val look: DeviceLook,
     val sync: Boolean,
     val sharesPrivate: Boolean,
+    val takes: Set<String>,
     val address: InetAddress?,
     val port: Int,
 )
@@ -37,6 +38,7 @@ class DeviceStorage(private val file: File) {
         look = DeviceLook.of(fields.optString("kind"), fields.optString("bar"), fields.optString("color")),
         sync = fields.optBoolean("sync", true),
         sharesPrivate = fields.optBoolean("sharesPrivate", true),
+        takes = LargeKind.setOf(fields.optString("takes")),
         // Always written as numbers, so this never asks a name server.
         address = fields.optString("address").takeIf { it.isNotEmpty() }?.let(InetAddress::getByName),
         port = fields.optInt("port"),
@@ -51,6 +53,7 @@ class DeviceStorage(private val file: File) {
                 JSONObject().put("name", device.name).put("kind", device.look.kind.savedName).put("bar", device.look.barSide.savedName)
                     .put("color", device.look.accent)
                     .put("sync", device.sync).put("sharesPrivate", device.sharesPrivate)
+                    .put("takes", device.takes.joinToString(" "))
                     .put("address", device.address?.hostAddress.orEmpty()).put("port", device.port),
             )
         }

@@ -19,6 +19,8 @@ data class Choices(
     val isDiscoverable: Boolean = true,
     /** Whether passwords and other private copies go to the user's devices. */
     val sharesPrivate: Boolean = false,
+    /** Whether files the user copies or shares with Clippie go to their devices. */
+    val sharesFiles: Boolean = false,
     /** "#RRGGBB", or empty to follow the phone. */
     val backgroundColor: String = "",
     val accentColor: String = "",
@@ -46,6 +48,7 @@ class Preferences(context: Context) {
             putBoolean(HANDLE_ON_LEFT, next.isHandleOnLeft)
             putBoolean(DISCOVERABLE, next.isDiscoverable)
             putBoolean(SHARE_PRIVATE, next.sharesPrivate)
+            putBoolean(SHARE_FILES, next.sharesFiles)
             putString(BACKGROUND_COLOR, next.backgroundColor)
             putString(ACCENT_COLOR, next.accentColor)
         }
@@ -59,6 +62,7 @@ class Preferences(context: Context) {
             isHandleOnLeft = file.getBoolean(HANDLE_ON_LEFT, it.isHandleOnLeft),
             isDiscoverable = file.getBoolean(DISCOVERABLE, it.isDiscoverable),
             sharesPrivate = file.getBoolean(SHARE_PRIVATE, it.sharesPrivate),
+            sharesFiles = file.getBoolean(SHARE_FILES, it.sharesFiles),
             backgroundColor = file.getString(BACKGROUND_COLOR, null) ?: it.backgroundColor,
             accentColor = file.getString(ACCENT_COLOR, null) ?: it.accentColor,
         )
@@ -94,6 +98,7 @@ class Preferences(context: Context) {
         const val EDGE_HANDLE = "edgeHandle"
         const val DISCOVERABLE = "discoverable"
         const val SHARE_PRIVATE = "sharePrivate"
+        const val SHARE_FILES = "shareFiles"
         const val BACKGROUND_COLOR = "backgroundColor"
         const val ACCENT_COLOR = "accentColor"
         const val HANDLE_POSITION = "handlePosition"

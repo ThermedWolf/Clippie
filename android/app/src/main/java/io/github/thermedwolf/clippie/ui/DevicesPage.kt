@@ -64,7 +64,10 @@ private fun YourDevices(clippie: Clippie, state: SyncState, choices: Choices) =
             SwitchRow(stringResource(R.string.share_private), choices.sharesPrivate, stringResource(R.string.share_private_explained)) { on ->
                 clippie.preferences.change { it.copy(sharesPrivate = on) }
             }
-
+        if (state.yours.isNotEmpty())
+            SwitchRow(stringResource(R.string.share_files), choices.sharesFiles, stringResource(R.string.share_files_explained)) { on ->
+                clippie.preferences.change { it.copy(sharesFiles = on) }
+            }
     }
 
 @Composable

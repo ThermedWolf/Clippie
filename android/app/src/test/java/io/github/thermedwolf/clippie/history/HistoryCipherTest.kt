@@ -26,6 +26,14 @@ class HistoryCipherTest {
     }
 
     @Test
+    fun opensAnImageOnlyWithItsOwnLabel() {
+        val sealed = cipher.encrypt(byteArrayOf(1, 2, 3), "picture a")
+        assertArrayEquals(byteArrayOf(1, 2, 3), cipher.decrypt(sealed, "picture a"))
+        assertNull(cipher.decrypt(sealed, "picture b"))
+        assertNull(cipher.decrypt(sealed))
+    }
+
+    @Test
     fun hashesTheSameTextTheSame() {
         assertArrayEquals(cipher.hash("text"), cipher.hash("text"))
     }

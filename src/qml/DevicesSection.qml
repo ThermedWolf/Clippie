@@ -182,7 +182,7 @@ SettingsSection {
         tokens: section.tokens
         Layout.fillWidth: true
         visible: section.devices.yours.count > 0
-        text: qsTr("Up to %1 MB per copy, without folders, and only to computers that are connected. The other computer removes them after %2 hours.").arg(100).arg(24)
+        text: qsTr("Up to %1 MB per copy, without folders, and only to devices that are connected. The other device removes them after %2 hours.").arg(100).arg(24)
         color: section.tokens.textMuted
         font.pixelSize: section.tokens.fontMeta
     }

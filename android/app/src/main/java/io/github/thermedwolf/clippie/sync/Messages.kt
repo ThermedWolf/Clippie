@@ -1,6 +1,6 @@
 package io.github.thermedwolf.clippie.sync
 
-/** Field names and message types on the network; the same as in the desktop's device_sync.cpp. */
+/** Field names and message types on the network; the same as in the desktop's message_names.h. */
 internal object Field {
     const val TYPE = "type"
     const val VALUE = "value"
@@ -10,6 +10,8 @@ internal object Field {
     const val KNOWN = "known"
     const val LATE = "late"
     const val SEQUENCE = "sequence"
+    const val SIZE = "size"
+    const val FILES = "files"
 }
 
 /** The picture this device gets on the others. */
@@ -31,6 +33,23 @@ internal object Type {
     const val OFFER = "offer"
     const val WANT = "want"
     const val PRIVATE_COPY = "private"
+    /** Which kinds of large copies a device takes; one that does not know them says nothing. */
+    const val TAKES = "takes"
+    const val LARGE = "large"
+    const val NEXT = "next"
+    const val PART = "part"
+    const val REFUSE = "refuse"
+    const val STOP = "stop"
+}
+
+/** The kinds of large copies, as they are called on the network. */
+internal object LargeKind {
+    const val IMAGE = "image"
+    const val FILES = "files"
+    val ALL = setOf(IMAGE, FILES)
+
+    /** Only what this Clippie knows. */
+    fun setOf(text: String) = text.split(' ').filter { it in ALL }.toSet()
 }
 
 internal fun messageOf(type: String, value: Any? = null, vararg fields: Pair<String, Any>): Message = buildMap {

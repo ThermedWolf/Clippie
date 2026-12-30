@@ -157,7 +157,7 @@
     "Send private copies to your devices": "Privékopieën naar je apparaten sturen",
     "Passwords and other copies that an app marks as private. The other device never saves them, and clears them from its clipboard after %1 seconds.": "Wachtwoorden en andere kopieën die een app als privé markeert. Het andere apparaat bewaart ze nooit en wist ze na %1 seconden van zijn klembord.",
     "Send copied files to your devices": "Gekopieerde bestanden naar je apparaten sturen",
-    "Up to %1 MB per copy, without folders, and only to computers that are connected. The other computer removes them after %2 hours.": "Tot %1 MB per kopie, zonder mappen, en alleen naar computers die verbonden zijn. De andere computer verwijdert ze na %2 uur.",
+    "Up to %1 MB per copy, without folders, and only to devices that are connected. The other device removes them after %2 hours.": "Tot %1 MB per kopie, zonder mappen, en alleen naar apparaten die verbonden zijn. Het andere apparaat verwijdert ze na %2 uur.",
     "Your last files were not sent to your devices. Together they can be at most 100 MB, without folders.": "Je laatste bestanden zijn niet naar je apparaten gestuurd. Samen mogen ze hoogstens 100 MB zijn, zonder mappen.",
     "Your last files did not reach all your devices.": "Je laatste bestanden zijn niet op al je apparaten aangekomen.",
     "Keep private copies until Clippie closes": "Privékopieën bewaren tot Clippie sluit",

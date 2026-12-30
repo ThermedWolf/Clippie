@@ -288,7 +288,10 @@ class DeviceSyncTest {
             when (message.type) {
                 Type.HELLO -> connection.send(messageOf(Type.COMMIT, PairingCode.commitment(number)))
                 Type.NUMBER -> connection.send(messageOf(Type.REVEAL, number))
-                Type.ACCEPT -> connection.send(messageOf(Type.ACCEPT))
+                Type.ACCEPT -> {
+                    connection.send(messageOf(Type.ACCEPT))
+                    connection.send(messageOf(Type.SYNC, true))
+                }
             }
         }.call(phone)
         eventually("the question appears") { phone.state.request != null }
