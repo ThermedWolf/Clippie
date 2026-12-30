@@ -36,8 +36,8 @@ struct ClipFiles {
     QString names() const;
     // The paths below each other, for apps that take only text.
     QString asText() const;
-    // On one line and quoted, so no name can act as a command.
-    QString forTerminal() const;
+    // On one line and quoted, so no name can act as a command. Nothing when that is not possible.
+    std::optional<QString> forTerminal() const;
 
     // Whether it makes the text around it run the other way.
     static bool changesDirection(QChar c);
@@ -46,5 +46,5 @@ struct ClipFiles {
     // "//server/share/file". Opening one on Windows sends the login of the user to that server.
     static bool isServerPath(const QString &path) { return path.startsWith(QLatin1StringView("//")); }
     static QString quotedForUnix(const QString &path);
-    static QString quotedForWindows(const QString &path);
+    static std::optional<QString> quotedForWindows(const QString &path);
 };

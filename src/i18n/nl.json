@@ -84,6 +84,7 @@
     "File": "Bestand",
     "Files": "Bestanden",
     "%1 files": "%1 bestanden",
+    "Nothing was pasted: a file has a name that could run a command in a terminal.": "Er is niets geplakt: een bestand heeft een naam die in een terminal een opdracht kan uitvoeren.",
     "Nothing was pasted: the files were moved or deleted.": "Er is niets geplakt: de bestanden zijn verplaatst of verwijderd.",
     "Some of those files were moved or deleted. Only the others were pasted.": "Een deel van die bestanden is verplaatst of verwijderd. Alleen de andere zijn geplakt.",
     "Your last image was not saved. Images are kept only while the history is encrypted.": "Je laatste afbeelding is niet bewaard. Afbeeldingen worden alleen bewaard als de geschiedenis versleuteld is.",

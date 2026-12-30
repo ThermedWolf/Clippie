@@ -240,6 +240,37 @@ private slots:
         QVERIFY(!source.asked.contains("text/html"));
     }
 
+    void noFileNameRunsACommandInATerminal() {
+        struct TerminalPaster : TextPaster {
+            using TextPaster::TextPaster;
+            int placed = 0;
+            void deliver(const QString &text) override {
+                if (!placeOnClipboard(text, Target::Terminal))
+                    return;
+                ++placed;
+                finish();
+            }
+        };
+        QTemporaryDir folder;
+        QFile file(folder.filePath("$(calc).txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        ClipboardMonitor clipboard;
+        TerminalPaster paster(clipboard);
+        paster.pasteFiles(*ClipFiles::fromPaths({file.fileName()}));
+        QTRY_VERIFY(!paster.busy());
+#ifdef Q_OS_WIN
+        QCOMPARE(paster.placed, 0);
+        QVERIFY(!paster.problem().isEmpty());
+#else
+        QCOMPARE(paster.placed, 1);
+        QCOMPARE(QGuiApplication::clipboard()->text(), "'" + file.fileName() + "'");
+#endif
+        paster.paste("next"); // It does not get stuck.
+        QTRY_COMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("next"));
+        QVERIFY(paster.problem().isEmpty());
+    }
+
     void typingNeverTakesLong() {
         QCOMPARE(TextPaster::typingDelay(1), 12);
         for (int length = 1; length <= TextPaster::MaxTypedLength; ++length)

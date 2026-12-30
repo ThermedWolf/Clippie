@@ -146,7 +146,8 @@ void HyprlandPaster::finishTyping(bool complete) {
 }
 
 void HyprlandPaster::pasteThroughClipboard(const QString &text, bool terminal) {
-    placeOnClipboard(text, terminal ? Target::Terminal : Target::App);
+    if (!placeOnClipboard(text, terminal ? Target::Terminal : Target::App))
+        return;
     QTimer::singleShot(ClipboardSettleMs, this, [this, terminal] {
         const QString keys = terminal ? QStringLiteral("CTRL SHIFT") : QStringLiteral("CTRL");
         const QString script = QString::fromLatin1(PasteScript).arg(QString::fromLatin1(m_window), keys);

@@ -13,8 +13,17 @@ bool hasControlCharacter(const QString &path) {
     });
 }
 
+// Not the backslash of Unix or the comma of PowerShell, which mean something there.
 bool isPlainLetter(QChar c) {
-    return c.isLetterOrNumber() || QStringLiteral("/\\._-+,:@").contains(c);
+    return c.isLetterOrNumber() || QStringLiteral("/._-+:@").contains(c);
+}
+
+// PowerShell runs $(...) between double quotes, and takes curly ones for a quote too. The
+// other shell of Windows (cmd) fills in %NAME%. No way of quoting stops both of them.
+bool canActInQuotes(const QString &path) {
+    return path.count(u'%') > 1 || std::any_of(path.begin(), path.end(), [](QChar c) {
+               return QStringLiteral("$`\u201C\u201D\u201E").contains(c);
+           });
 }
 
 QString nameOf(const QString &path) {
@@ -134,25 +143,44 @@ QString ClipFiles::asText() const {
     return QDir::toNativeSeparators(paths.join(u'\n'));
 }
 
-QString ClipFiles::forTerminal() const {
+std::optional<QString> ClipFiles::forTerminal() const {
     QStringList quoted;
-    for (const QString &path : paths)
+    for (const QString &path : paths) {
 #ifdef Q_OS_WIN
-        quoted << quotedForWindows(path);
+        const std::optional<QString> safe = quotedForWindows(path);
+        if (!safe)
+            return {};
+        quoted << *safe;
 #else
         quoted << quotedForUnix(path);
 #endif
+    }
     return quoted.join(u' ');
 }
 
 QString ClipFiles::quotedForUnix(const QString &path) {
     if (std::all_of(path.begin(), path.end(), isPlainLetter))
         return path;
-    return u'\'' + QString(path).replace(u'\'', QLatin1StringView("'\\''")) + u'\'';
+    QString quoted;
+    for (const QChar c : path) {
+        // Outside the quotes: in fish, a backslash also means something between them.
+        if (c == u'\'' || c == u'\\')
+            quoted += QStringLiteral("'\\%1'").arg(c);
+        else
+            quoted += c;
+    }
+    return u'\'' + quoted + u'\'';
 }
 
 // A name on Windows cannot contain a quote.
-QString ClipFiles::quotedForWindows(const QString &path) {
-    const QString native = QString(path).replace(u'/', u'\\');
-    return std::all_of(native.begin(), native.end(), isPlainLetter) ? native : u'"' + native + u'"';
+std::optional<QString> ClipFiles::quotedForWindows(const QString &path) {
+    if (canActInQuotes(path))
+        return {};
+    QString native = QString(path).replace(u'/', u'\\');
+    if (std::all_of(path.begin(), path.end(), isPlainLetter))
+        return native;
+    // Many programs read \" as a quote that belongs to the name.
+    while (native.endsWith(u'\\'))
+        native.chop(1);
+    return u'"' + native + u'"';
 }

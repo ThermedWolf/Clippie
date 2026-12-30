@@ -29,11 +29,16 @@ void TextPaster::pasteFiles(const ClipFiles &files) {
     enqueue({.text = {}, .files = files});
 }
 
-void TextPaster::placeOnClipboard(const QString &text, Target target) {
+bool TextPaster::placeOnClipboard(const QString &text, Target target) {
     // A terminal takes only text, and there each line would be a command.
-    if (m_current.files && target == Target::Terminal)
-        m_clipboard.setTextWithoutSaving(m_current.files->forTerminal());
-    else if (m_current.files)
+    if (m_current.files && target == Target::Terminal) {
+        const std::optional<QString> line = m_current.files->forTerminal();
+        if (!line) {
+            finish(QT_TR_NOOP("Nothing was pasted: a file has a name that could run a command in a terminal."));
+            return false;
+        }
+        m_clipboard.setTextWithoutSaving(*line);
+    } else if (m_current.files)
         m_clipboard.setFiles(*m_current.files);
     else if (!m_current.image.isEmpty())
         m_clipboard.setImage(m_current.image);
@@ -41,6 +46,7 @@ void TextPaster::placeOnClipboard(const QString &text, Target target) {
         m_clipboard.setPrivateText(text);
     else
         m_clipboard.setTextWithoutSaving(text);
+    return true;
 }
 
 void TextPaster::enqueue(const Paste &paste) {

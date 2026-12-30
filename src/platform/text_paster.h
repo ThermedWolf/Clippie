@@ -54,7 +54,8 @@ protected:
     void finish(const char *problem = nullptr);
 
     enum class Target { App, Terminal };
-    void placeOnClipboard(const QString &text, Target target = Target::App);
+    // False when that is not safe in a terminal. Then nothing is placed and the paste is finished.
+    bool placeOnClipboard(const QString &text, Target target = Target::App);
     bool typingAnimated() const { return m_typingAnimated && !m_current.isPrivate && !m_current.text.isEmpty(); }
 
 private:

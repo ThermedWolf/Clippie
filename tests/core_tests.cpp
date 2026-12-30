@@ -338,8 +338,17 @@ private slots:
         QCOMPARE(ClipFiles::quotedForUnix("/tmp/a b"), QStringLiteral("'/tmp/a b'"));
         QCOMPARE(ClipFiles::quotedForUnix("/tmp/$(id)"), QStringLiteral("'/tmp/$(id)'"));
         QCOMPARE(ClipFiles::quotedForUnix("/tmp/it's; id"), QStringLiteral("'/tmp/it'\\''s; id'"));
-        QCOMPARE(ClipFiles::quotedForWindows("C:/a/b.txt"), QStringLiteral("C:\\a\\b.txt"));
-        QCOMPARE(ClipFiles::quotedForWindows("C:/a & b"), QStringLiteral("\"C:\\a & b\""));
+        QCOMPARE(ClipFiles::quotedForUnix("/tmp/a\\b"), QStringLiteral("'/tmp/a'\\\\'b'"));
+        QCOMPARE(ClipFiles::quotedForUnix("/tmp/\\'; id"), QStringLiteral("'/tmp/'\\\\''\\''; id'"));
+
+        const auto onWindows = [](const QString &path) { return ClipFiles::quotedForWindows(path).value_or("refused"); };
+        QCOMPARE(onWindows("C:/a/b.txt"), QStringLiteral("C:\\a\\b.txt"));
+        QCOMPARE(onWindows("C:/"), QStringLiteral("C:\\"));
+        QCOMPARE(onWindows("C:/a & b"), QStringLiteral("\"C:\\a & b\""));
+        QCOMPARE(onWindows("C:/a,b/"), QStringLiteral("\"C:\\a,b\""));
+        QCOMPARE(onWindows("C:/100% it's (1).txt"), QStringLiteral("\"C:\\100% it's (1).txt\""));
+        for (const char *acts : {"C:/$(calc).txt", "C:/$home", "C:/a`b", "C:/%PATH%", "C:/a\u201c;calc", "C:/a\u201d;calc", "C:/a\u201e;calc"})
+            QCOMPARE(onWindows(acts), QStringLiteral("refused"));
     }
 
     void asksTheSystemAboutFiles() {
