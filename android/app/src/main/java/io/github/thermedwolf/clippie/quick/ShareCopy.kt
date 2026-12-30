@@ -21,7 +21,8 @@ fun shareCopy(context: Context, clip: Clip) {
         clipData = CopyProvider.clipDataOf("Clippie", addresses) // This is what the permission goes by.
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    // It is in Clippie already.
-    val own = arrayOf(ComponentName(context, SaveActivity::class.java), ComponentName(context, SendFilesActivity::class.java))
+    // It is in Clippie already, where it has a button of its own for friends.
+    val own = arrayOf(SaveActivity::class, SendFilesActivity::class, SendToFriendActivity::class)
+        .map { ComponentName(context, it.java) }.toTypedArray()
     context.startActivity(Intent.createChooser(send, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, own))
 }

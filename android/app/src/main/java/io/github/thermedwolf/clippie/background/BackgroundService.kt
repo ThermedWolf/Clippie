@@ -16,7 +16,7 @@ import io.github.thermedwolf.clippie.Choices
 import io.github.thermedwolf.clippie.Clippie
 import io.github.thermedwolf.clippie.clippie
 import io.github.thermedwolf.clippie.quick.EdgeHandle
-import io.github.thermedwolf.clippie.sync.DeviceLook
+import io.github.thermedwolf.clippie.sync.CopySender
 
 /**
  * Keeps Clippie running while its screen is closed: to receive copies, to show the
@@ -28,7 +28,10 @@ class BackgroundService : Service() {
         val isNeeded get() = receives || showsHandle
 
         companion object {
-            fun now(context: Context) = context.clippie.run { of(context, preferences.choices.value, sync.state.value.yours.isNotEmpty()) }
+            fun now(context: Context) = context.clippie.run {
+                val devices = sync.state.value
+                of(context, preferences.choices.value, devices.yours.isNotEmpty() || devices.friends.isNotEmpty())
+            }
 
             fun of(context: Context, choices: Choices, hasDevices: Boolean) = Work(
                 receives = choices.receivesInBackground && hasDevices,
@@ -157,10 +160,8 @@ class BackgroundService : Service() {
             running?.refresh()
         }
 
-        /** Shows at the edge handle that a copy came in, if the handle is there. */
-        fun showArrival(from: DeviceLook) {
-            running?.handle?.showArrival(from)
-        }
+        /** Shows at the edge handle that a copy came in. False when that is not possible now. */
+        fun showArrival(from: CopySender): Boolean = running?.handle?.showArrival(from) ?: false
 
         /** Without the service, Android may freeze Clippie before the copy is on its way. */
         fun sendBriefly(context: Context): Boolean =

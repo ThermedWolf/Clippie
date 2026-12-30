@@ -17,6 +17,10 @@ Qt::Edges directionOf(int key) {
     }
 }
 
+bool isPasteDigit(int key) {
+    return key >= '1' && key <= '9';
+}
+
 } // namespace
 
 void ChordTracker::setKeys(Modifiers chord, int historyKey, int barKey, const QSet<int> &taken) {
@@ -24,6 +28,11 @@ void ChordTracker::setKeys(Modifiers chord, int historyKey, int barKey, const QS
     m_historyKey = historyKey;
     m_barKey = barKey;
     m_taken = taken;
+}
+
+void ChordTracker::setShareKeys(Modifiers chord, const QSet<int> &taken) {
+    m_shareChord = chord;
+    m_takenForSharing = taken;
 }
 
 ChordTracker::Outcome ChordTracker::press(int key, Modifiers held, bool wasDown) {
@@ -34,6 +43,10 @@ ChordTracker::Outcome ChordTracker::press(int key, Modifiers held, bool wasDown)
     // Also holds back the repeats of a key that stays down after the modifiers are up.
     if (m_swallowed.contains(key))
         return {Action::None, true};
+    if (m_shareChord && held == m_shareChord && isPasteDigit(key) && !m_takenForSharing.contains(key)) {
+        m_swallowed << key;
+        return {Action::Share, true};
+    }
     if (!isChord(held) || m_taken.contains(key))
         return {};
     if (key == DragKey)
@@ -44,7 +57,7 @@ ChordTracker::Outcome ChordTracker::press(int key, Modifiers held, bool wasDown)
         action = Action::OpenHistory;
     } else if (key == m_barKey) {
         action = Action::OpenBar;
-    } else if (key >= '1' && key <= '9') {
+    } else if (isPasteDigit(key)) {
         action = Action::Paste;
     } else {
         return {};

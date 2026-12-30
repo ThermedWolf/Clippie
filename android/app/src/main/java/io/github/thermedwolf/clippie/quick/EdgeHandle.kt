@@ -19,7 +19,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import io.github.thermedwolf.clippie.MainActivity
 import io.github.thermedwolf.clippie.Preferences
 import io.github.thermedwolf.clippie.R
-import io.github.thermedwolf.clippie.sync.DeviceLook
+import io.github.thermedwolf.clippie.sync.CopySender
 import kotlin.math.abs
 
 /**
@@ -57,11 +57,8 @@ class EdgeHandle(private val context: Context, private val preferences: Preferen
         windows.removeView(view)
     }
 
-    /** A copy came in from a device that looks like this. */
-    fun showArrival(from: DeviceLook) {
-        if (!view.isMoving)
-            arrival.show(from, layout, isOnLeft)
-    }
+    /** A copy came in. False when it does not show, for example because the screen is off. */
+    fun showArrival(from: CopySender): Boolean = !view.isMoving && arrival.show(from, layout, isOnLeft)
 
     /** Again, after the screen turned or a move ended. */
     fun place() {

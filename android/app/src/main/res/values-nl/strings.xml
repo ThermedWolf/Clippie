@@ -163,4 +163,25 @@
     <string name="share_files">Bestanden naar je apparaten sturen</string>
     <string name="share_files_explained">Bestanden die je kopieert of vanuit een andere app met Clippie deelt. Hoogstens 100 MB per keer, en alleen naar apparaten die aanstaan. Daar verdwijnen ze na 24 uur.</string>
     <string name="field_takes_no_files">Dit veld neemt alleen tekst aan. Het is gekopieerd, dus je kunt het in een andere app plakken.</string>
+    <string name="friends_devices">Apparaten van vrienden</string>
+    <string name="no_friends">Nog geen. Een apparaat van iemand anders krijgt alleen de kopieën die jij ernaartoe stuurt. Voeg er hieronder een toe dat op je netwerk zit.</string>
+    <string name="friends_explained">Deze krijgen alleen wat je ernaartoe stuurt: met het pijltje bij een kopie in je geschiedenis, of via het deelmenu van elke app. Houd het pictogram van Clippie vast om te sturen wat je het laatst kopieerde.</string>
+    <string name="send_copied">Stuur wat ik kopieerde</string>
+    <string name="send_to_friend">Stuur naar een vriend</string>
+    <string name="send_to">Sturen naar</string>
+    <string name="whose_device">Van wie is %1$s?</string>
+    <string name="whose_device_explained">Je eigen apparaat krijgt alles wat je kopieert. Dat van een vriend krijgt alleen wat je ernaartoe stuurt.</string>
+    <string name="device_is_mine">Het is van mij</string>
+    <string name="device_is_friends">Het is van een vriend</string>
+    <string name="friend_request_title">%1$s wil af en toe een kopie met je delen</string>
+    <string name="too_old">%1$s heeft een oudere Clippie. Werk die eerst bij.</string>
+    <string name="friend_connecting">Sturen naar %1$s…</string>
+    <string name="friend_sending">Onderweg naar %1$s</string>
+    <string name="friend_waits">%1$s is er niet. Het apparaat krijgt dit zodra jullie op hetzelfde netwerk zitten, zolang Clippie blijft draaien.</string>
+    <string name="friend_away">⚠ Niet verstuurd: %1$s is er niet. Bestanden en privékopieën kunnen niet wachten.</string>
+    <string name="friend_nothing">Er is niets om te sturen</string>
+    <string name="friend_not_usable">⚠ Niet verstuurd. Dit kon niet worden gelezen, of is groter dan 100 MB.</string>
+    <string name="friend_missed_copy">⚠ Wat je het laatst stuurde, is niet aangekomen bij %1$s.</string>
+    <string name="friend_shared">%1$s stuurde je een kopie</string>
+    <string name="friend_gone">Dit apparaat staat niet meer in Clippie</string>
 </resources>

@@ -95,8 +95,12 @@ QtObject {
     // A paste that comes from the bar shows only its number.
     readonly property int numberCardSize: 48
 
-    // The card that shows which device sent a copy.
+    // The friends' devices to share a copy with.
+    readonly property int shareListWidth: 380
+
+    // The card that shows which device sent a copy. A friend's one also has its name.
     readonly property int arrivalWidth: 72
+    readonly property int arrivalNamedWidth: 240
     readonly property int arrivalHeight: 48
 
     readonly property int durationFast: animated ? 120 : 0

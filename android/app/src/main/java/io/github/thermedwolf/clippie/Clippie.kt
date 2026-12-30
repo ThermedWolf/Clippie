@@ -14,6 +14,7 @@ import io.github.thermedwolf.clippie.clipboard.FoundCopy
 import io.github.thermedwolf.clippie.clipboard.PhoneClipboard
 import io.github.thermedwolf.clippie.copies.ClipImage
 import io.github.thermedwolf.clippie.copies.CopyProvider
+import io.github.thermedwolf.clippie.copies.FriendSender
 import io.github.thermedwolf.clippie.copies.ImageReader
 import io.github.thermedwolf.clippie.copies.OtherApps
 import io.github.thermedwolf.clippie.copies.ReceivedFiles
@@ -21,8 +22,9 @@ import io.github.thermedwolf.clippie.history.Clip
 import io.github.thermedwolf.clippie.history.ClipContent
 import io.github.thermedwolf.clippie.history.History
 import io.github.thermedwolf.clippie.history.HistoryStore
+import io.github.thermedwolf.clippie.quick.FriendShortcuts
 import io.github.thermedwolf.clippie.quick.HandleColors
-import io.github.thermedwolf.clippie.sync.DeviceLook
+import io.github.thermedwolf.clippie.sync.CopySender
 import io.github.thermedwolf.clippie.sync.DeviceStatus
 import io.github.thermedwolf.clippie.sync.DeviceStorage
 import io.github.thermedwolf.clippie.sync.DeviceSync
@@ -76,6 +78,13 @@ class Clippie(private val context: Context) {
         AndroidIdentity.loadOrCreate(), DeviceStorage(File(context.filesDir, "devices.json")),
         DeviceSync.Options(phoneName(), receivedFiles, ImageReader::check), Receiver(),
     )
+    val friendShortcuts = FriendShortcuts(context, preferences)
+    val friendSender = FriendSender(sync, history, otherApps, ::readImage) { friend ->
+        if (reasons.isEmpty())
+            BackgroundService.sendBriefly(context)
+        scope.launch { friendShortcuts.used(friend.id) }
+    }
+    private var arrivalMessage: Toast? = null
     private val network = NetworkWatcher(context, sync::lookAround)
     private val broadcasts = context.getSystemService(WifiManager::class.java)
         ?.createMulticastLock("clippie:devices")?.apply { setReferenceCounted(false) }
@@ -99,9 +108,12 @@ class Clippie(private val context: Context) {
             history.state.map { it.canUndoClear }.distinctUntilChanged().collect { if (it) sync.forgetWaitingCopies() }
         }
         scope.launch {
-            val hasDevices = sync.state.map { it.yours.isNotEmpty() }
+            val hasDevices = sync.state.map { it.yours.isNotEmpty() || it.friends.isNotEmpty() }
             combine(preferences.choices, hasDevices) { choices, has -> BackgroundService.Work.of(context, choices, has) }
                 .distinctUntilChanged().collect { BackgroundService.update(context, it) }
+        }
+        scope.launch {
+            sync.state.map { state -> state.friends.map { it.copy(isConnected = true) } }.distinctUntilChanged().collect(friendShortcuts::offer)
         }
         scope.launch {
             sync.state.map { it.request }.distinctUntilChanged().collect {
@@ -192,10 +204,13 @@ class Clippie(private val context: Context) {
 
     private suspend fun saveImage(address: Uri): SaveResult {
         copiedHere()
-        val image = otherApps.bytes(address)?.let { withContext(decoding) { ImageReader.read(it) } } ?: return SaveResult.IMAGE_NOT_USABLE
+        val image = readImage(address) ?: return SaveResult.IMAGE_NOT_USABLE
         share { sync.shareImage(image.png) }
         return if (history.addImage(image) == null) SaveResult.IMAGE_NOT_SAVED else SaveResult.SAVED
     }
+
+    private suspend fun readImage(address: Uri): ClipImage? =
+        otherApps.bytes(address)?.let { withContext(decoding) { ImageReader.read(it) } }
 
     /** They stay out of the history: Android lets Clippie see another app's files only for a moment. */
     suspend fun sendFiles(addresses: List<Uri>): SaveResult {
@@ -274,50 +289,74 @@ class Clippie(private val context: Context) {
     }
 
     private inner class Receiver : DeviceSync.Receiver {
-        override fun copyReceived(text: String, late: Boolean, from: DeviceLook) {
+        override fun copyReceived(text: String, late: Boolean, from: CopySender) {
             history.add(text)
-            // A late copy must not replace what the user copied since.
-            if (!late)
-                scope.launch {
-                    newest++
-                    if (clipboard.place(text))
-                        BackgroundService.showArrival(from)
+            scope.launch {
+                // A late copy must not replace what the user copied since.
+                if (late) {
+                    showLateArrival(from)
+                    return@launch
                 }
+                newest++
+                if (clipboard.place(text))
+                    showArrival(from)
+            }
         }
 
-        override fun privateCopyReceived(text: String, from: DeviceLook) {
+        override fun privateCopyReceived(text: String, from: CopySender) {
             scope.launch {
                 newest++
                 if (clipboard.placePrivate(text)) {
                     BackgroundService.keepUntilPrivateIsGone(context)
-                    BackgroundService.showArrival(from)
+                    showArrival(from)
                 }
             }
         }
 
-        override fun imageReceived(image: ClipImage, late: Boolean, from: DeviceLook) =
+        override fun imageReceived(image: ClipImage, late: Boolean, from: CopySender) =
             received(late, from) { history.addImage(image).also { if (it == null) say(R.string.image_not_saved_here) } }
 
-        override fun filesReceived(files: List<File>, late: Boolean, from: DeviceLook) {
+        override fun filesReceived(files: List<File>, late: Boolean, from: CopySender) {
             planRemoval()
             received(late, from) { history.addFiles(files) }
         }
 
-        private fun received(late: Boolean, from: DeviceLook, save: suspend () -> Clip?) {
+        private fun received(late: Boolean, from: CopySender, save: suspend () -> Clip?) {
             scope.launch {
                 val moment = if (late) null else ++newest
                 val clip = save() ?: return@launch
-                if (moment == newest && clipboard.place(CopyProvider.addressesOf(context, clip)))
-                    BackgroundService.showArrival(from)
+                if (late)
+                    showLateArrival(from)
+                else if (moment == newest && clipboard.place(CopyProvider.addressesOf(context, clip)))
+                    showArrival(from)
             }
+        }
+
+        /** The user has no other sign of what a friend sent earlier. */
+        private fun showLateArrival(from: CopySender) {
+            if (from.friendName != null)
+                showArrival(from)
+        }
+
+        /** Who sent it always shows when it was a friend, also without the edge handle. */
+        private fun showArrival(from: CopySender) {
+            if (BackgroundService.showArrival(from) || from.friendName == null)
+                return
+            arrivalMessage?.cancel() // Several can arrive at once.
+            arrivalMessage = Toast.makeText(context, context.getString(R.string.friend_shared, from.friendName), Toast.LENGTH_LONG)
+                .apply { show() }
         }
 
         override fun filesNotSent() {
             scope.launch { say(R.string.files_not_sent) }
         }
+
+        override fun friendMissedCopy(name: String) {
+            scope.launch { say(R.string.friend_missed_copy, name) }
+        }
     }
 
-    private fun say(message: Int) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    private fun say(message: Int, vararg names: String) = Toast.makeText(context, context.getString(message, *names), Toast.LENGTH_LONG).show()
 
     private fun phoneName() =
         Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL

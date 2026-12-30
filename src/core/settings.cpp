@@ -12,6 +12,15 @@ Settings::FlightStyle styleFrom(const QVariant &saved) {
     return saved.toString() == CardName ? Settings::Card : Settings::Letters;
 }
 
+// In one fixed order, so the same keys always compare equal. Empty when they are too few.
+QStringList heldKeys(const QStringList &names) {
+    QStringList ordered;
+    for (const QString &name : {QStringLiteral("SUPER"), QStringLiteral("CTRL"), QStringLiteral("ALT"), QStringLiteral("SHIFT")})
+        if (names.contains(name))
+            ordered << name;
+    return ordered.size() >= Settings::FewestModifiers ? ordered : QStringList();
+}
+
 } // namespace
 
 Settings::Settings(const QString &path, const QString &barKey, QObject *parent)
@@ -27,7 +36,10 @@ Settings::Settings(const QString &path, const QString &barKey, QObject *parent)
     setPasteStyle(styleFrom(m_file.value("pasteStyle")));
     setShowHints(m_file.value("showHints", m_showHints).toBool());
     setLanguage(m_file.value("language").toString());
+    // Read first: the line after it saves other ones when the default would clash.
+    const QStringList savedShareModifiers = m_file.value("shareModifiers", m_shareModifiers).toStringList();
     setModifiers(m_file.value("modifiers", m_modifiers).toStringList());
+    setShareModifiers(savedShareModifiers);
     // Both at once: after a swap, each on its own would clash with the default of the other.
     const QString savedBarKey = ShortcutKeys::canonical(m_file.value("barKey", m_barKey).toString());
     const QString savedHistoryKey = ShortcutKeys::canonical(m_file.value("historyKey", m_historyKey).toString());
@@ -93,13 +105,21 @@ void Settings::setLanguage(const QString &language) {
 }
 
 void Settings::setModifiers(const QStringList &modifiers) {
-    // One fixed order, so the same keys always compare equal.
-    QStringList ordered;
-    for (const QString &name : {QStringLiteral("SUPER"), QStringLiteral("CTRL"), QStringLiteral("ALT"), QStringLiteral("SHIFT")})
-        if (modifiers.contains(name))
-            ordered << name;
-    if (ordered.size() >= FewestModifiers)
-        store(m_modifiers, ordered, "modifiers");
+    const QStringList held = heldKeys(modifiers);
+    if (held.isEmpty())
+        return;
+    if (held == m_shareModifiers) {
+        const QStringList usual{QStringLiteral("CTRL"), QStringLiteral("ALT"), QStringLiteral("SHIFT")};
+        const QStringList other{QStringLiteral("SUPER"), QStringLiteral("CTRL"), QStringLiteral("ALT")};
+        store(m_shareModifiers, held == usual ? other : usual, "shareModifiers");
+    }
+    store(m_modifiers, held, "modifiers");
+}
+
+void Settings::setShareModifiers(const QStringList &modifiers) {
+    const QStringList held = heldKeys(modifiers);
+    if (!held.isEmpty() && held != m_modifiers)
+        store(m_shareModifiers, held, "shareModifiers");
 }
 
 void Settings::setBarKey(const QString &key) {

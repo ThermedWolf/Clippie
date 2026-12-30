@@ -37,6 +37,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
         <activity
@@ -86,6 +87,28 @@
             </intent-filter>
         </activity>
 
+        <!-- FriendShortcuts turns it on once there is a friend's device. -->
+        <activity
+            android:name=".quick.SendToFriendActivity"
+            android:enabled="false"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/send_to_friend"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Clippie.Over">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
         <!-- Not exported: Android lets in only the app that a copy is pasted in or shared with. -->
         <provider
             android:name=".copies.CopyProvider"
@@ -96,6 +119,14 @@
         <!-- Not exported: only Clippie's own buttons open it. -->
         <activity
             android:name=".quick.SaveClipboardActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Clippie.Over" />
+
+        <!-- Not exported: any app could have the clipboard sent. The menu of Clippie's icon opens it as Clippie. -->
+        <activity
+            android:name=".quick.SendCopiedActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:taskAffinity=""

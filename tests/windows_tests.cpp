@@ -893,6 +893,26 @@ private slots:
         QCOMPARE(shortcuts.problem(), QString());
     }
 
+    void sharesWithKeysOfItsOwn() {
+        WindowsShortcuts shortcuts; // Beside the running Clippie, which has nobody to share with.
+        QSignalSpy shared(&shortcuts, &Shortcuts::shareRequested), pasted(&shortcuts, &Shortcuts::pasteRequested);
+        shortcuts.setShareKeys({"CTRL", "ALT", "SHIFT"});
+        shortcuts.setKeys({"SUPER", "ALT", "SHIFT"}, "B", "Down");
+        for (const int modifier : {VK_LCONTROL, VK_LMENU, VK_LSHIFT})
+            key(modifier, true);
+        for (const int digit : {'2', '1'}) { // Without letting go in between.
+            key(digit, true);
+            key(digit, false);
+        }
+        for (const int modifier : {VK_LSHIFT, VK_LMENU, VK_LCONTROL})
+            key(modifier, false);
+        QTRY_COMPARE(shared.count(), 2);
+        QCOMPARE(shared.at(0).at(0).toInt(), 1);
+        QCOMPARE(shared.at(1).at(0).toInt(), 0);
+        QCOMPARE(pasted.count(), 0);
+        QCOMPARE(editorText(), QString());
+    }
+
     void startsAtLoginThroughTheRunKey() {
         const QString key = "HKEY_CURRENT_USER\\Software\\ClippieTest";
         Autostart autostart(key, "C:/My Apps/clippie.exe");

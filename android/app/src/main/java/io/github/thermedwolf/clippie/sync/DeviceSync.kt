@@ -16,7 +16,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Shares copies between the user's own devices, directly and encrypted. It speaks
+ * Shares copies between the user's own devices, directly and encrypted, and sends single
+ * ones to the device of a friend. It speaks
  * the same protocol as the desktop's device_sync.cpp, which explains it further.
  * Everything that is private here runs on the loop.
  */
@@ -40,14 +41,16 @@ class DeviceSync(
 
     /** Called on the loop. */
     interface Receiver {
-        /** [late] copies were made while this device was away. [from] tells what sent it. */
-        fun copyReceived(text: String, late: Boolean, from: DeviceLook)
+        /** [late] copies were made while this device was away. */
+        fun copyReceived(text: String, late: Boolean, from: CopySender)
         /** Never to be saved. */
-        fun privateCopyReceived(text: String, from: DeviceLook)
+        fun privateCopyReceived(text: String, from: CopySender)
         /** A [late] one was made while this device was away, or before something newer was copied. */
-        fun imageReceived(image: ClipImage, late: Boolean, from: DeviceLook)
-        fun filesReceived(files: List<File>, late: Boolean, from: DeviceLook)
+        fun imageReceived(image: ClipImage, late: Boolean, from: CopySender)
+        fun filesReceived(files: List<File>, late: Boolean, from: CopySender)
         fun filesNotSent()
+        /** Files or a private copy, which do not wait for a device that is away. */
+        fun friendMissedCopy(name: String)
     }
 
     val id = identity?.id.orEmpty()
@@ -61,7 +64,7 @@ class DeviceSync(
     private val strangerNames = mutableMapOf<PeerConnection, String>()
     /** Removed by the user; nothing they still say counts. */
     private val leaving = mutableSetOf<PeerConnection>()
-    private val privateOffer = PrivateOffer(loop)
+    private val privateOffer = PrivateOffer(loop) { id -> devices[id]?.let { receiver.friendMissedCopy(it.name) } }
     /** One at a time: in the order they arrived, and never several in memory at once. */
     private val imageChecks = Executors.newSingleThreadExecutor { work -> Thread(work, "clippie-images").apply { isDaemon = true } }
     /** The images that are being checked, and which device they came from. */
@@ -85,7 +88,7 @@ class DeviceSync(
     init {
         loop.runAndWait {
             for (saved in storage.load()) {
-                devices[saved.id] = newLink(saved.id, saved.name).apply {
+                devices[saved.id] = newLink(saved.id, saved.name, saved.isFriend).apply {
                     look = saved.look
                     sync = saved.sync
                     sharesPrivate = saved.sharesPrivate
@@ -166,22 +169,23 @@ class DeviceSync(
 
     /** Sends a copy to every device that syncs, now or once it is back. */
     fun share(text: String) = loop.run {
-        privateOffer.forget() // It would arrive after this newer copy and replace it.
+        privateOffer.forgetOwn() // It would arrive after this newer copy and replace it.
         overtake()
-        for (device in devices.values.filter { it.sync && it.syncThere }) {
-            if (device.connection != null) {
-                sendCopy(device, text, late = false)
-            } else {
-                device.keepWaiting(text)
-                device.retries = 0
-                connect(device)
-            }
+        devices.values.filter { it.syncs }.forEach { sendOrKeep(it, text) }
+    }
+
+    private fun sendOrKeep(device: YourDeviceLink, text: String) {
+        if (device.connection != null) {
+            sendCopy(device, text, late = false)
+        } else {
+            device.keepWaiting(text)
+            connectAgain(device)
         }
     }
 
     /** As a text, to every device that takes images. */
     fun shareImage(png: ByteArray) = loop.run {
-        privateOffer.forget()
+        privateOffer.forgetOwn()
         for (device in devices.values.filter { it.mayTake(LargeKind.IMAGE) }) {
             device.sender.addImage(png)
             connectAgain(device)
@@ -190,7 +194,7 @@ class DeviceSync(
 
     /** Only to devices that are there, or that answer within a moment. */
     fun shareFiles(files: OutgoingFiles) = loop.run {
-        privateOffer.forget()
+        privateOffer.forgetOwn()
         files.keep()
         for (device in devices.values.filter { it.mayTake(LargeKind.FILES) }) {
             device.sender.addFiles(files)
@@ -216,7 +220,7 @@ class DeviceSync(
     }
 
     /** After the user turned that off. */
-    fun forgetFiles() = loop.run { devices.values.forEach { it.sender.forgetFiles() } }
+    fun forgetFiles() = loop.run { devices.values.filterNot { it.isFriend }.forEach { it.sender.forgetFiles() } }
 
     /**
      * Something was copied on this phone, so nothing older may replace it, here or elsewhere:
@@ -227,7 +231,7 @@ class DeviceSync(
     private fun overtake(except: YourDeviceLink? = null) {
         devices.values.filter { it !== except }.forEach { it.receiver.overtake() }
         checking.filter { it.first !== except }.forEach { it.second.isLate = true }
-        devices.values.forEach { it.sender.overtake() }
+        devices.values.filterNot { it.isFriend }.forEach { it.sender.overtake() } // A friend never gets that newer copy.
     }
 
     /** Offers a password to the devices that may have it. Only those that answer at once get it. */
@@ -240,7 +244,45 @@ class DeviceSync(
     }
 
     /** After the user turned that off. */
-    fun forgetPrivateCopy() = loop.run { privateOffer.forget() }
+    fun forgetPrivateCopy() = loop.run { privateOffer.forgetOwn() }
+
+    // --- For the device of one friend
+
+    private fun friend(id: String) = devices[id]?.takeIf { it.isFriend }
+
+    /** Waits when it is away, as [sendImageTo] does. */
+    fun sendTo(id: String, text: String) = loop.run {
+        val device = friend(id)?.takeIf { isUsable(text) } ?: return@run
+        device.sender.overtake()
+        sendOrKeep(device, text)
+    }
+
+    fun sendImageTo(id: String, png: ByteArray) = loop.run {
+        val device = friend(id) ?: return@run
+        device.sender.addImage(png)
+        connectAgain(device)
+    }
+
+    fun sendFilesTo(id: String, files: OutgoingFiles) = loop.run {
+        files.keep()
+        friend(id)?.let { device ->
+            if (device.isConnected && LargeKind.FILES in device.takes)
+                device.sender.addFiles(files)
+            else
+                receiver.friendMissedCopy(device.name)
+        }
+        files.release()
+        updateState()
+    }
+
+    fun sendPrivateTo(id: String, text: String) = loop.run {
+        val device = friend(id)?.takeIf { isUsable(text) } ?: return@run
+        device.sender.overtake()
+        val connection = device.connection ?: return@run receiver.friendMissedCopy(device.name)
+        val sequence = ++lastSequence
+        privateOffer.make(text, sequence, id)
+        connection.send(messageOf(Type.OFFER, null, Field.SEQUENCE to sequence))
+    }
 
     /** After clearing the history: those copies must not turn up elsewhere. */
     fun forgetWaitingCopies() = loop.run {
@@ -250,14 +292,15 @@ class DeviceSync(
         }
     }
 
-    fun add(id: String) = loop.run {
+    /** As one of the user's own, which gets every copy, or as that of a friend. */
+    fun add(id: String, isFriend: Boolean = false) = loop.run {
         val found = nearby[id] ?: return@run
         val address = found.address ?: return@run
         val identity = identity ?: return@run
         if (pairing.asked != null)
             return@run
         problem = null
-        pairing.ask(found) { newStranger { PeerConnection.connect(identity, loop, it, address, found.port) } }
+        pairing.ask(found, isFriend) { newStranger { PeerConnection.connect(identity, loop, it, address, found.port) } }
     }
 
     fun confirmAdding() = loop.run { pairing.confirm() }
@@ -266,7 +309,7 @@ class DeviceSync(
     fun declineRequest(code: String) = loop.run { pairing.decline(code) }
 
     fun setSync(id: String, sync: Boolean) = loop.run {
-        val device = devices[id]?.takeIf { it.sync != sync } ?: return@run
+        val device = devices[id]?.takeIf { !it.isFriend && it.sync != sync } ?: return@run
         device.sync = sync
         device.forgetCopies() // Also those on their way, or they would go again after a lost connection.
         device.sender.forget()
@@ -277,7 +320,8 @@ class DeviceSync(
     }
 
     fun setSharesPrivate(id: String, shares: Boolean) = loop.run {
-        devices[id]?.sharesPrivate = shares
+        val device = devices[id]?.takeIf { !it.isFriend } ?: return@run
+        device.sharesPrivate = shares
         save()
         updateState()
     }
@@ -304,7 +348,7 @@ class DeviceSync(
 
     // --- The network
 
-    // Without being discoverable and without own devices, nothing touches the network.
+    // Without being discoverable and without any device, nothing touches the network.
     private fun updateNetwork() {
         finder.name = if (isDiscoverable) ownName else ""
         if (!isActive || (!isDiscoverable && devices.isEmpty() && searching == null)) {
@@ -421,7 +465,7 @@ class DeviceSync(
                 connection.abort()
                 return
             }
-            val hello = messageOf(Type.HELLO, null, Field.VERSION to PROTOCOL_VERSION, Field.KNOWN to (peer in devices))
+            val hello = messageOf(Type.HELLO, null, Field.VERSION to PROTOCOL_VERSION, Field.KNOWN to (peer in devices), Field.FRIENDS to true)
             val about = mapOf(Field.NAME to ownName, Field.KIND to OWN_KIND.savedName)
             connection.send(if (mayKnowOurName(connection)) hello + about else hello)
         }
@@ -466,7 +510,7 @@ class DeviceSync(
         if (device != null)
             forget(device)
         if (pairing.uses(connection))
-            pairing.commitTo(connection)
+            pairing.commitTo(connection, knowsFriends = message[Field.FRIENDS] == true)
         else
             strangerNames[connection] = name
     }
@@ -617,7 +661,7 @@ class DeviceSync(
                 val isLate = message[Field.LATE] == true
                 if (!isLate)
                     overtake()
-                receiver.copyReceived(message.text, isLate, device.look)
+                receiver.copyReceived(message.text, isLate, device.asSender)
             }
             Type.CONFIRM -> {
                 device.sender.handle(message)
@@ -628,8 +672,12 @@ class DeviceSync(
                 device.wantedPassword = YourDeviceLink.WantedPassword(message.sequence, System.currentTimeMillis())
                 connection.send(messageOf(Type.WANT, null, Field.SEQUENCE to message.sequence))
             }
-            Type.WANT -> privateOffer.textFor(message.sequence)?.takeIf { device.mayHavePrivate }?.let {
-                connection.send(messageOf(Type.PRIVATE_COPY, it, Field.SEQUENCE to message.sequence))
+            Type.WANT -> {
+                val mayHaveIt = if (device.isFriend) privateOffer.friendId == device.id else privateOffer.friendId == null && device.mayHavePrivate
+                val text = privateOffer.textFor(message.sequence)?.takeIf { mayHaveIt } ?: return
+                connection.send(messageOf(Type.PRIVATE_COPY, text, Field.SEQUENCE to message.sequence))
+                if (device.isFriend)
+                    privateOffer.forget()
             }
             Type.PRIVATE_COPY -> {
                 // This device may have slept since it asked, and then the password is old.
@@ -639,13 +687,13 @@ class DeviceSync(
                 if (!isInTime || !device.sync || !isUsable(message.text))
                     return
                 overtake()
-                receiver.privateCopyReceived(message.text, device.look)
+                receiver.privateCopyReceived(message.text, device.asSender)
             }
             Type.REMOVE -> forget(device)
         }
     }
 
-    private fun newLink(id: String, name: String) = YourDeviceLink(id, name).also { device ->
+    private fun newLink(id: String, name: String, isFriend: Boolean) = YourDeviceLink(id, name, isFriend).also { device ->
         device.sender = LargeCopySender(SendingTo(device))
         device.receiver = LargeCopyReceiver(options.receivedFiles, ReceivingFrom(device))
     }
@@ -684,7 +732,8 @@ class DeviceSync(
                 updateState()
         }
 
-        override fun filesNotSent() = receiver.filesNotSent()
+        override fun filesNotSent() =
+            if (device.isFriend) receiver.friendMissedCopy(device.name) else receiver.filesNotSent()
     }
 
     private inner class ReceivingFrom(private val device: YourDeviceLink) : LargeCopyReceiver.Owner {
@@ -700,14 +749,14 @@ class DeviceSync(
                 loop.run {
                     checking -= check
                     if (image != null && arrived(moment))
-                        receiver.imageReceived(image, moment.isLate, device.look)
+                        receiver.imageReceived(image, moment.isLate, device.asSender)
                 }
             }
         }
 
         override fun filesArrived(files: List<File>, moment: LargeCopyReceiver.Moment) {
             if (arrived(moment))
-                receiver.filesReceived(files, moment.isLate, device.look)
+                receiver.filesReceived(files, moment.isLate, device.asSender)
         }
 
         /** False when the user turned the device off or removed it in the meantime. */
@@ -755,9 +804,9 @@ class DeviceSync(
     private inner class PairingOwner : Pairing.Owner {
         override fun pairingChanged() = updateState()
 
-        override fun paired(connection: PeerConnection, name: String) {
+        override fun paired(connection: PeerConnection, name: String, isFriend: Boolean) {
             val found = nearby.remove(connection.peerId)
-            val device = newLink(connection.peerId, name)
+            val device = newLink(connection.peerId, name, isFriend)
             device.look = DeviceLook(connection.kind)
             device.port = found?.port ?: options.port
             devices[device.id] = device
@@ -804,7 +853,8 @@ class DeviceSync(
 
     private fun updateState() {
         shown.value = SyncState(
-            yours = devices.values.map { it.toShown() }.sortedBy { it.name.lowercase() },
+            yours = devices.values.filterNot { it.isFriend }.map { it.toShown() }.sortedBy { it.name.lowercase() },
+            friends = devices.values.filter { it.isFriend }.map { it.toShownFriend() }.sortedBy { it.name.lowercase() },
             nearby = nearby.values.map { NearbyDevice(it.id, it.name, it.look) }.sortedBy { it.name.lowercase() },
             isSearching = searching != null,
             asked = pairing.asked,

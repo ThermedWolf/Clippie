@@ -21,17 +21,19 @@ Everything below works on Hyprland, Windows and Ubuntu, with a few [differences 
 - Copies that an app marks as private, as password managers do, are never saved to disk. On a computer they stay in the history until Clippie closes, up to 50, shown as dots with their length and time. Pasting one works as usual, and clears it from the clipboard after 30 seconds. In the settings you can hide the length, or not keep private copies at all.
 - Private copies are not shared, unless you turn that on: for all your devices, or only some. The other device does not keep them, and clears them from its clipboard after 30 seconds. Clippie cannot recognise a password without that mark, such as one copied from a text file.
 - What you copy on one of your devices appears on the others by itself: texts and images. Copied files are only sent when you turn that on. On a computer, a small picture of the sending device drops out of the bar when a copy arrives, or slides into the side of the history when that is open. The picture shows the bar where that device has it, in the highlight color of that device.
+- For a device that should not get everything, usually someone else's, there are [friends' devices](#friends-devices): you send them one copy at a time.
 - The bar follows the colors of your Omarchy theme, of Windows or of Ubuntu, or uses colors you pick.
 - The bar sits at the top, left, right or bottom of the screen. At the left and right it is a little thicker, and its buttons are icons without text. Elsewhere only History has an icon, in front of its text.
 - In the settings you can also turn off each animation, pick its style from moving examples, change the shortcuts, choose Dutch or English, start Clippie when you log in, see which version is installed, and quit it.
 
-These are the default shortcuts. The keys you hold and the keys that open the bar and the history can be changed.
+These are the default shortcuts. The keys you hold, for pasting and for sending to a friend, and the keys that open the bar and the history can be changed.
 
 | Shortcut | Action |
 |---|---|
 | Hold `Ctrl+Alt` and drag | Copy the selected text on release |
 | Hold `Ctrl+Alt` | Show the latest copies and what to press |
 | `Ctrl+Alt+1` … `9` | Paste the most recent copy, the second most recent, and so on. You can keep the keys held for the next one |
+| `Ctrl+Shift+Alt+1` … `9` | Send that copy to [a friend's device](#friends-devices): press the number of the device, with or without the keys still held |
 | `Ctrl+Alt+↓` (Ubuntu: `Ctrl+Alt+Space`) | Open or close the bar |
 | `Ctrl+Alt+V` | Open or close the history |
 | `←` / `→` | Select a newer or older copy |
@@ -61,6 +63,8 @@ A phone has no bar and no shortcuts, and Android only lets the app on screen or 
 
 **To send files or the original photo** to your computers, share them and choose **Send to your devices**, or copy them. First turn on **Send files to your devices** under **Your devices**. They are not kept in the history of the phone. Files from your computers are, for 24 hours: paste them, or tap the share button on their card to keep them somewhere.
 
+**To send something to a friend** whose device you added, see [Friends' devices](#friends-devices).
+
 **To paste an older copy:**
 
 - **Clippie keyboard**: shows your copies instead of letters, and a tap types one into the app. An image or file goes in directly when the app allows it, and onto the clipboard otherwise. It also saves what you copy while it is open. **Letters** brings back your own keyboard.
@@ -77,7 +81,7 @@ Saving automatically, the keyboard, both buttons and the handle are off until yo
 ## Your devices
 
 1. Open **Settings** on one device and go to **Devices**. It lists the devices on your network that run Clippie.
-2. Choose **Add** next to one. Its bar then asks whether to accept, and both screens show a code.
+2. Choose **Add** next to one, and then **It is mine**. Its bar then asks whether to accept, and both screens show a code.
 3. If the codes are the same, choose **Accept** there and then **Yes, add it** on the first device. From then on, both devices share what you copy.
 
 If the codes differ, or the other device asks nothing at all, someone else on the network is pretending to be it: choose **Decline** or **Cancel**.
@@ -85,6 +89,24 @@ If the codes differ, or the other device asks nothing at all, someone else on th
 Each device has its own switch to stop syncing, in both directions, and **Remove** ends it on both sides. A device that was off gets the last 9 texts it missed in its history, and the last 9 images up to 50 MB together. Clearing the history on one device leaves the others as they are.
 
 **Send copied files to your devices** is off until you turn it on in the settings, under **Devices**. It is for devices that are connected at that moment, up to 100 MB and 500 files per copy, without folders. The other device keeps them for 24 hours, or until you clear its history: paste them somewhere to keep them. Both need a Clippie that knows images and files; an older one gets only texts.
+
+### Friends' devices
+
+A friend's device gets only the copies you send to it, and you get only what your friend sends to you. Add it in the same way, but choose **It is a friend's**. Both devices then stay linked until one of you removes the other. Both need a Clippie that knows friends' devices.
+
+**On a computer**, hold `Ctrl+Shift+Alt` and press the number of a copy, as you would to paste it. That copy appears on the left and your friends' devices on the right: press the number of a device, click it, or use the arrows and `Enter`. The shortcut does nothing until you have added a friend's device. You can change its keys in the settings.
+
+**On a phone:**
+
+- In the share menu of any app, your friend's device is among the suggestions, under its own name. Android decides which suggestions it shows, so it may take a few times to appear in front. **Send to a friend** is always there, also in the menu of selected text.
+- In Clippie's history, tap the arrow on a copy.
+- Hold Clippie's icon and tap your friend's device to send what you copied last.
+
+What arrives is on your friend's clipboard at once, and in the history. A card names the device it came from. On a phone without the edge handle, a short message does.
+
+It works while you are on the same network. A text or image for a friend who is away waits, up to the last 9 of each, and arrives in their history once you are both on the same network again. It does not wait after Clippie stops. Files and private copies are only sent to a device that is there. Because you pick each copy yourself, private ones have no switch here: the other device does not keep them, and clears them after 30 seconds.
+
+### Network and firewall
 
 Finding and connecting uses port 47653 (TCP and UDP) on your local network, so a firewall must allow it on every device. Clippie takes care of that at its first start:
 
@@ -192,7 +214,7 @@ The Android app looks when you open it. It only downloads the new version: tap t
 
 Copies go only to the devices you added yourself, directly and encrypted, without a server in between. On each device the history is saved encrypted in `~/.local/share/clippie/history.db`, which only your user account can read. On Linux its key is in your keyring (GNOME Keyring, KWallet or another Secret Service), and on Windows in `history.key` beside it, locked to your Windows account. Without a keyring the texts are saved unencrypted, and images are not saved at all. Encryption protects a copy of the file, not against programs that run as you. If the key is lost, the history cannot be read any more, and new copies are not saved: quit Clippie and remove `history.db` to start again, on Windows together with `history.key`. The key that identifies the device is beside it in `device.pem`; don't copy that file to another device.
 
-While **Let other devices find this one** is on, anyone on your network can see the name of your computer, whether it is a laptop or a desktop, where its bar is and its highlight color, in their Clippie. With it off, only your own devices and one you are adding get that name. With no devices of your own either, Clippie uses the network only while you search for devices in the settings, and to look for [updates](#updates). GitHub then sees your IP address, but nothing about you or your copies.
+While **Let other devices find this one** is on, anyone on your network can see the name of your computer, whether it is a laptop or a desktop, where its bar is and its highlight color, in their Clippie. With it off, only the devices you added and one you are adding get that name. With no devices of your own either, Clippie uses the network only while you search for devices in the settings, and to look for [updates](#updates). GitHub then sees your IP address, but nothing about you or your copies.
 
 Files from your other computers are in the folder `received` beside the history. Only your user account can read it, but they are not encrypted, since other apps have to open them. Clippie never opens them itself. Together they take at most 1 GB; after that the oldest go first.
 
@@ -227,6 +249,7 @@ gh secret set CLIPPIE_ANDROID_PASSWORD --repo ThermedWolf/Clippie < ~/.local/sha
 6. **Android** (done)
 7. **Ubuntu** (done)
 8. **Images and files**: images and files on Linux and Windows, sharing them between devices, and Android (done)
+9. **Friends' devices**: sending single copies to someone else (done)
 
 ## License
 

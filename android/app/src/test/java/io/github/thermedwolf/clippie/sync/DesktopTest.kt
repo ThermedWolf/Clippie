@@ -40,6 +40,7 @@ class DesktopTest {
             .map { it[1].chunked(2).map { byte -> byte.toInt(16).toByte() }.toByteArray().decodeToString() }
         val state get() = reports.lastOrNull { it[0] == "state" }.orEmpty()
         val isConnected get() = state.getOrNull(3) == "1"
+        val hasFriend get() = reports.lastOrNull { it[0] == "friend" }?.get(1) == "1"
         fun asFound() = FoundDevice(id, "Desktop", port, InetAddress.getLoopbackAddress(), DeviceLook(DeviceKind.LAPTOP))
 
         override fun close() {
@@ -90,7 +91,7 @@ class DesktopTest {
         desktop.share("share", text.reversed())
         eventually("both copies arrive") { desktop.received("copy") == listOf(text) && phone.copies == listOf(text.reversed()) }
         assertEquals(DeviceKind.LAPTOP, phone.state.yours.single().look.kind)
-        assertEquals(listOf(DeviceLook(DeviceKind.LAPTOP)), phone.senders)
+        assertEquals(listOf(CopySender(DeviceLook(DeviceKind.LAPTOP))), phone.senders)
     }
 
     @Test
@@ -121,7 +122,7 @@ class DesktopTest {
         eventually("both see it change") { desktop.showsPhone("right", "#F2C230") && phone.shows(BarSide.RIGHT, "#4C8DFF") }
         desktop.share("share", "hello")
         eventually("the copy arrives") { phone.copies == listOf("hello") }
-        assertEquals(listOf(DeviceLook(DeviceKind.LAPTOP, BarSide.RIGHT, "#4C8DFF")), phone.senders)
+        assertEquals(listOf(CopySender(DeviceLook(DeviceKind.LAPTOP, BarSide.RIGHT, "#4C8DFF"))), phone.senders)
     }
 
     private fun Desktop.showsPhone(barSide: String, accent: String) = state.drop(5) == listOf(barSide, accent)
@@ -147,7 +148,7 @@ class DesktopTest {
         eventually("both arrive") {
             desktop.received("private") == listOf("from the phone") && phone.privateCopies == listOf("from the desktop")
         }
-        assertEquals(listOf(DeviceLook(DeviceKind.LAPTOP)), phone.senders)
+        assertEquals(listOf(CopySender(DeviceLook(DeviceKind.LAPTOP))), phone.senders)
         assertTrue(desktop.received("copy").isEmpty() && phone.copies.isEmpty())
     }
 
@@ -223,6 +224,64 @@ class DesktopTest {
         eventually("it arrives late") { phone.lateImages.singleOrNull().contentEquals(png) }
         assertTrue(phone.images.isEmpty())
         file.delete()
+    }
+
+    private fun befriendFromPhone() {
+        phone.sync.deviceFound(desktop.asFound())
+        phone.sync.add(desktop.id, isFriend = true)
+        eventually("the desktop asks") { desktop.state.getOrNull(1) == "asked-friend" }
+        eventually("the phone shows a code") { phone.state.asked?.code?.isNotEmpty() == true }
+        desktop.tell("accept")
+        eventually("the phone confirms") { phone.state.asked?.isConfirming == true }
+        phone.sync.confirmAdding()
+        eventually("both are connected") { phone.hasFriend && desktop.hasFriend }
+    }
+
+    @Test
+    fun sendsAFriendOnlyWhatIsPicked() {
+        befriendFromPhone()
+        assertTrue(phone.state.yours.isEmpty())
+        val png = Png.noise(300, 200, seed = 5)
+        val image = File.createTempFile("clippie", ".png").apply { writeBytes(png) }
+        phone.sync.share("only for my own devices")
+        desktop.share("share", "only for the desktop's own")
+        phone.sync.shareImage(png)
+        desktop.tell("image", image.asWord())
+        phone.sync.sharePrivate("my password")
+        desktop.share("private", "the desktop's password")
+        aMoment()
+        phone.sync.sendTo(desktop.id, "to the desktop")
+        desktop.tell("send", phone.sync.id, "to the phone".toByteArray().joinToString("") { "%02x".format(it) })
+        eventually("both texts arrive") { desktop.received("copy") == listOf("to the desktop") && phone.copies == listOf("to the phone") }
+        phone.sync.sendPrivateTo(desktop.id, "a password")
+        desktop.tell("sendprivate", phone.sync.id, "another".toByteArray().joinToString("") { "%02x".format(it) })
+        eventually("both passwords arrive") { desktop.received("private") == listOf("a password") && phone.privateCopies == listOf("another") }
+        assertTrue(phone.images.isEmpty() && desktop.reports.none { it[0] == "image" })
+        phone.sync.sendImageTo(desktop.id, png)
+        desktop.tell("sendimage", phone.sync.id, image.asWord())
+        eventually("both images arrive") {
+            phone.images.singleOrNull().contentEquals(png) && desktop.reports.count { it[0] == "image" && it[1] == png.sha256() } == 1
+        }
+        phone.sync.sendFilesTo(desktop.id, phone.outgoing("note.txt" to byteArrayOf(1, 2, 3)))
+        eventually("the file arrives") { desktop.received("file").size == 1 }
+        assertEquals(setOf("Desktop"), phone.senders.map { it.friendName }.toSet())
+        assertTrue(phone.missedByFriends.isEmpty())
+        image.delete()
+    }
+
+    @Test
+    fun isAFriendAskedFromTheDesktop() {
+        desktop.tell("found", phone.sync.id, phone.sync.port.toString())
+        desktop.tell("befriend", phone.sync.id)
+        eventually("the phone asks") { phone.state.request != null }
+        assertTrue(phone.state.request!!.isFriend)
+        phone.sync.acceptRequest(phone.state.request!!.code)
+        eventually("the desktop confirms") { desktop.state[1] == "confirming" }
+        desktop.tell("confirm")
+        eventually("both are connected") { phone.hasFriend && desktop.hasFriend }
+        assertTrue(phone.state.yours.isEmpty())
+        phone.sync.remove(desktop.id)
+        eventually("the desktop forgot") { desktop.reports.last { it[0] == "friend" }[1] == "-" }
     }
 
     @Test

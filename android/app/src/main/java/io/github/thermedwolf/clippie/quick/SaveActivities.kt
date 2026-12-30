@@ -21,10 +21,20 @@ private fun Activity.finishWith(result: SaveResult) {
 }
 
 /** What another app shared; anything else in it is ignored. */
-private fun Intent.sharedAddresses(): List<Uri> = when (action) {
+internal fun Intent.sharedAddresses(): List<Uri> = when (action) {
     Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java))
     Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(this, Intent.EXTRA_STREAM, Uri::class.java).orEmpty().filterNotNull()
     else -> emptyList()
+}
+
+/** The text another app shared, or that was selected there. */
+internal fun Intent.sharedText(): String {
+    val extra = when (action) {
+        Intent.ACTION_PROCESS_TEXT -> Intent.EXTRA_PROCESS_TEXT
+        Intent.ACTION_SEND -> Intent.EXTRA_TEXT
+        else -> null
+    }
+    return extra?.let(::getCharSequenceExtra)?.toString().orEmpty()
 }
 
 /** An app that shares a text may add a picture of it, as browsers do with a link. Then the text is what counts. */
@@ -45,12 +55,7 @@ class SaveActivity : ComponentActivity() {
             saveWith { clippie.save(addresses) }
             return
         }
-        val extra = when (intent.action) {
-            Intent.ACTION_PROCESS_TEXT -> Intent.EXTRA_PROCESS_TEXT
-            Intent.ACTION_SEND -> Intent.EXTRA_TEXT
-            else -> null
-        }
-        finishWith(clippie.save(extra?.let(intent::getCharSequenceExtra)?.toString().orEmpty()))
+        finishWith(clippie.save(intent.sharedText()))
     }
 }
 

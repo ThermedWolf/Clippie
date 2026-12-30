@@ -27,6 +27,7 @@
 #include "platform/this_computer.h"
 #include "platform/updater.h"
 #include "sync/device_sync.h"
+#include "sync/share_picker.h"
 #ifdef Q_OS_WIN
 #include "platform/windows_paster.h"
 #include "platform/windows_shortcuts.h"
@@ -216,6 +217,8 @@ int main(int argc, char *argv[]) {
         bar.setSide(settings.barSide());
         // While paused, only a drag with the keys held is a request to copy.
         shortcuts.setCopiesEveryDrag(settings.copyEveryDrag() && !clipboard.paused());
+        // Other apps keep these keys until there is somebody to share with.
+        shortcuts.setShareKeys(devices.friends()->count() > 0 ? settings.shareModifiers() : QStringList());
         shortcuts.setKeys(settings.modifiers(), settings.historyKey(), settings.barKey());
         // Letters go to the middle of the window, so then no app has to be asked.
         shortcuts.setAimsAtField(settings.animatePaste() && settings.pasteStyle() == Settings::Card);
@@ -246,6 +249,7 @@ int main(int argc, char *argv[]) {
     QObject::connect(&settings, &Settings::changed, &app, applySettings);
     QObject::connect(&theme, &Theme::changed, &app, applySettings);
     QObject::connect(&clipboard, &ClipboardMonitor::pausedChanged, &app, applySettings);
+    QObject::connect(devices.friends(), &DeviceList::countChanged, &app, applySettings);
 
     bar.setClipCount(history.count());
     QObject::connect(&history, &HistoryModel::countChanged, &bar, [&] { bar.setClipCount(history.count()); });
@@ -268,6 +272,11 @@ int main(int argc, char *argv[]) {
         history.setProblem(problem == LargeCopySender::NotAllowed
                                ? QT_TRANSLATE_NOOP("HistoryModel", "Your last files were not sent to your devices. Together they can be at most 100 MB, without folders.")
                                : QT_TRANSLATE_NOOP("HistoryModel", "Your last files did not reach all your devices."));
+    });
+    QObject::connect(&devices, &DeviceSync::friendMissedCopy, &history, [&](LargeCopySender::Problem problem) {
+        history.setProblem(problem == LargeCopySender::NotAllowed
+                               ? QT_TRANSLATE_NOOP("HistoryModel", "Your copy was not shared. Files can be at most 100 MB together, without folders.")
+                               : QT_TRANSLATE_NOOP("HistoryModel", "What you last shared did not arrive."));
     });
     QObject::connect(&clipboard, &ClipboardMonitor::imageRefused, &history, [&] {
         history.setProblem(QT_TRANSLATE_NOOP("HistoryModel", "Your last image was not saved. It is too large or damaged."));
@@ -326,6 +335,18 @@ int main(int argc, char *argv[]) {
         firewall.ask();
     QObject::connect(&shortcuts, &Shortcuts::barRequested, &bar, &BarController::toggleButtons);
     QObject::connect(&shortcuts, &Shortcuts::historyRequested, &bar, &BarController::toggleHistory);
+    SharePicker sharePicker(history, devices);
+    QObject::connect(&shortcuts, &Shortcuts::shareRequested, &sharePicker, [&](int index) {
+        // The keys stay down between the number of the copy and that of the device.
+        if (bar.mode() == BarController::Share && sharePicker.sentTo() < 0)
+            sharePicker.sendTo(index);
+        else if (sharePicker.start(index))
+            bar.openShare();
+    });
+    QObject::connect(&sharePicker, &SharePicker::finished, &bar, [&] {
+        if (bar.mode() == BarController::Share)
+            bar.close();
+    });
     // Images and files. False when it is a text.
     const auto pasteOtherAfter = [&paster, &history](int delay, int index) {
         if (const QByteArray image = history.imageAt(index); !image.isEmpty())
@@ -370,8 +391,13 @@ int main(int argc, char *argv[]) {
         if (!pasteOtherAfter(delay, index))
             pasteAfter(delay, history.textAt(index), history.isPrivateAt(index));
     });
-    QObject::connect(&bar, &BarController::modeChanged, &shortcuts,
-                     [&] { shortcuts.setCaughtArrows(bar.mode() == BarController::Buttons ? bar.usedArrows() : Qt::Edges()); });
+    QObject::connect(&bar, &BarController::modeChanged, &shortcuts, [&] {
+        shortcuts.setCaughtArrows(bar.mode() == BarController::Buttons ? bar.usedArrows() : Qt::Edges());
+#ifdef Q_OS_LINUX
+        if (GnomeShell *shell = GnomeShell::instance())
+            shell->setCatchesDigits(bar.mode() == BarController::Share);
+#endif
+    });
     QObject::connect(&shortcuts, &Shortcuts::leftPressed, &bar, &BarController::moveLeft);
     QObject::connect(&shortcuts, &Shortcuts::rightPressed, &bar, &BarController::moveRight);
     QObject::connect(&shortcuts, &Shortcuts::upPressed, &bar, &BarController::moveUp);
@@ -399,6 +425,7 @@ int main(int argc, char *argv[]) {
         {"settings", QVariant::fromValue(&settings)},
         {"autostart", QVariant::fromValue(&autostart)},
         {"devices", QVariant::fromValue(&devices)},
+        {"sharePicker", QVariant::fromValue(&sharePicker)},
         {"firewall", QVariant::fromValue(&firewall)},
         {"updater", QVariant::fromValue(&updater)},
     });

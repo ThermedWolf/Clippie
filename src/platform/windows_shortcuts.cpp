@@ -130,6 +130,11 @@ public:
         m_tracker.setKeys(chord, historyKey, barKey, taken);
     }
 
+    void setShareKeys(ChordTracker::Modifiers chord, const QSet<int> &taken) {
+        const QMutexLocker locker(&m_mutex);
+        m_tracker.setShareKeys(chord, taken);
+    }
+
     void setCaughtArrows(Qt::Edges arrows) {
         const QMutexLocker locker(&m_mutex);
         m_tracker.setCaughtArrows(arrows);
@@ -210,6 +215,8 @@ private:
             tellOwner([](WindowsShortcuts &owner) { emit owner.barRequested(); });
         if (outcome.action == ChordTracker::Action::OpenHistory)
             tellOwner([](WindowsShortcuts &owner) { emit owner.historyRequested(); });
+        if (outcome.action == ChordTracker::Action::Share)
+            tellOwner([index = key - '1'](WindowsShortcuts &owner) { emit owner.shareRequested(index); });
         if (pastes)
             tellOwner([index = key - '1'](WindowsShortcuts &owner) { owner.pick(index); });
         else if (chordHeld) // The user knows what to press, or uses another shortcut.
@@ -410,6 +417,15 @@ void WindowsShortcuts::applyKeys() {
     for (int digit = 1; digit <= PasteShortcuts; ++digit)
         check('0' + digit, QString::number(digit));
     m_hooks->setKeys(chord, history, bar, taken);
+    const auto shareChord = modifiersFrom(shareModifiers());
+    QSet<int> takenForSharing;
+    for (int digit = 1; shareChord && digit <= PasteShortcuts; ++digit) {
+        if (isUsedElsewhere(shareChord, '0' + digit)) {
+            takenForSharing << '0' + digit;
+            takenNames << shareName(digit);
+        }
+    }
+    m_hooks->setShareKeys(shareChord, takenForSharing);
     m_hooks->setEveryDrag(copiesEveryDrag());
     if (m_hooks->installed())
         setTakenKeys(takenNames);

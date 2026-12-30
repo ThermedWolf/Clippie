@@ -29,6 +29,7 @@ import io.github.thermedwolf.clippie.ui.ClipList
 import io.github.thermedwolf.clippie.ui.ClippieTheme
 import io.github.thermedwolf.clippie.ui.SaveNewCopyOnFocus
 import io.github.thermedwolf.clippie.ui.Space
+import io.github.thermedwolf.clippie.ui.sendingToFriend
 import kotlinx.coroutines.launch
 
 /** The history over the app the user is in, from the edge handle, the tile or the notification. */
@@ -52,7 +53,14 @@ class HistorySheetActivity : ComponentActivity() {
                 )
                 OutlinedButton(::saveClipboard) { Text(stringResource(R.string.save_clipboard)) }
             }
-            ClipList(history, clippie.history::preview, tapLabel = stringResource(R.string.copy_again), onTap = ::copy) { shareCopy(this@HistorySheetActivity, it) }
+            val send = sendingToFriend(clippie) { message ->
+                say(message)
+                finish()
+            }
+            ClipList(
+                history, clippie.history::preview, tapLabel = stringResource(R.string.copy_again), onTap = ::copy,
+                onShare = { shareCopy(this@HistorySheetActivity, it) }, onSend = send,
+            )
         }
     }
 
@@ -68,5 +76,7 @@ class HistorySheetActivity : ComponentActivity() {
         }
     }
 
-    private fun say(message: Int) = Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+    private fun say(message: Int) = say(getString(message))
+
+    private fun say(message: String) = Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
 }

@@ -32,6 +32,8 @@ class Settings : public QObject {
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY changed)
     // The keys held for every shortcut, as Hyprland names them.
     Q_PROPERTY(QStringList modifiers READ modifiers WRITE setModifiers NOTIFY changed)
+    // The keys held to share a copy with a friend's device. Never the same as `modifiers`.
+    Q_PROPERTY(QStringList shareModifiers READ shareModifiers WRITE setShareModifiers NOTIFY changed)
     // Whether other devices on the network can see this one.
     Q_PROPERTY(bool discoverable READ discoverable WRITE setDiscoverable NOTIFY changed)
     // Whether passwords and other private copies go to the user's devices.
@@ -82,7 +84,10 @@ public:
     QString language() const { return m_language; }
     void setLanguage(const QString &language);
     QStringList modifiers() const { return m_modifiers; }
+    // The keys for sharing make way when they are the same.
     void setModifiers(const QStringList &modifiers);
+    QStringList shareModifiers() const { return m_shareModifiers; }
+    void setShareModifiers(const QStringList &modifiers);
     QString barKey() const { return m_barKey; }
     void setBarKey(const QString &key);
     QString historyKey() const { return m_historyKey; }
@@ -129,6 +134,7 @@ private:
     bool m_showHints = true;
     QString m_language;
     QStringList m_modifiers{QStringLiteral("CTRL"), QStringLiteral("ALT")};
+    QStringList m_shareModifiers{QStringLiteral("CTRL"), QStringLiteral("ALT"), QStringLiteral("SHIFT")};
     QString m_barKey;
     QString m_historyKey = QStringLiteral("V");
     bool m_discoverable = true;

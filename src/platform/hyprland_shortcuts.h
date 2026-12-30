@@ -21,8 +21,10 @@ public:
 
     // Which of Clippie's keys something else already uses together with `modifiers`.
     // `openingKeys` open the bar and the history. The arrow keys are also used on their
-    // own, and then listed as "plain Left".
-    static QStringList takenKeys(const QByteArray &bindsJson, const QStringList &modifiers, const QStringList &openingKeys);
+    // own, and then listed as "plain Left". The digits are also used with `shareModifiers`,
+    // and then listed by their shareName().
+    static QStringList takenKeys(const QByteArray &bindsJson, const QStringList &modifiers, const QStringList &openingKeys,
+                                 const QStringList &shareModifiers = {});
 
 protected:
     void applyKeys() override;

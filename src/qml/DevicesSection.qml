@@ -3,14 +3,18 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 
-// The user's own devices, each with its sync switch, and the ones on the
-// network that can be added.
+// The user's own devices, each with its sync switch, those of friends, and the ones on
+// the network that can be added.
 SettingsSection {
     id: section
 
     required property Settings settings
     required property DeviceSync devices
     required property Firewall firewall
+    required property Shortcuts shortcuts
+
+    // The device that the user wants to add, until they told whose it is.
+    property string adding: ""
 
     title: qsTr("Your devices")
     Component.onCompleted: {
@@ -122,27 +126,13 @@ SettingsSection {
                     onToggled: section.devices.setSharesPrivate(device.deviceId, checked)
                 }
             }
-            // Asks once more in place, since adding it again needs both devices.
-            ChoiceButton {
-                id: removeButton
+            RemoveDeviceButton {
                 objectName: "deviceRemove"
-                property bool sure: false
-
                 Layout.alignment: Qt.AlignTop
                 Layout.topMargin: (section.tokens.settingHeight - height) / 2
                 tokens: section.tokens
-                text: sure ? qsTr("Really remove?") : qsTr("Remove")
-                Accessible.role: Accessible.Button
-                Accessible.name: sure ? text : qsTr("Remove %1").arg(device.name)
-                Accessible.checkable: false
-                onActiveFocusChanged: if (!activeFocus)
-                    sure = false
-                onClicked: {
-                    if (sure)
-                        section.devices.remove(device.deviceId);
-                    else
-                        sure = true;
-                }
+                name: device.name
+                onConfirmed: section.devices.remove(device.deviceId)
             }
         }
     }
@@ -187,10 +177,19 @@ SettingsSection {
         font.pixelSize: section.tokens.fontMeta
     }
 
+    FriendsDevices {
+        objectName: "friendsDevices"
+        Layout.topMargin: section.tokens.spaceExtraLarge
+        tokens: section.tokens
+        devices: section.devices
+        shareKeys: section.settings.shareModifiers.map(name => section.shortcuts.keyLabel(name)).join("+")
+    }
+
     SettingsText {
         tokens: section.tokens
         Layout.topMargin: section.tokens.spaceExtraLarge
         text: qsTr("On your network")
+        font.pixelSize: section.tokens.fontHeading
         font.weight: Font.DemiBold
     }
 
@@ -206,6 +205,15 @@ SettingsSection {
             required property int barSide
             required property string accent
             readonly property bool asked: section.devices.askedId === deviceId
+            readonly property bool choosing: section.adding === deviceId && !asked
+
+            function add(isFriend: bool): void {
+                section.adding = "";
+                if (isFriend)
+                    section.devices.addFriend(deviceId);
+                else
+                    section.devices.add(deviceId);
+            }
 
             objectName: "nearby-" + name
             Layout.fillWidth: true
@@ -242,11 +250,52 @@ SettingsSection {
                     objectName: "nearbyAdd"
                     tokens: section.tokens
                     enabled: found.asked || section.devices.askedId === ""
-                    text: found.asked ? qsTr("Cancel") : qsTr("Add")
+                    text: found.asked || found.choosing ? qsTr("Cancel") : qsTr("Add")
                     Accessible.role: Accessible.Button
-                    Accessible.name: found.asked ? text : qsTr("Add %1").arg(found.name)
+                    Accessible.name: found.asked || found.choosing ? text : qsTr("Add %1").arg(found.name)
                     Accessible.checkable: false
-                    onClicked: found.asked ? section.devices.cancelAdding() : section.devices.add(found.deviceId)
+                    onClicked: {
+                        if (found.asked)
+                            section.devices.cancelAdding();
+                        else
+                            section.adding = found.choosing ? "" : found.deviceId;
+                    }
+                }
+            }
+            // A wrong guess would send everything to somebody else, so it has to be told.
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.bottomMargin: section.tokens.spaceMedium
+                visible: found.choosing
+                spacing: section.tokens.spaceMedium
+
+                SettingsText {
+                    tokens: section.tokens
+                    Layout.fillWidth: true
+                    text: qsTr("Whose device is it? Your own gets everything you copy. A friend's gets only what you share with it.")
+                    Accessible.role: Accessible.AlertMessage
+                    Accessible.name: text
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: section.tokens.spaceMedium
+
+                    ChoiceButton {
+                        objectName: "nearbyMine"
+                        tokens: section.tokens
+                        text: qsTr("It is mine")
+                        Accessible.role: Accessible.Button
+                        Accessible.checkable: false
+                        onClicked: found.add(false)
+                    }
+                    ChoiceButton {
+                        objectName: "nearbyFriend"
+                        tokens: section.tokens
+                        text: qsTr("It is a friend's")
+                        Accessible.role: Accessible.Button
+                        Accessible.checkable: false
+                        onClicked: found.add(true)
+                    }
                 }
             }
             SettingsText {

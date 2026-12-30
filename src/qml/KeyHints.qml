@@ -14,6 +14,8 @@ OverlayWindow {
     required property Shortcuts shortcuts
     required property string barKey
     required property string historyKey
+    // The keys that share a copy with 1 to 9, or empty when there is nobody to share with.
+    required property string shareKeys
     required property bool showsPrivateLength
     // One of Settings.FlightStyle.
     required property int pasteStyle
@@ -32,6 +34,7 @@ OverlayWindow {
     property bool canOpenBar: false
     property bool canOpenHistory: false
     property bool canDrag: false
+    property bool canShare: false
 
     // `target` is the window the user works in, on the desktop.
     function open(target: rect): void {
@@ -114,6 +117,7 @@ OverlayWindow {
         canOpenBar = !shortcuts.isTaken(barKey);
         canOpenHistory = !shortcuts.isTaken(historyKey);
         canDrag = shortcuts.canDrag();
+        canShare = shareKeys !== "" && history.count > 0;
     }
 
     title: "Clippie keys"
@@ -229,7 +233,7 @@ OverlayWindow {
                 Grid {
                     id: keyList
                     anchors.horizontalCenter: parent.horizontalCenter
-                    columns: hints.dock.upright ? 1 : 4
+                    columns: hints.dock.upright ? 1 : 5
                     columnSpacing: hints.tokens.spaceExtraLarge
                     rowSpacing: hints.tokens.spaceMedium
 
@@ -256,6 +260,12 @@ OverlayWindow {
                         visible: hints.canDrag
                         key: qsTr("Drag")
                         action: qsTr("Copy text")
+                    }
+                    KeyHint {
+                        objectName: "hintShare"
+                        visible: hints.canShare
+                        key: hints.shareKeys + "+1–9"
+                        action: qsTr("Share")
                     }
                 }
             }

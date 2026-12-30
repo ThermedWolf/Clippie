@@ -165,4 +165,25 @@
     <string name="share_files">Send files to your devices</string>
     <string name="share_files_explained">Files you copy, or share with Clippie from another app. Up to 100 MB at a time, and only to devices that are on. They are removed there after 24 hours.</string>
     <string name="field_takes_no_files">This field takes only text. It is copied, so you can paste it in another app.</string>
+    <string name="friends_devices">Friends’ devices</string>
+    <string name="no_friends">None yet. A device of someone else gets only the copies you choose to send to it. Add one that is on your network below.</string>
+    <string name="friends_explained">These get only what you send to them: with the arrow on a copy in your history, or from the share menu of any app. Hold Clippie’s icon to send what you copied last.</string>
+    <string name="send_copied">Send what I copied</string>
+    <string name="send_to_friend">Send to a friend</string>
+    <string name="send_to">Send to</string>
+    <string name="whose_device">Whose device is %1$s?</string>
+    <string name="whose_device_explained">Your own gets everything you copy. A friend’s gets only what you send to it.</string>
+    <string name="device_is_mine">It is mine</string>
+    <string name="device_is_friends">It is a friend’s</string>
+    <string name="friend_request_title">%1$s wants to share copies with you, one by one</string>
+    <string name="too_old">%1$s has an older Clippie. Update it there first.</string>
+    <string name="friend_connecting">Sending to %1$s…</string>
+    <string name="friend_sending">On its way to %1$s</string>
+    <string name="friend_waits">%1$s is away. It gets this once you are on the same network, as long as Clippie keeps running.</string>
+    <string name="friend_away">⚠ Not sent: %1$s is away. Files and private copies cannot wait.</string>
+    <string name="friend_nothing">There is nothing to send</string>
+    <string name="friend_not_usable">⚠ Not sent. This could not be read, or is larger than 100 MB.</string>
+    <string name="friend_missed_copy">⚠ What you last sent did not reach %1$s.</string>
+    <string name="friend_shared">%1$s sent you a copy</string>
+    <string name="friend_gone">This device is no longer in Clippie</string>
 </resources>

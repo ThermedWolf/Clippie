@@ -311,6 +311,9 @@ private slots:
         QCOMPARE(taken(R"([{"modmask":12,"key":"DOWN"},{"modmask":0,"key":"Down"}])"), QStringList({"Down", "plain Down"}));
         QCOMPARE(taken(R"([{"modmask":12,"key":"v"},{"modmask":12,"key":"","keycode":12},{"modmask":12,"key":"mouse:272"}])"),
                  QStringList({"V", "3", "mouse:272"}));
+        const QByteArray withShift = R"([{"modmask":13,"key":"","keycode":12},{"modmask":13,"key":"V"},{"modmask":12,"key":"4"}])";
+        QCOMPARE(taken(withShift), QStringList("4"));
+        QCOMPARE(HyprlandShortcuts::takenKeys(withShift, {"CTRL", "ALT"}, {"V"}, {"CTRL", "ALT", "SHIFT"}), QStringList({"share 3", "4"}));
     }
 
     void addsShortcutsOnConnectReloadAndChange() {
@@ -321,7 +324,7 @@ private slots:
                                     hyprland.fullServerName());
         shortcuts.setKeys({"CTRL", "ALT"}, "V", "Down");
         QTRY_VERIFY(logOf(directory).contains(
-            R"(clippie.start({ modifiers = { "CTRL", "ALT" }, history = { name = "V", key = "V" }, bar = { name = "Down", key = "code:116" }, taken = { ["3"] = true, }, every_drag = false, terminals = { "foot", )"));
+            R"(clippie.start({ modifiers = { "CTRL", "ALT" }, share = {}, history = { name = "V", key = "V" }, bar = { name = "Down", key = "code:116" }, taken = { ["3"] = true, }, every_drag = false, terminals = { "foot", )"));
         QTRY_VERIFY(shortcuts.problem().contains("Ctrl+Alt+3"));
 
         QVERIFY(hyprland.hasPendingConnections() || hyprland.waitForNewConnection(1000));
@@ -338,10 +341,45 @@ private slots:
             const QByteArray log = logOf(directory);
             return log.mid(log.lastIndexOf("clippie.start({ "));
         };
-        QTRY_VERIFY(lastStart().contains(R"(modifiers = { "SUPER", "ALT" }, history = { name = "B", key = "B" }, bar = { name = "Down", key = "code:116" }, taken = { }, every_drag = false)"));
+        QTRY_VERIFY(lastStart().contains(R"(modifiers = { "SUPER", "ALT" }, share = {}, history = { name = "B", key = "B" }, bar = { name = "Down", key = "code:116" }, taken = { }, every_drag = false)"));
         shortcuts.setCopiesEveryDrag(true);
         QTRY_VERIFY(lastStart().contains(R"(taken = { }, every_drag = true)"));
         QTRY_COMPARE(shortcuts.problem(), QString());
+    }
+
+    void sharesOnlyWithSomebodyToShareWith() {
+        QTemporaryDir directory;
+        QLocalServer hyprland;
+        QVERIFY(hyprland.listen(directory.filePath("events")));
+        HyprlandShortcuts shortcuts(fakeHyprctl(directory, R"([{"modmask":13,"key":"3","description":"Mine"}])"),
+                                    hyprland.fullServerName());
+        QSignalSpy shared(&shortcuts, &Shortcuts::shareRequested);
+        shortcuts.setKeys({"CTRL", "ALT"}, "V", "Down");
+        QTRY_VERIFY(logOf(directory).contains("share = {}"));
+        QCOMPARE(shortcuts.problem(), QString());
+        shortcuts.setShareKeys({"CTRL", "ALT", "SHIFT"});
+        QTRY_VERIFY(logOf(directory).contains(R"(share = {"CTRL", "ALT", "SHIFT"})"));
+        QVERIFY(logOf(directory).contains(R"(taken = { ["share 3"] = true, })"));
+        QTRY_VERIFY2(shortcuts.problem().contains("Ctrl+Alt+Shift+3"), qPrintable(shortcuts.problem()));
+        QVERIFY(shortcuts.isTaken("share 3") && !shortcuts.isTaken("3"));
+
+        QVERIFY(hyprland.hasPendingConnections() || hyprland.waitForNewConnection(1000));
+        QLocalSocket *events = hyprland.nextPendingConnection();
+        events->write("custom>>clippie:share 0\ncustom>>clippie:share\ncustom>>clippie:share 10\ncustom>>clippie:share 2\n");
+        events->flush();
+        QTRY_COMPARE(shared.count(), 1);
+        QCOMPARE(shared.at(0).at(0).toInt(), 1);
+    }
+
+    void readsTheDigitOnAKeyByItsPlace() {
+        HyprlandShortcuts shortcuts("/bin/false", "/nowhere");
+        QCOMPARE(shortcuts.digit(Qt::Key_1, 10), 1);
+        QCOMPARE(shortcuts.digit(Qt::Key_Exclam, 10), 1); // Shift is still down.
+        QCOMPARE(shortcuts.digit(Qt::Key_9, 0), 9);
+        QCOMPARE(shortcuts.digit(Qt::Key_5, 84), 5); // The one with the numbers apart.
+        QCOMPARE(shortcuts.digit(Qt::Key_0, 19), 0);
+        QCOMPARE(shortcuts.digit(Qt::Key_A, 38), 0);
+        QCOMPARE(shortcuts.digit(Qt::Key_Return, 0), 0);
     }
 
     void catchesArrowsOnlyWhileAsked() {

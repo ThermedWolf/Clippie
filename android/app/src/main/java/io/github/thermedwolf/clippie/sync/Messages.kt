@@ -8,6 +8,8 @@ internal object Field {
     const val KIND = "kind"
     const val VERSION = "version"
     const val KNOWN = "known"
+    /** In `hello`, from a Clippie that knows friends' devices. */
+    const val FRIENDS = "friends"
     const val LATE = "late"
     const val SEQUENCE = "sequence"
     const val SIZE = "size"
@@ -20,6 +22,11 @@ internal val OWN_KIND = DeviceKind.PHONE
 internal object Type {
     const val HELLO = "hello"
     const val COMMIT = "commit"
+    /**
+     * Asks for a friend's device, in place of [COMMIT]: a Clippie that does not know those
+     * would make it one of the user's own, and then send it everything.
+     */
+    const val BEFRIEND = "befriend"
     const val NUMBER = "number"
     const val REVEAL = "reveal"
     const val ACCEPT = "accept"

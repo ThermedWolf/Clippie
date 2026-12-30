@@ -14,10 +14,12 @@ import {Paster} from './paster.js';
 
 // Raise this together with the one in gnome_shell.cpp when the interface changes. After an
 // update, GNOME keeps running the old extension until the user logs in again.
-const PROTOCOL = 1;
+const PROTOCOL = 2;
 const NAME = 'io.github.thermedwolf.Clippie.Shell';
-// The only keys that the bar and the history take.
-const CATCHABLE = ['Left', 'Right', 'Up', 'Down', 'Return', 'KP_Enter', 'Escape'];
+// The only keys that the bar, the history and the share screen take. The last ones are 1 to 9,
+// by their place on the keyboard.
+const CATCHABLE = ['Left', 'Right', 'Up', 'Down', 'Return', 'KP_Enter', 'Escape',
+    '0x0a', '0x0b', '0x0c', '0x0d', '0x0e', '0x0f', '0x10', '0x11', '0x12'];
 const PATH = '/io/github/thermedwolf/Clippie/Shell';
 const INTERFACE = `<node><interface name="${NAME}">
   <method name="Start">
@@ -132,7 +134,7 @@ export default class ClippieExtension extends Extension {
         this._clientWatch = Gio.bus_watch_name_on_connection(Gio.DBus.session, client, Gio.BusNameWatcherFlags.NONE,
             null, () => this._stop());
 
-        const {modifiers, shortcuts, everyDrag, holdMs, pointerSlack} =
+        const {modifiers, shortcuts, shareModifiers, shareShortcuts, everyDrag, holdMs, pointerSlack} =
             Object.fromEntries(Object.entries(options).map(([name, value]) => [name, value.deepUnpack()]));
         const send = (name, detail = '', place = null) => this._send(name, detail, place);
         this._desktop = new Desktop(send);
@@ -143,10 +145,13 @@ export default class ClippieExtension extends Extension {
             this._heldKeys.end();
             send('shortcut', name, this._desktop.activeArea());
         });
-        const prefix = modifiers.map(name => `<${name}>`).join('');
-        return Object.entries(shortcuts)
-            .filter(([name, key]) => !this._shortcuts.add(name, prefix + key))
-            .map(([name]) => name);
+        const takenWith = (held, keys) => {
+            const prefix = held.map(name => `<${name}>`).join('');
+            return Object.entries(keys)
+                .filter(([name, key]) => !this._shortcuts.add(name, prefix + key))
+                .map(([name]) => name);
+        };
+        return [...takenWith(modifiers, shortcuts), ...takenWith(shareModifiers, shareShortcuts)];
     }
 
     _send(name, detail, place) {

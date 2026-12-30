@@ -73,6 +73,7 @@ qt_add_qml_module(clippie_core
         src/sync/message_names.h
         src/sync/pairing_code.h src/sync/pairing_code.cpp
         src/sync/peer_connection.h src/sync/peer_connection.cpp
+        src/sync/share_picker.h src/sync/share_picker.cpp
     QML_FILES
         src/qml/Main.qml
         src/qml/BarButton.qml
@@ -98,7 +99,9 @@ qt_add_qml_module(clippie_core
         src/qml/FlyingLetters.qml
         src/qml/FileSymbol.qml
         src/qml/FirewallQuestion.qml
+        src/qml/FriendsDevices.qml
         src/qml/GeneralSettings.qml
+        src/qml/HeldKeys.qml
         src/qml/GlidingWheel.qml
         src/qml/HiddenText.qml
         src/qml/HintCard.qml
@@ -108,6 +111,7 @@ qt_add_qml_module(clippie_core
         src/qml/KeyHints.qml
         src/qml/KeyPicker.qml
         src/qml/PasteFlight.qml
+        src/qml/RemoveDeviceButton.qml
         src/qml/SettingsSection.qml
         src/qml/SettingsTab.qml
         src/qml/SlidingLine.qml
@@ -115,6 +119,7 @@ qt_add_qml_module(clippie_core
         src/qml/ShortcutSettings.qml
         src/qml/SettingSwitch.qml
         src/qml/SettingsText.qml
+        src/qml/ShareView.qml
         src/qml/SettingField.qml
         src/qml/Symbol.qml
         src/qml/Tokens.qml

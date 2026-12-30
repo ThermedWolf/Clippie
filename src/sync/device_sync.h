@@ -24,15 +24,21 @@ struct ClipImage;
 // becomes the user's own once it is accepted there and confirmed here: each side
 // has to see that the codes match, or a stranger could pose as the other. After
 // that they find each other by themselves.
+//
+// A friend's device is added the same way, but gets only the copies the user sends to it,
+// one by one, and gives only those.
 class DeviceSync : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Created in main.cpp")
     Q_PROPERTY(DeviceList *yours READ yours CONSTANT)
+    Q_PROPERTY(DeviceList *friends READ friends CONSTANT)
     Q_PROPERTY(DeviceList *nearby READ nearby CONSTANT)
     Q_PROPERTY(bool searching READ searching NOTIFY searchingChanged)
     // Another device that wants to become the user's; empty when there is none.
     Q_PROPERTY(QString requestName READ requestName NOTIFY pairingChanged)
+    // Whether that one, or the device this one asked, is to be a friend's.
+    Q_PROPERTY(bool pairingFriend READ pairingFriend NOTIFY pairingChanged)
     // The nearby device this one asked, and is waiting for.
     Q_PROPERTY(QString askedId READ askedId NOTIFY pairingChanged)
     // The asked device accepted; the user still has to compare the codes here.
@@ -56,9 +62,11 @@ public:
     ~DeviceSync() override;
 
     DeviceList *yours() { return &m_yours; }
+    DeviceList *friends() { return &m_friends; }
     DeviceList *nearby() { return &m_nearbyList; }
     bool searching() const { return m_searching.isActive(); }
     QString requestName() const;
+    bool pairingFriend() const { return m_pairing.isFriend; }
     QString askedId() const;
     bool confirming() const { return m_pairing.asking && m_pairing.agreedThere; }
     QString pairingCode() const { return m_pairing.code; }
@@ -94,8 +102,16 @@ public:
     // After clearing the history: those copies must not turn up elsewhere.
     void forgetWaitingCopies();
 
+    // One copy for one friend's device. A text or an image waits for one that is away.
+    void sendTo(const QString &id, const QString &text);
+    void sendImageTo(const QString &id, const QByteArray &png);
+    // Only while it is connected.
+    void sendFilesTo(const QString &id, const ClipFiles &files);
+    void sendPrivateTo(const QString &id, const QString &text);
+
     Q_INVOKABLE void search();
-    Q_INVOKABLE void add(const QString &id);
+    Q_INVOKABLE void add(const QString &id) { ask(id, false); }
+    Q_INVOKABLE void addFriend(const QString &id) { ask(id, true); }
     Q_INVOKABLE void confirmAdding();
     Q_INVOKABLE void cancelAdding();
     Q_INVOKABLE void acceptRequest();
@@ -113,16 +129,21 @@ signals:
     void pairingChanged();
     void problemChanged();
     // `late` copies were made while this device was away. `kind`,
-    // `barSide` and `accent` are those of the sender.
-    void copyReceived(const QString &text, bool late, DeviceKind::Kind kind, Qt::Edge barSide, const QString &accent);
+    // `barSide` and `accent` are those of the sender. `friendName` is empty when that is
+    // one of the user's own devices.
+    void copyReceived(const QString &text, bool late, DeviceKind::Kind kind, Qt::Edge barSide, const QString &accent,
+                      const QString &friendName);
     // Checked, and safe to show.
     void imageReceived(const ClipImage &image, bool late);
     void filesReceived(const ClipFiles &files, bool late);
-    // One of those two that is not late.
-    void largeCopyArrived(DeviceKind::Kind kind, Qt::Edge barSide, const QString &accent);
+    // One of those two that is not late, or comes from a friend.
+    void largeCopyArrived(DeviceKind::Kind kind, Qt::Edge barSide, const QString &accent, const QString &friendName);
     void filesNotSent(LargeCopySender::Problem problem);
+    // Files or a private copy that the user sent to a friend's device.
+    void friendMissedCopy(LargeCopySender::Problem problem);
     // Never to be saved.
-    void privateCopyReceived(const QString &text, DeviceKind::Kind kind, Qt::Edge barSide, const QString &accent);
+    void privateCopyReceived(const QString &text, DeviceKind::Kind kind, Qt::Edge barSide, const QString &accent,
+                             const QString &friendName);
 
 private:
     struct Device {
@@ -130,6 +151,7 @@ private:
         DeviceKind::Kind kind = DeviceKind::Unknown;
         Qt::Edge barSide = Qt::TopEdge;
         QString accent;
+        bool isFriend = false;
         bool sync = true;
         bool syncThere = true;
         // The password it was told to send, and when.
@@ -152,6 +174,9 @@ private:
         QTimer *confirmLimit = nullptr;
         QTimer *retry = nullptr;
         int retries = 0;
+
+        bool syncs() const { return !isFriend && sync && syncThere; }
+        QString friendName() const { return isFriend ? name : QString(); }
     };
     struct Pairing {
         PeerConnection *connection = nullptr;
@@ -159,6 +184,7 @@ private:
         QString name;
         QByteArray number;
         QByteArray commitment; // Of the asking device's number.
+        bool isFriend = false;
         QString code;
         bool asking = false;
         bool committed = false;
@@ -193,14 +219,19 @@ private:
     bool keepsNew(const PeerConnection &current, const PeerConnection &other) const;
     void sendWaiting(Device &device);
     static void forgetCopies(Device &device);
-    static bool mayHavePrivate(const Device &device);
+    bool mayHavePrivate(const QString &id, const Device &device) const;
+    void offerPrivate(const QString &text, const QString &friendId);
+    void endPrivateOffer();
+    void sendOrKeep(const QString &id, Device &device, const QString &text);
+    Device *friendsDevice(const QString &id);
     void sendCopy(Device &device, const QString &text, bool late);
     static void watchAnswers(const Device &device);
     void addLargeCopies(const QString &id, Device &device);
-    void addDevice(PeerConnection *connection, const QString &name);
+    void addPairedDevice();
     void forgetDevice(const QString &id);
     Device &createDevice(const QString &id, const QString &name);
 
+    void ask(const QString &id, bool isFriend);
     void finishPairing();
     void endPairing(const char *problem = nullptr);
     void setProblem(const char *problem, const QString &name = {});
@@ -230,8 +261,10 @@ private:
     QString m_privateCopy;
     qint64 m_privateSequence = 0;
     qint64 m_privateOfferedAt = 0;
+    QString m_privateFriend; // The one friend's device it is for, or empty.
     QTimer m_privateLimit;
     DeviceList m_yours;
+    DeviceList m_friends;
     DeviceList m_nearbyList;
     // Kept in English and translated when shown, so it follows a language switch.
     const char *m_problem = nullptr;

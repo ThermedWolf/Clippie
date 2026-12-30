@@ -38,3 +38,6 @@ enum class BarSide(val savedName: String) {
         fun fromName(name: String?) = entries.find { it.savedName == name } ?: TOP
     }
 }
+
+/** What sent a copy. [friendName] is null for one of the user's own devices. */
+data class CopySender(val look: DeviceLook, val friendName: String? = null)

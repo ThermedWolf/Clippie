@@ -15,9 +15,10 @@ data class SavedDevice(
     val takes: Set<String>,
     val address: InetAddress?,
     val port: Int,
+    val isFriend: Boolean,
 )
 
-/** Remembers the user's devices in a file that only Clippie can read. */
+/** Remembers the user's devices and those of friends in a file that only Clippie can read. */
 class DeviceStorage(private val file: File) {
     fun load(): List<SavedDevice> {
         val devices = try {
@@ -27,12 +28,13 @@ class DeviceStorage(private val file: File) {
         } catch (_: JSONException) {
             return emptyList()
         }
-        return devices.keys().asSequence().filter(DeviceIdentity::isId).mapNotNull { id ->
-            devices.optJSONObject(id)?.let { readDevice(id, it) }
+        return devices.keys().asSequence().mapNotNull { key ->
+            val id = key.removePrefix(FRIEND)
+            devices.optJSONObject(key)?.takeIf { DeviceIdentity.isId(id) }?.let { readDevice(id, it, isFriend = id != key) }
         }.toList()
     }
 
-    private fun readDevice(id: String, fields: JSONObject) = SavedDevice(
+    private fun readDevice(id: String, fields: JSONObject, isFriend: Boolean) = SavedDevice(
         id = id,
         name = DeviceFinder.cleanName(fields.optString("name")),
         look = DeviceLook.of(fields.optString("kind"), fields.optString("bar"), fields.optString("color")),
@@ -42,6 +44,7 @@ class DeviceStorage(private val file: File) {
         // Always written as numbers, so this never asks a name server.
         address = fields.optString("address").takeIf { it.isNotEmpty() }?.let(InetAddress::getByName),
         port = fields.optInt("port"),
+        isFriend = isFriend,
     )
 
     /** Replaces the file in one step, so a crash cannot leave half of it. */
@@ -49,7 +52,7 @@ class DeviceStorage(private val file: File) {
         val all = JSONObject()
         for (device in devices) {
             all.put(
-                device.id,
+                if (device.isFriend) FRIEND + device.id else device.id,
                 JSONObject().put("name", device.name).put("kind", device.look.kind.savedName).put("bar", device.look.barSide.savedName)
                     .put("color", device.look.accent)
                     .put("sync", device.sync).put("sharesPrivate", device.sharesPrivate)
@@ -61,5 +64,10 @@ class DeviceStorage(private val file: File) {
         next.writeText(all.toString())
         if (!next.renameTo(file))
             throw IOException("Could not replace ${file.name}")
+    }
+
+    private companion object {
+        /** An older Clippie skips devices with this in front, where it would otherwise send them every copy. */
+        const val FRIEND = "friend-"
     }
 }

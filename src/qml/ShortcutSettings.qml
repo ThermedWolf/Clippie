@@ -10,39 +10,23 @@ SettingsSection {
     required property Settings settings
     required property Shortcuts shortcuts
 
-    readonly property string heldKeys: settings.modifiers.map(name => shortcuts.keyLabel(name)).join("+")
+    readonly property string heldKeys: labelsOf(settings.modifiers)
+
+    function labelsOf(modifiers: list<string>): string {
+        return modifiers.map(name => shortcuts.keyLabel(name)).join("+");
+    }
 
     function withHeldKeys(key: string): string {
         return heldKeys + "+" + shortcuts.keyLabel(key);
     }
 
-    function toggleModifier(name: string): void {
-        const held = settings.modifiers;
-        settings.modifiers = held.includes(name) ? held.filter(other => other !== name) : held.concat(name);
-    }
-
-    SettingsText {
+    HeldKeys {
         tokens: page.tokens
-        text: qsTr("Keys to hold (at least two)")
-    }
-    Flow {
-        Layout.fillWidth: true
-        spacing: page.tokens.spaceMedium
-
-        Repeater {
-            model: ["SUPER", "CTRL", "ALT", "SHIFT"]
-            delegate: ChoiceButton {
-                required property string modelData
-
-                objectName: "modifier-" + modelData
-                tokens: page.tokens
-                exclusive: false
-                text: page.shortcuts.keyLabel(modelData)
-                chosen: page.settings.modifiers.includes(modelData)
-                enabled: !chosen || page.settings.modifiers.length > 2
-                onClicked: page.toggleModifier(modelData)
-            }
-        }
+        shortcuts: page.shortcuts
+        title: qsTr("Keys to hold (at least two)")
+        prefix: "modifier-"
+        held: page.settings.modifiers
+        onPicked: modifiers => page.settings.modifiers = modifiers
     }
     KeyPicker {
         objectName: "barKey"
@@ -65,6 +49,24 @@ SettingsSection {
         otherKeyProblem: qsTr("⚠ This key already opens the bar.")
         hint: qsTr("It opens the history while you hold %1. Esc keeps the current key.").arg(page.heldKeys)
         onPicked: name => page.settings.historyKey = name
+    }
+    HeldKeys {
+        Layout.topMargin: page.tokens.spaceMedium
+        tokens: page.tokens
+        shortcuts: page.shortcuts
+        title: qsTr("Keys to hold to share with a friend's device")
+        prefix: "shareModifier-"
+        held: page.settings.shareModifiers
+        unavailable: page.settings.modifiers
+        onPicked: modifiers => page.settings.shareModifiers = modifiers
+    }
+    SettingsText {
+        objectName: "shareSummary"
+        tokens: page.tokens
+        Layout.fillWidth: true
+        text: qsTr("%1+1 to 9 shares that copy, once you have added a friend's device. These keys cannot be the same as those above.").arg(page.labelsOf(page.settings.shareModifiers))
+        color: page.tokens.textMuted
+        font.pixelSize: page.tokens.fontMeta
     }
     SettingSwitch {
         objectName: "showHintsSwitch"

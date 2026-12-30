@@ -103,6 +103,7 @@ Window {
             settings: window.settings
             devices: window.devices
             firewall: window.firewall
+            shortcuts: window.shortcuts
         }
     }
     Component {

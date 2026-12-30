@@ -19,9 +19,13 @@ import kotlinx.coroutines.delay
 
 private const val PATIENCE_MS = 500L
 
-/** While another app hands over an image or files. Most are there before this shows. */
+/** While another app hands over an image or files. */
 @Composable
-fun ReadingDialog(onCancel: () -> Unit) {
+fun ReadingDialog(onCancel: () -> Unit) = WaitingDialog(stringResource(R.string.reading), onCancel)
+
+/** For what is mostly done before this shows. */
+@Composable
+fun WaitingDialog(text: String, onCancel: () -> Unit) {
     var isSlow by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(PATIENCE_MS)
@@ -33,7 +37,7 @@ fun ReadingDialog(onCancel: () -> Unit) {
             text = {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.large), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator()
-                    Text(stringResource(R.string.reading))
+                    Text(text)
                 }
             },
             confirmButton = { TextButton(onCancel) { Text(stringResource(R.string.cancel)) } },
