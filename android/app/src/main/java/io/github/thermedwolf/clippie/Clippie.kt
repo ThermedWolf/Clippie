@@ -79,7 +79,7 @@ class Clippie(private val context: Context) {
         DeviceSync.Options(phoneName(), receivedFiles, ImageReader::check), Receiver(),
     )
     val friendShortcuts = FriendShortcuts(context, preferences)
-    val friendSender = FriendSender(sync, history, otherApps, ::readImage) { friend ->
+    val friendSender = FriendSender(sync, history, otherApps, ::readImage, ::ownCopy) { friend ->
         if (reasons.isEmpty())
             BackgroundService.sendBriefly(context)
         scope.launch { friendShortcuts.used(friend.id) }
@@ -211,6 +211,11 @@ class Clippie(private val context: Context) {
 
     private suspend fun readImage(address: Uri): ClipImage? =
         otherApps.bytes(address)?.let { withContext(decoding) { ImageReader.read(it) } }
+
+    /** Null unless these are exactly the addresses Clippie gives that copy, since any app can make some up. */
+    private suspend fun ownCopy(addresses: List<Uri>): Clip? =
+        addresses.firstOrNull()?.let(CopyProvider::idIn)?.let { history.clip(it) }
+            ?.takeIf { CopyProvider.addressesOf(context, it) == addresses }
 
     /** They stay out of the history: Android lets Clippie see another app's files only for a moment. */
     suspend fun sendFiles(addresses: List<Uri>): SaveResult {

@@ -66,6 +66,8 @@ class History(
 
     fun moveToFront(clip: Clip) = change { store.moveToFront(clip.id) }
 
+    suspend fun clip(id: Long): Clip? = withContext(disk) { clipNow(id) }
+
     suspend fun text(clip: Clip): String? = withContext(disk) { guarded { store.text(clip.id) } }
 
     suspend fun picture(clip: Clip): ByteArray? = withContext(disk) { pictureNow(clip.id) }

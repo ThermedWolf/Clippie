@@ -58,7 +58,9 @@ void GnomeShortcuts::applyKeys() {
     QMap<QString, QString> shareKeys;
     for (int number = 1; !shareModifiers().isEmpty() && number <= PasteShortcuts; ++number)
         shareKeys.insert(shareName(number), ShortcutKeys::gnomeDigit(number));
-    emit dragEnded(); // The extension starts again, and forgets a drag that is going on.
+    // The extension starts again, and forgets held keys and a drag that is going on.
+    emit keysReleased();
+    emit dragEnded();
     m_shell.start({{"modifiers", gnomeModifiers(modifiers())},
                    {"shareModifiers", gnomeModifiers(shareModifiers())},
                    {"shareShortcuts", QVariant::fromValue(shareKeys)},

@@ -32,6 +32,8 @@ enum class SendResult(private val message: Int) {
 class FriendSender(
     private val sync: DeviceSync, private val history: History, private val otherApps: OtherApps,
     private val readImage: suspend (Uri) -> ClipImage?,
+    /** The copy in the history that Clippie's own addresses belong to. */
+    private val ownCopy: suspend (List<Uri>) -> Clip?,
     /** Opens the connections, if they are not open yet. */
     private val connectTo: (FriendsDevice) -> Unit,
 ) {
@@ -48,10 +50,8 @@ class FriendSender(
         copy == null -> SendResult.NOTHING
         copy.addresses.isEmpty() -> if (copy.isPrivate) sendPrivate(copy.text, friend) else send(copy.text, friend)
         copy.isPrivate -> SendResult.NOT_USABLE
-        // Any app can name an address of Clippie itself, so those are never read. What the user
-        // copied from the history is the newest one there.
-        copy.isOurs -> history.state.value.clips?.firstOrNull()?.takeIf { it.content !is ClipContent.Text }?.let { send(it, friend) }
-            ?: SendResult.NOTHING
+        // Never the newest in the history instead: a late copy goes there without the user picking it.
+        copy.isOurs -> ownCopy(copy.addresses)?.let { send(it, friend) } ?: SendResult.NOTHING
         else -> send(copy.addresses, friend)
     }
 

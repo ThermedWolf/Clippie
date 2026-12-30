@@ -386,7 +386,7 @@ int main(int argc, char *argv[]) {
         pasteAfter(FocusReturnMs, text, isPrivate);
     });
     QObject::connect(&shortcuts, &Shortcuts::pasteRequested, &paster, [&](int index) {
-        const int delay = bar.browsing() ? FocusReturnMs : 0;
+        const int delay = bar.browsing() || bar.mode() == BarController::Share ? FocusReturnMs : 0;
         bar.close();
         if (!pasteOtherAfter(delay, index))
             pasteAfter(delay, history.textAt(index), history.isPrivateAt(index));
