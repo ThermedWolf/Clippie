@@ -8,6 +8,11 @@
 #include <QtTest>
 #include <xkbcommon/xkbcommon.h>
 
+#include "fake_wayland.h"
+#include "fake_x11.h"
+#include "pictures.h"
+#include "wayland_clipboard.h"
+#include "x11_clipboard.h"
 #include "autostart.h"
 #include "clipboard_monitor.h"
 #include "fake_github.h"
@@ -22,6 +27,21 @@
 // What Clippie does on a Linux desktop, with stand-ins for Hyprland's tools.
 // The arrow keys of a bar at the top.
 static constexpr auto AtTheTop = Qt::Edges(Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge);
+
+// Reads each new copy as the monitor does, and keeps what was found.
+struct Reading {
+    std::unique_ptr<WaylandClipboard> clipboard = WaylandClipboard::connect();
+    QList<FoundCopy> found;
+    QElapsedTimer sinceStart;
+
+    Reading() {
+        sinceStart.start();
+        QObject::connect(clipboard.get(), &ClipboardReader::changed, clipboard.get(),
+                         [this](QClipboard::Mode mode) { clipboard->read(mode, {.privateText = false, .image = true, .files = true}); });
+        QObject::connect(clipboard.get(), &ClipboardReader::found, clipboard.get(),
+                         [this](QClipboard::Mode, const FoundCopy &copy) { found << copy; });
+    }
+};
 
 class LinuxTests : public QObject {
     Q_OBJECT
@@ -516,6 +536,11 @@ private slots:
         QVERIFY(logOf(directory).contains("send_key_state"));
     }
 
+    static bool isMarkedPrivate() {
+        MimeDataSource source(QGuiApplication::clipboard()->mimeData());
+        return CopyReader::read(source, {}).isPrivate;
+    }
+
     void pastesAPasswordWithoutTypingIt() {
         QTemporaryDir directory;
         ClipboardMonitor clipboard(nullptr, 300);
@@ -530,7 +555,7 @@ private slots:
         QVERIFY(hyprland.strokes.isEmpty());
         QVERIFY(logOf(directory).contains("send_key_state") && !logOf(directory).contains("hunter2"));
         QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("hunter2"));
-        QVERIFY(!ClipboardMonitor::textToKeep(QGuiApplication::clipboard()->mimeData())); // Still marked.
+        QVERIFY(isMarkedPrivate());
         QTRY_COMPARE(QGuiApplication::clipboard()->text(), QString());
         QCOMPARE(copied.count() + secret.count(), 0);
 
@@ -613,6 +638,268 @@ private slots:
         QCOMPARE(dragged.count(), 1);
     }
 
+    void readsCopiesOnWayland() {
+        FakeWayland desktop;
+        Reading reading;
+        QVERIFY(reading.clipboard);
+        desktop.copy({{"text/plain;charset=utf-8", FakeWayland::writes("één")}, {"text/plain", FakeWayland::writes("?")}});
+        QTRY_COMPARE(reading.found.size(), 1);
+        QCOMPARE(reading.found.at(0).text, std::optional<QString>(QStringLiteral("één")));
+        const QByteArray png = Pictures::noise(1000, 1000, 1); // Far more than fits in a pipe at once.
+        desktop.copy({{"image/png", FakeWayland::writes(png)}});
+        QTRY_COMPARE(reading.found.size(), 2);
+        QVERIFY(reading.found.at(1).image && reading.found.at(1).image->png == png);
+        desktop.copy({{"text/plain", FakeWayland::writes("hunter2")}, {"x-kde-passwordManagerHint", FakeWayland::writes("secret")}});
+        QTRY_COMPARE(reading.found.size(), 3);
+        QVERIFY(reading.found.at(2).isPrivate && !reading.found.at(2).text);
+
+        QTemporaryDir folder;
+        write(folder.filePath("a file"), "12345");
+        desktop.copy({{"text/uri-list", FakeWayland::writes(QUrl::fromLocalFile(folder.filePath("a file")).toEncoded() + "\r\n")},
+                      {"text/plain", FakeWayland::writes("a file")}});
+        QTRY_COMPARE(reading.found.size(), 4);
+        QVERIFY(reading.found.at(3).files && !reading.found.at(3).text);
+        QCOMPARE(reading.found.at(3).files->paths, QStringList(folder.filePath("a file")));
+        QCOMPARE(reading.found.at(3).files->size, 5);
+    }
+
+    void aCopyWithoutAnEndIsCutOff() {
+        FakeWayland desktop;
+        Reading reading;
+        std::atomic<qint64> sent = 0;
+        const FakeWayland::Writer endless = [&sent](int file) {
+            const QByteArray part(64 * 1024, 'x');
+            while (::write(file, part.constData(), size_t(part.size())) > 0)
+                sent += part.size();
+            ::close(file);
+        };
+        desktop.copy({{"text/plain", endless}});
+        QTRY_COMPARE(reading.found.size(), 1);
+        QVERIFY(!reading.found.at(0).text);
+        QTest::qWait(50);
+        QVERIFY(sent <= 3 * CopyReader::MaxTextLength + 1024 * 1024);
+        sent = 0;
+        desktop.copy({{"image/png", endless}});
+        QTRY_COMPARE(reading.found.size(), 2);
+        QVERIFY(reading.found.at(1).refusedImage);
+        QTest::qWait(50);
+        QVERIFY(sent <= ClipImage::MaxBytes + 1024 * 1024);
+        sent = 0;
+        desktop.copy({{"text/uri-list", endless}});
+        QTRY_COMPARE(reading.found.size(), 3);
+        QVERIFY(!reading.found.at(2).files);
+        QTest::qWait(50);
+        QVERIFY(sent <= ClipFiles::MaxListBytes + 1024 * 1024);
+    }
+
+    void anAppThatSendsNothingHoldsNothingUp() {
+        FakeWayland desktop;
+        Reading reading;
+        const FakeWayland::Writer silent = [](int file) {
+            QThread::sleep(5);
+            ::close(file);
+        };
+        desktop.copy({{"text/plain", silent}});
+        QTest::qWait(200);
+        QCOMPARE(reading.found.size(), 0);
+        // Something newer does not wait for it.
+        reading.sinceStart.restart();
+        desktop.copy({{"text/plain", FakeWayland::writes("newer")}});
+        QTRY_COMPARE(reading.found.size(), 1);
+        QVERIFY(reading.sinceStart.elapsed() < 1000);
+        QCOMPARE(reading.found.at(0).text, std::optional<QString>("newer"));
+        // On its own it is given up after a while.
+        desktop.copy({{"text/plain", silent}});
+        QTRY_COMPARE_WITH_TIMEOUT(reading.found.size(), 2, 4500);
+        QVERIFY(!reading.found.at(1).text);
+        // Quitting does not wait for it either.
+        desktop.copy({{"text/plain", silent}});
+        QTest::qWait(200);
+        reading.sinceStart.restart();
+        reading.clipboard.reset();
+        QVERIFY(reading.sinceStart.elapsed() < 1000);
+    }
+
+    // bin/ubuntu has the server for this, and GNOME is where Clippie runs on X11.
+    void readsCopiesOnX11WithinTheLimits() {
+        if (!FakeX11::isInstalled())
+            QSKIP("Needs Xvfb, which the container of bin/ubuntu has");
+        FakeX11 desktop;
+        X11Clipboard clipboard;
+        QList<FoundCopy> found;
+        connect(&clipboard, &ClipboardReader::found, this, [&](QClipboard::Mode, const FoundCopy &copy) { found << copy; });
+        const auto read = [&] { clipboard.read(QClipboard::Clipboard, {.privateText = false, .image = true, .files = true}); };
+
+        desktop.copy({{"UTF8_STRING", "één"}, {"STRING", "?"}});
+        read();
+        QTRY_COMPARE(found.size(), 1);
+        QCOMPARE(found.at(0).text, std::optional<QString>(QStringLiteral("één")));
+
+        const QByteArray png = Pictures::noise(1000, 1000, 1);
+        qsizetype sent = 0;
+        desktop.copy({}, {{"image/png", [&] {
+            const QByteArray part = png.sliced(sent, std::min<qsizetype>(100'000, png.size() - sent));
+            sent += part.size();
+            return part;
+        }}});
+        read();
+        QTRY_COMPARE(found.size(), 2);
+        QVERIFY(found.at(1).image && found.at(1).image->png == png);
+
+        // Without an end, in parts.
+        std::atomic<qint64> endless = 0;
+        const auto never = [&endless] {
+            endless += 256 * 1024;
+            return QByteArray(256 * 1024, 'x');
+        };
+        desktop.copy({}, {{"image/png", never}});
+        read();
+        QTRY_COMPARE(found.size(), 3);
+        QVERIFY(found.at(2).refusedImage);
+        QVERIFY(endless <= ClipImage::MaxBytes + 1024 * 1024);
+
+        // Too large at once.
+        desktop.copy({{"UTF8_STRING", QByteArray(4 * 1024 * 1024, 'x')}});
+        read();
+        QTRY_COMPARE(found.size(), 4);
+        QVERIFY(!found.at(3).text && !found.at(3).isEmpty);
+
+        desktop.copy({{"UTF8_STRING", "hunter2"}, {"x-kde-passwordManagerHint", "secret"}});
+        read();
+        QTRY_COMPARE(found.size(), 5);
+        QVERIFY(found.at(4).isPrivate && !found.at(4).text);
+
+        desktop.copy({{"UTF8_STRING", "/etc/hostname"}, {"text/uri-list", "file:///etc/hostname\r\n"}, {"x-special/gnome-copied-files", "copy\nfile:///etc/hostname"}});
+        read();
+        QTRY_COMPARE(found.size(), 6);
+        QVERIFY(found.at(5).files && !found.at(5).text);
+    }
+
+    static void copyImageElsewhere(const QByteArray &png) {
+        auto *data = new QMimeData;
+        data->setData("image/png", png);
+        QGuiApplication::clipboard()->setMimeData(data);
+    }
+
+    void copiedImagesAreReported() {
+        ClipboardMonitor clipboard;
+        QSignalSpy copied(&clipboard, &ClipboardMonitor::imageCopied);
+        QSignalSpy refused(&clipboard, &ClipboardMonitor::imageRefused);
+        const QByteArray red = Pictures::plain(30, 20, Qt::red);
+        copyImageElsewhere(red);
+        QTRY_COMPARE(copied.count(), 1);
+        QCOMPARE(copied.at(0).at(0).value<ClipImage>().png, red);
+        copyImageElsewhere("no image");
+        QTRY_COMPARE(refused.count(), 1);
+
+        // Only the last of several counts, also when an earlier one takes longer.
+        copyImageElsewhere(Pictures::noise(1500, 1500, 1));
+        QGuiApplication::clipboard()->setText("newer");
+        QTest::qWait(500);
+        QCOMPARE(copied.count(), 1);
+
+        clipboard.setPaused(true);
+        copyImageElsewhere(red);
+        QTest::qWait(100);
+        QCOMPARE(copied.count(), 1);
+    }
+
+    void pastesAnImageWithoutSavingItAgain() {
+        QTemporaryDir directory;
+        ClipboardMonitor clipboard;
+        QSignalSpy copied(&clipboard, &ClipboardMonitor::imageCopied);
+        FakeHyprland hyprland(directory);
+        HyprlandPaster paster(clipboard, hyprland.session(directory, keymapOf("us")));
+        const QByteArray red = Pictures::plain(30, 20, Qt::red);
+        clipboard.setPrivateText("hunter2");
+        paster.pasteImage(red);
+        QTRY_VERIFY(!paster.busy());
+        QCOMPARE(paster.problem(), QString());
+        QVERIFY(hyprland.strokes.isEmpty() && logOf(directory).contains("send_key_state"));
+        QCOMPARE(QGuiApplication::clipboard()->mimeData()->data("image/png"), red);
+        copyImageElsewhere(red); // As a clipboard keeper puts it back, without Clippie's mark.
+        QTest::qWait(200);
+        QCOMPARE(copied.count(), 0);
+        copyImageElsewhere(Pictures::plain(30, 20, Qt::blue));
+        QTRY_COMPARE(copied.count(), 1);
+    }
+
+    static void copyFilesElsewhere(const QStringList &paths) {
+        QList<QUrl> urls;
+        for (const QString &path : paths)
+            urls << QUrl::fromLocalFile(path);
+        auto *data = new QMimeData;
+        data->setUrls(urls);
+        data->setText(paths.join('\n')); // As file managers do.
+        QGuiApplication::clipboard()->setMimeData(data);
+    }
+
+    void copiedFilesAreReported() {
+        QTemporaryDir folder;
+        write(folder.filePath("a"), "123");
+        ClipboardMonitor clipboard;
+        QSignalSpy files(&clipboard, &ClipboardMonitor::filesCopied), texts(&clipboard, &ClipboardMonitor::textCopied);
+        copyFilesElsewhere({folder.filePath("a")});
+        QTRY_COMPARE(files.count(), 1);
+        QCOMPARE(files.at(0).at(0).value<ClipFiles>().paths, QStringList(folder.filePath("a")));
+        QCOMPARE(files.at(0).at(0).value<ClipFiles>().size, 3);
+        clipboard.setPaused(true);
+        copyFilesElsewhere({folder.path()});
+        QTest::qWait(100);
+        QCOMPARE(files.count(), 1);
+        QCOMPARE(texts.count(), 0); // That signal is what goes to other devices.
+    }
+
+    void pastesFilesThatAreStillThere() {
+        QTemporaryDir directory, folder;
+        const QString here = folder.filePath("it's here"), gone = folder.filePath("gone");
+        write(here, "1");
+        ClipboardMonitor clipboard;
+        QSignalSpy files(&clipboard, &ClipboardMonitor::filesCopied), texts(&clipboard, &ClipboardMonitor::textCopied);
+        FakeHyprland hyprland(directory);
+        HyprlandPaster paster(clipboard, hyprland.session(directory, keymapOf("us")));
+        paster.pasteFiles(*ClipFiles::fromPaths({here}));
+        QTRY_VERIFY(!paster.busy());
+        QCOMPARE(paster.problem(), QString());
+        QVERIFY(hyprland.strokes.isEmpty() && logOf(directory).contains("send_key_state"));
+        const QMimeData *placed = QGuiApplication::clipboard()->mimeData();
+        QCOMPARE(placed->urls(), QList<QUrl>{QUrl::fromLocalFile(here)});
+        QCOMPARE(placed->text(), here);
+        QCOMPARE(placed->data("x-special/gnome-copied-files"), "copy\n" + QUrl::fromLocalFile(here).toEncoded());
+        copyFilesElsewhere({here}); // As a clipboard keeper puts them back, without Clippie's mark.
+        QTest::qWait(200);
+        QCOMPARE(files.count(), 0);
+
+        paster.pasteFiles(*ClipFiles::fromPaths({gone, here}));
+        QTRY_VERIFY(!paster.busy());
+        QVERIFY(paster.problem().startsWith("Some of those files"));
+        QCOMPARE(QGuiApplication::clipboard()->mimeData()->urls(), QList<QUrl>{QUrl::fromLocalFile(here)});
+
+        QGuiApplication::clipboard()->setText("of the user");
+        QFile::remove(directory.filePath("log"));
+        paster.pasteFiles(*ClipFiles::fromPaths({gone}));
+        paster.paste("next"); // Waits for its turn, and still arrives.
+        QTRY_VERIFY(!paster.problem().isEmpty() && paster.problem().startsWith("Nothing was pasted"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("of the user"));
+        QTRY_COMPARE(hyprland.strokes.size(), 4);
+        QTRY_VERIFY(!paster.busy());
+        QCOMPARE(paster.problem(), QString());
+    }
+
+    void filesBecomeOneQuotedLineInATerminal() {
+        QTemporaryDir directory, folder;
+        const QString spaced = folder.filePath("a $(id)"), plain = folder.filePath("b");
+        write(spaced, "1");
+        write(plain, "1");
+        ClipboardMonitor clipboard;
+        HyprlandPaster paster(clipboard, {fakeHyprctl(directory, R"({"address":"0x1","class":"foot"})"), {}, {}});
+        paster.pasteFiles(*ClipFiles::fromPaths({spaced, plain}));
+        QTRY_VERIFY(!paster.busy());
+        QVERIFY(logOf(directory).contains("CTRL SHIFT") && !logOf(directory).contains("$(id)"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), "'" + spaced + "' " + plain);
+        QVERIFY(!QGuiApplication::clipboard()->mimeData()->hasUrls());
+    }
+
     static void copyAsPasswordManager(const QString &text) {
         auto *data = new QMimeData;
         data->setText(text);
@@ -646,7 +933,7 @@ private slots:
         const auto text = [] { return QGuiApplication::clipboard()->text(); };
         clipboard.setPrivateText("hunter2");
         QCOMPARE(text(), QStringLiteral("hunter2"));
-        QVERIFY(!ClipboardMonitor::textToKeep(QGuiApplication::clipboard()->mimeData()));
+        QVERIFY(isMarkedPrivate());
         QTRY_COMPARE(text(), QString());
         QCOMPARE(copied.count() + secret.count(), 0); // Not saved, and not sent back.
 

@@ -10,10 +10,11 @@ public:
 
     explicit HistoryCipher(const QByteArray &key) : m_key(key) {}
 
-    // The nonce, the encrypted text and the tag; empty when it fails.
-    QByteArray encrypt(const QByteArray &plain) const;
-    // Nothing when the key is another one or the data was changed.
-    std::optional<QByteArray> decrypt(const QByteArray &sealed) const;
+    // The nonce, the encrypted data and the tag; empty when it fails. It only decrypts with
+    // the same `label`, so data that was moved to another place in the file is noticed.
+    QByteArray encrypt(const QByteArray &plain, const QByteArray &label = {}) const;
+    // Nothing when the key or label is another one, or the data was changed.
+    std::optional<QByteArray> decrypt(const QByteArray &sealed, const QByteArray &label = {}) const;
     // The same for the same text, to find a copy again. Keyed, so nobody without the
     // key can test whether a guessed text is in the history.
     QByteArray hash(const QByteArray &plain) const;

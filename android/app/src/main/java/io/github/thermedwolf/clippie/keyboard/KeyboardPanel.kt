@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 @Composable
 fun KeyboardPanel(
     history: StateFlow<HistoryState>,
+    preview: suspend (Clip) -> ByteArray?,
     isLocked: Boolean,
     onType: (Clip) -> Unit,
     onBackspace: () -> Unit,
@@ -52,7 +53,7 @@ fun KeyboardPanel(
                 if (isLocked)
                     Text(stringResource(R.string.keyboard_locked), Modifier.padding(Space.large))
                 else
-                    ClipList(state, tapLabel = stringResource(R.string.type_copy), onTap = onType)
+                    ClipList(state, preview, tapLabel = stringResource(R.string.type_copy), onTap = onType)
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = Space.small), Arrangement.Start, Alignment.CenterVertically) {
                 TextButton(onSwitchBack) {

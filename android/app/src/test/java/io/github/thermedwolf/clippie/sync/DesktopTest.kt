@@ -1,21 +1,27 @@
 package io.github.thermedwolf.clippie.sync
 
+import io.github.thermedwolf.clippie.copies.Png
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeNotNull
 import org.junit.Before
 import org.junit.Test
+import java.io.File
 import java.net.InetAddress
+import java.nio.file.Files
+import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
+import kotlin.random.Random
 
 /** The phone against the desktop's own code (tests/sync_peer.cpp). bin/android builds and passes it. */
 class DesktopTest {
     private class Desktop(program: String) : AutoCloseable {
         private val process = ProcessBuilder(program).redirectError(ProcessBuilder.Redirect.INHERIT).start()
         private val commands = process.outputStream.bufferedWriter()
-        private val reports = CopyOnWriteArrayList<List<String>>()
+        val reports = CopyOnWriteArrayList<List<String>>()
         val id get() = reports.first { it[0] == "ready" }[1]
         private val port get() = reports.first { it[0] == "ready" }[2].toInt()
 
@@ -154,6 +160,69 @@ class DesktopTest {
         phone.sync.setActive(true)
         eventually("the missed copy arrives") { phone.lateCopies == listOf("missed") }
         assertTrue(phone.copies.isEmpty())
+    }
+
+    private fun File.asWord() = path.toByteArray().joinToString("") { "%02x".format(it) }
+    private fun ByteArray.sha256() = MessageDigest.getInstance("SHA-256").digest(this).joinToString("") { "%02x".format(it) }
+
+    @Test
+    fun sharesImagesBothWays() {
+        addFromPhone()
+        val large = Png.noise(900, 700, seed = 1) // Takes several parts.
+        val small = Png.noise(3, 2, seed = 2)
+        phone.sync.shareImage(large)
+        phone.sync.share("in between")
+        // The text is newer, so the image must not replace it.
+        eventually("it arrives on the desktop") { desktop.reports.any { it[0] == "image" && it[1] == large.sha256() && it[2] == "late" } }
+        eventually("the text as well") { desktop.received("copy") == listOf("in between") }
+        phone.sync.shareImage(small)
+        eventually("the next one is new") { desktop.reports.any { it[0] == "image" && it[1] == small.sha256() && it[2] == "new" } }
+        for (png in listOf(large, small)) {
+            val file = File.createTempFile("clippie", ".png").apply { writeBytes(png) }
+            desktop.tell("image", file.asWord())
+            eventually("it arrives on the phone") { phone.images.lastOrNull().contentEquals(png) }
+            file.delete()
+        }
+    }
+
+    @Test
+    fun sharesFilesBothWays() {
+        addFromPhone()
+        val content = Random(3).nextBytes(1_500_000)
+        val folder = Files.createTempDirectory("clippie-files").toFile()
+        val names = listOf("één bestand 🎉.bin", "empty.txt")
+        val files = names.map { File(folder, it) }
+        files[0].writeBytes(content)
+        files[1].writeBytes(ByteArray(0))
+        desktop.tell("files", files[0].asWord(), files[1].asWord())
+        eventually("they arrive on the phone") { phone.files.size == 1 }
+        assertEquals(names, phone.files.single().map { it.name })
+        assertArrayEquals(content, phone.files.single()[0].readBytes())
+        assertEquals(0L, phone.files.single()[1].length())
+
+        phone.sync.shareFiles(phone.outgoing(names[0] to content, names[1] to ByteArray(0)))
+        eventually("they arrive on the desktop") { desktop.received("file").size == 2 }
+        val arrived = desktop.received("file").map(::File)
+        assertEquals(names, arrived.map { it.name })
+        assertArrayEquals(content, arrived[0].readBytes())
+        eventually("the copies for sending are gone") { phone.outgoingFolders == 0 }
+        assertEquals(0, phone.filesNotSent.get())
+        folder.deleteRecursively()
+    }
+
+    @Test
+    fun imagesWaitForAnAbsentPhone() {
+        addFromPhone()
+        phone.sync.setActive(false)
+        eventually("the desktop notices") { !desktop.isConnected }
+        val png = Png.noise(20, 20, seed = 4)
+        val file = File.createTempFile("clippie", ".png").apply { writeBytes(png) }
+        desktop.tell("image", file.asWord())
+        aMoment()
+        phone.sync.setActive(true)
+        eventually("it arrives late") { phone.lateImages.singleOrNull().contentEquals(png) }
+        assertTrue(phone.images.isEmpty())
+        file.delete()
     }
 
     @Test

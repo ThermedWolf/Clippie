@@ -10,6 +10,8 @@ data class SyncState(
     /** Another device wants to become the user's. */
     val request: PairingRequest? = null,
     val problem: SyncProblem? = null,
+    /** Images or files are on their way to another device, which can take a while. */
+    val isSending: Boolean = false,
 )
 
 enum class DeviceStatus { NOT_CONNECTED, CONNECTED, TURNED_OFF_THERE }
@@ -21,6 +23,7 @@ data class YourDevice(
     val status: DeviceStatus,
     val sync: Boolean,
     val sharesPrivate: Boolean,
+    val takesFiles: Boolean,
 )
 
 data class NearbyDevice(val id: String, val name: String, val look: DeviceLook)

@@ -4,10 +4,18 @@ import java.net.InetAddress
 
 /** One of the user's devices: what is known about it, and what still has to go there. */
 internal class YourDeviceLink(val id: String, var name: String) {
+    lateinit var sender: LargeCopySender
+    lateinit var receiver: LargeCopyReceiver
     var look = DeviceLook()
     var sync = true
     var syncThere = true
     var sharesPrivate = true // Only counts when the user shares private copies at all.
+    /** Which large copies it takes. Remembered while it is away. */
+    var takes = emptySet<String>()
+    /** Since it connected. An older Clippie never says what it takes. */
+    var toldTakes = false
+    /** The last thing it says after connecting; before that, not everything about it is known. */
+    var toldSync = false
     var address: InetAddress? = null
     var port = 0
 
@@ -48,6 +56,10 @@ internal class YourDeviceLink(val id: String, var name: String) {
 
     /** What was not confirmed goes again, oldest first. */
     fun connectionLost() {
+        sender.setAway() // First, since it changes the limit.
+        receiver.forget()
+        toldTakes = false
+        toldSync = false
         confirmLimit?.cancel()
         confirmLimit = null
         waiting.addAll(0, unconfirmed.values)
@@ -63,17 +75,19 @@ internal class YourDeviceLink(val id: String, var name: String) {
 
     fun forgetWaiting() = waiting.clear()
 
-    fun toSaved() = SavedDevice(id, name, look, sync, sharesPrivate, address, port)
+    fun toSaved() = SavedDevice(id, name, look, sync, sharesPrivate, takes, address, port)
 
     fun toShown() = YourDevice(
         id, name, look,
         when {
-            connection == null -> DeviceStatus.NOT_CONNECTED
+            connection == null || !toldSync -> DeviceStatus.NOT_CONNECTED
             syncThere -> DeviceStatus.CONNECTED
             else -> DeviceStatus.TURNED_OFF_THERE
         },
-        sync, sharesPrivate,
+        sync, sharesPrivate, takesFiles = mayTake(LargeKind.FILES),
     )
+
+    fun mayTake(kind: String) = sync && syncThere && kind in takes
 
     companion object {
         /** Copies made while a device is away that it still gets later. */

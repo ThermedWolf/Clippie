@@ -7,18 +7,25 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.util.Log
 import androidx.core.content.contentValuesOf
 import androidx.core.database.sqlite.transaction
+import io.github.thermedwolf.clippie.copies.ClipImage
+import io.github.thermedwolf.clippie.copies.ReceivedFiles
+import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
-
-/** One saved copy, with only the start of its text. */
-data class Clip(val id: Long, val preview: String, val copiedAt: Long)
+import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONException
 
 /**
  * The saved copies, in a database that only Clippie can read. They are encrypted, unless
- * the Keystore of this phone does not work: then they stay readable rather than being lost.
+ * the Keystore of this phone does not work: then texts stay readable rather than being lost,
+ * and images are not saved. Android reads at most 2 MB of a row, so each image is a file of
+ * its own in [pictures]. Of received files only their place in [received] is saved.
  */
-class HistoryStore(context: Context, private val historyKeys: HistoryKeys = HistoryKeys()) :
-    SQLiteOpenHelper(context, "history.db", null, ENCRYPTED_VERSION) {
-    private var cipher: HistoryCipher? = null
+class HistoryStore(
+    context: Context, private val pictures: File, private val received: File, private val historyKeys: HistoryKeys = HistoryKeys(),
+) : SQLiteOpenHelper(context, "history.db", null, IMAGES_VERSION) {
+    @Volatile private var cipher: HistoryCipher? = null
 
     override fun onConfigure(database: SQLiteDatabase) {
         // Overwrites deleted copies in the file instead of only unlinking them.
@@ -32,12 +39,29 @@ class HistoryStore(context: Context, private val historyKeys: HistoryKeys = Hist
         )
         database.execSQL("CREATE INDEX clips_by_time ON clips (copied_at DESC)")
         createSecret(database)
+        addImages(database)
     }
 
-    override fun onUpgrade(database: SQLiteDatabase, oldVersion: Int, newVersion: Int) = createSecret(database)
+    override fun onUpgrade(database: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < ENCRYPTED_VERSION)
+            createSecret(database)
+        if (oldVersion < IMAGES_VERSION)
+            addImages(database)
+    }
 
     /** Holds the locked keys, or nothing while the history is still readable. */
     private fun createSecret(database: SQLiteDatabase) = database.execSQL("CREATE TABLE secret (wrapped BLOB NOT NULL)")
+
+    private fun addImages(database: SQLiteDatabase) {
+        database.execSQL("ALTER TABLE clips ADD COLUMN kind INTEGER NOT NULL DEFAULT $TEXT")
+        database.execSQL(
+            "CREATE TABLE pictures (clip_id INTEGER PRIMARY KEY, file TEXT NOT NULL, preview BLOB NOT NULL," +
+                " width INTEGER NOT NULL, height INTEGER NOT NULL, size INTEGER NOT NULL)",
+        )
+        database.execSQL(
+            "CREATE TRIGGER picture_of_clip AFTER DELETE ON clips BEGIN DELETE FROM pictures WHERE clip_id = old.id; END",
+        )
+    }
 
     /** Also encrypts what was saved before, by an older version or while the Keystore did not work. */
     override fun onOpen(database: SQLiteDatabase) {
@@ -82,45 +106,177 @@ class HistoryStore(context: Context, private val historyKeys: HistoryKeys = Hist
         if (keys == null) rows.getString(column) else keys.decrypt(rows.getBlob(column))
 
     /** Copying the same text again moves it to the front. */
-    fun add(text: String) {
+    fun add(text: String) = insert(text, TEXT)
+
+    fun addFiles(files: List<File>): Long =
+        insert(JSONArray(files.map { it.relativeTo(received).path }).toString(), FILES)
+
+    private fun insert(text: String, kind: Int): Long {
         val database = writableDatabase
         val keys = cipher(database)
         val hash = keys?.hash(text) ?: MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
         val saved: Any = keys?.encrypt(text) ?: text
+        var id = 0L
         database.transaction {
-            // Strictly increasing, so two copies within one millisecond keep their order.
-            val copiedAt = maxOf(System.currentTimeMillis(), newestCopy(this) + 1)
             execSQL("DELETE FROM clips WHERE hash = ?", arrayOf(hash))
-            insertOrThrow("clips", null, contentValuesOf("text" to saved, "hash" to hash, "copied_at" to copiedAt))
-            execSQL("DELETE FROM clips WHERE id NOT IN (SELECT id FROM clips ORDER BY copied_at DESC LIMIT $MOST_CLIPS)")
+            id = insertClip(this, saved, hash, kind)
+            limit(this)
         }
+        removeLoosePictures()
+        return id
     }
 
-    private fun newestCopy(database: SQLiteDatabase): Long =
-        database.rawQuery("SELECT max(copied_at) FROM clips", null).use { if (it.moveToFirst()) it.getLong(0) else 0 }
+    private fun insertClip(database: SQLiteDatabase, saved: Any, hash: ByteArray, kind: Int): Long = database.insertOrThrow(
+        "clips", null, contentValuesOf("text" to saved, "hash" to hash, "copied_at" to nextMoment(database), "kind" to kind),
+    )
 
-    /** Newest first, and only what was copied after [cutoff]. */
-    fun recent(cutoff: Long): List<Clip> {
-        val database = readableDatabase
-        val keys = cipher(database)
-        return database.rawQuery(
-            "SELECT id, text, copied_at FROM clips WHERE copied_at > ? ORDER BY copied_at DESC",
-            arrayOf(cutoff.toString()),
-        ).use { rows ->
+    /** The same image again moves to the front. Null when images cannot be saved. */
+    fun addImage(image: ClipImage): Long? {
+        val database = writableDatabase
+        val keys = cipher(database) ?: return null // A screenshot can show anything.
+        val hash = keys.hash(image.png)
+        val known = database.rawQuery("SELECT id FROM clips WHERE hash = x'${hash.toHexString()}'", null)
+            .use { if (it.moveToFirst()) it.getLong(0) else null }
+        if (known != null) {
+            moveToFront(known)
+            return known
+        }
+        val name = UUID.randomUUID().toString()
+        pictures.mkdirs()
+        if (!ReceivedFiles.hasRoom(pictures, image.png.size.toLong()))
+            return null
+        try {
+            File(pictures, name).writeBytes(keys.encrypt(image.png, "picture $name"))
+        } catch (_: IOException) {
+            removeLoosePictures()
+            return null
+        }
+        var id = 0L
+        database.transaction {
+            id = insertClip(this, keys.encrypt(""), hash, IMAGE)
+            val picture = contentValuesOf(
+                "clip_id" to id, "file" to name, "preview" to keys.encrypt(image.preview, "preview $name"),
+                "width" to image.width, "height" to image.height, "size" to image.png.size,
+            )
+            insertOrThrow("pictures", null, picture)
+            limit(this)
+        }
+        removeLoosePictures()
+        return id
+    }
+
+    fun moveToFront(id: Long) = writableDatabase.run {
+        execSQL("UPDATE clips SET copied_at = ? WHERE id = ?", arrayOf(nextMoment(this), id))
+    }
+
+    /** Strictly increasing, so two copies within one millisecond keep their order. */
+    private fun nextMoment(database: SQLiteDatabase): Long {
+        val newest = database.rawQuery("SELECT max(copied_at) FROM clips", null).use { if (it.moveToFirst()) it.getLong(0) else 0 }
+        return maxOf(System.currentTimeMillis(), newest + 1)
+    }
+
+    /** The oldest go first, and never the newest copy. */
+    private fun limit(database: SQLiteDatabase) {
+        database.execSQL("DELETE FROM clips WHERE id NOT IN (SELECT id FROM clips ORDER BY copied_at DESC LIMIT $MOST_CLIPS)")
+        val tooMany = database.rawQuery("SELECT id, size FROM pictures JOIN clips ON id = clip_id ORDER BY copied_at DESC", null).use {
+            var total = 0L
             buildList {
-                while (rows.moveToNext()) {
-                    val text = savedText(rows, 1, keys) ?: continue
-                    add(Clip(rows.getLong(0), previewOf(text), rows.getLong(2)))
+                while (it.moveToNext()) {
+                    total += it.getLong(1)
+                    if (total > MOST_PICTURE_BYTES)
+                        add(it.getLong(0))
                 }
             }
         }
+        tooMany.forEach { database.execSQL("DELETE FROM clips WHERE id = ?", arrayOf(it)) }
+    }
+
+    /** Images that no copy belongs to: it was deleted, or Clippie ended while it was saved. */
+    fun removeLoosePictures() {
+        val names = pictures.list().orEmpty().toMutableSet()
+        if (names.isEmpty())
+            return
+        readableDatabase.rawQuery("SELECT file FROM pictures", null).use {
+            while (it.moveToNext())
+                names -= it.getString(0)
+        }
+        names.forEach { File(pictures, it).delete() }
+    }
+
+    /** Newest first, and only what was copied after [cutoff]. Files that were removed go from the history too. */
+    fun recent(cutoff: Long): List<Clip> {
+        val gone = mutableListOf<Long>()
+        val clips = select("copied_at > ?", cutoff) { rows, keys -> clipOf(rows, keys) ?: null.also { gone += rows.getLong(0) } }
+        for (id in gone)
+            writableDatabase.execSQL("DELETE FROM clips WHERE id = ? AND kind = $FILES", arrayOf(id))
+        return clips.filterNotNull()
+    }
+
+    fun clip(id: Long): Clip? = select("clips.id = ?", id, ::clipOf).firstOrNull()
+
+    private fun <T> select(condition: String, value: Long, read: (Cursor, HistoryCipher?) -> T): List<T> {
+        val database = readableDatabase
+        val keys = cipher(database)
+        return database.rawQuery(
+            "SELECT id, text, copied_at, kind, width, height, size FROM clips LEFT JOIN pictures ON clip_id = id" +
+                " WHERE $condition ORDER BY copied_at DESC",
+            arrayOf(value.toString()),
+        ).use { rows ->
+            buildList {
+                while (rows.moveToNext())
+                    add(read(rows, keys))
+            }
+        }
+    }
+
+    private fun clipOf(rows: Cursor, keys: HistoryCipher?): Clip? {
+        val text = savedText(rows, 1, keys) ?: return null
+        val id = rows.getLong(0)
+        val copiedAt = rows.getLong(2)
+        return when (rows.getInt(3)) {
+            TEXT -> Clip(id, previewOf(text), copiedAt)
+            IMAGE -> Clip(id, "", copiedAt, ClipContent.Image(rows.getInt(4), rows.getInt(5), rows.getLong(6)))
+            FILES -> filesIn(text)?.let { files ->
+                Clip(id, files.joinToString(", ") { it.name }, copiedAt, ClipContent.Files(files, files.sumOf { it.length() }))
+            }
+            else -> null
+        }
+    }
+
+    /** Null when one is gone. Never anything outside the folder for them. */
+    private fun filesIn(saved: String): List<File>? = try {
+        val places = JSONArray(saved)
+        List(places.length()) { File(received, places.getString(it)) }
+            .takeIf { files -> files.isNotEmpty() && files.all { it.isFile && it.canonicalFile.startsWith(received.canonicalFile) } }
+    } catch (_: JSONException) {
+        null
+    } catch (_: IOException) {
+        null
     }
 
     fun text(id: Long): String? {
         val database = readableDatabase
         val keys = cipher(database)
-        return database.rawQuery("SELECT text FROM clips WHERE id = ?", arrayOf(id.toString()))
+        return database.rawQuery("SELECT text FROM clips WHERE id = ? AND kind = $TEXT", arrayOf(id.toString()))
             .use { if (it.moveToFirst()) savedText(it, 0, keys) else null }
+    }
+
+    fun preview(id: Long): ByteArray? = picture(id) { rows, keys -> keys.decrypt(rows.getBlob(1), "preview ${rows.getString(0)}") }
+
+    fun picture(id: Long): ByteArray? = picture(id) { rows, keys ->
+        val name = rows.getString(0)
+        try {
+            keys.decrypt(File(pictures, name).readBytes(), "picture $name")
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    private fun picture(id: Long, read: (Cursor, HistoryCipher) -> ByteArray?): ByteArray? {
+        val database = readableDatabase
+        val keys = cipher(database) ?: return null
+        return database.rawQuery("SELECT file, preview FROM pictures WHERE clip_id = ?", arrayOf(id.toString()))
+            .use { if (it.moveToFirst()) read(it, keys) else null }
     }
 
     /** Never half of a character that takes two. */
@@ -132,11 +288,18 @@ class HistoryStore(context: Context, private val historyKeys: HistoryKeys = Hist
 
     fun removeUntil(cutoff: Long) {
         writableDatabase.execSQL("DELETE FROM clips WHERE copied_at <= ?", arrayOf(cutoff))
+        removeLoosePictures()
     }
 
     private companion object {
         const val ENCRYPTED_VERSION = 2
+        const val IMAGES_VERSION = 3
         const val MOST_CLIPS = 500
+        const val MOST_PICTURE_BYTES = 1024L * 1024 * 1024
         const val PREVIEW_LENGTH = 300
+        // The kinds of copies, as they are saved.
+        const val TEXT = 0
+        const val IMAGE = 1
+        const val FILES = 2
     }
 }

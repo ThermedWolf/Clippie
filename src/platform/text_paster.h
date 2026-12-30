@@ -4,6 +4,10 @@
 #include <QQueue>
 #include <QString>
 #include <QtQmlIntegration/qqmlintegration.h>
+#include <optional>
+
+#include "clip_files.h"
+#include "local_files.h"
 
 class ClipboardMonitor;
 
@@ -30,6 +34,9 @@ public:
     void paste(const QString &text);
     // Never typed, and marked as private on the clipboard, which it leaves by itself.
     void pastePrivate(const QString &text);
+    void pasteImage(const QByteArray &png);
+    // Only the ones that are still there.
+    void pasteFiles(const ClipFiles &files);
 
     static bool isOneShortLine(const QString &text);
     // Milliseconds between letters; long texts go faster so none takes over a second.
@@ -40,25 +47,33 @@ signals:
     void problemChanged();
 
 protected:
-    // Calls finish() once `text` has arrived or cannot.
+    // Calls finish() once `text` has arrived or cannot. For an image and for files it is
+    // empty, and placeOnClipboard() places those.
     virtual void deliver(const QString &text) = 0;
     // `problem` is English text marked with QT_TR_NOOP, or null when it worked.
     void finish(const char *problem = nullptr);
 
-    void placeOnClipboard(const QString &text);
-    bool typingAnimated() const { return m_typingAnimated && !m_current.isPrivate; }
+    enum class Target { App, Terminal };
+    // False when that is not safe in a terminal. Then nothing is placed and the paste is finished.
+    bool placeOnClipboard(const QString &text, Target target = Target::App);
+    bool typingAnimated() const { return m_typingAnimated && !m_current.isPrivate && !m_current.text.isEmpty(); }
 
 private:
     struct Paste {
         QString text;
         bool isPrivate = false;
+        QByteArray image = {};
+        std::optional<ClipFiles> files = {};
     };
     void enqueue(const Paste &paste);
     void startNext();
+    void deliverFiles(const LocalFiles::Look &look);
 
     ClipboardMonitor &m_clipboard;
     QQueue<Paste> m_queue;
     Paste m_current;
+    // What to tell about the current paste when it works.
+    const char *m_remark = nullptr;
     // Kept in English and translated when shown, so it follows a language switch.
     const char *m_problem = nullptr;
     bool m_typingAnimated = true;

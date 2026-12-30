@@ -158,10 +158,10 @@ class Clippie:
 class Field:
     """A text field in a window of its own, which has the keyboard."""
 
-    def __init__(self, text="", under_x11=False):
+    def __init__(self, text="", under_x11=False, copied_file=""):
         self.file = Path(tempfile.mkstemp(prefix="field-")[1])
         environment = os.environ | ({"GDK_BACKEND": "x11"} if under_x11 else {})
-        self.process = subprocess.Popen(["gjs", HERE / "text_field.js", self.file, text], env=environment,
+        self.process = subprocess.Popen(["gjs", HERE / "text_field.js", self.file, text, copied_file], env=environment,
                                         stderr=subprocess.DEVNULL)
         until("the field opens", lambda: focus("Clippie test field"), 15)
         # The app itself may hear of that later, and would miss a paste before it does.
@@ -246,6 +246,7 @@ def the_bar_works_on_a_scaled_screen():
 
 
 def copies_are_saved():
+    copy(keys, "long " * 20000)  # It comes in several parts.
     copy(keys, "older copy")
     copy(keys, "two\nlines")
     copy(keys, "newest é€")
@@ -296,6 +297,26 @@ def pastes_into_a_terminal_without_running_it():
     until("the terminal gets the text", lambda: output.read_text() == "newest é€\n")
     keys.tap(CTRL, C)
     terminal.wait(5)
+
+
+def files_are_saved_and_pasted():
+    file = clippie.home / "a file.txt"
+    file.write_text("12345")
+    field = Field(copied_file=file.as_uri())
+    until("the file is saved with its size", lambda: f"5\n{file.as_uri()}" in clippie.copies())
+    field.close()
+    field = Field()
+    keys.down(CTRL, ALT)
+    keys.tap(ONE)
+    keys.up(ALT, CTRL)
+    field.reads(str(file))  # A field for text gets where it is.
+    file.unlink()
+    keys.down(CTRL, ALT)
+    keys.tap(ONE)
+    keys.up(ALT, CTRL)
+    time.sleep(1)
+    field.reads(str(file))  # It is gone, so nothing came after it.
+    field.close()
 
 
 def holding_the_keys_shows_the_hints():
@@ -509,7 +530,7 @@ TESTS = [the_bar_rests_below_the_panel, copies_are_saved, types_while_the_keys_a
          the_bar_works_on_a_scaled_screen,
          pastes_into_an_app_on_xwayland, pastes_into_a_terminal_without_running_it, holding_the_keys_shows_the_hints,
          the_history_closes_with_its_animation, the_history_takes_the_keys_it_needs, the_bar_opens_under_the_pointer_and_hides_for_fullscreen,
-         a_click_closes_the_history_over_a_fullscreen_app, dragging_with_the_keys_copies, others_cannot_use_the_extension, the_settings_open_in_front,
+         a_click_closes_the_history_over_a_fullscreen_app, files_are_saved_and_pasted, dragging_with_the_keys_copies, others_cannot_use_the_extension, the_settings_open_in_front,
          works_again_after_the_screen_was_locked, says_why_the_extension_does_not_run, an_ordinary_drag_copies_only_when_asked, quitting_gives_the_keys_back]
 
 if __name__ == "__main__":

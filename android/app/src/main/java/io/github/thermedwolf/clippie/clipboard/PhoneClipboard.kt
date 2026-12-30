@@ -3,16 +3,21 @@ package io.github.thermedwolf.clippie.clipboard
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.ContentResolver
 import android.content.Context
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
 import android.os.PowerManager
 import android.os.SystemClock
+import io.github.thermedwolf.clippie.copies.CopyProvider
 
-/** Text found on the clipboard. */
+/** A text, or images and files, found on the clipboard. */
 class FoundCopy(
     val text: String,
+    /** Where the app that made the copy keeps them; empty for a text. */
+    val addresses: List<Uri>,
     /** Marked by the app it came from, as password managers do. */
     val isPrivate: Boolean,
     /** Clippie put it there itself, so it is not new. */
@@ -40,13 +45,18 @@ class PhoneClipboard(context: Context, private val onPrivateGone: () -> Unit) {
     /** Whether a change of the clipboard at this moment is most likely Clippie's own. */
     val hasJustPlaced get() = SystemClock.elapsedRealtime() - placedAt < JUST_MS
 
-    /** Null when there is no text, or when Clippie may not look right now. */
+    /** Null when there is nothing Clippie knows, or when Clippie may not look right now. */
     fun read(): FoundCopy? {
         val clip = manager.primaryClip ?: return null
-        val text = clip.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() ?: return null
+        val items = List(clip.itemCount, clip::getItemAt)
+        // Some apps add where a text came from, which is no file.
+        val text = items.firstOrNull()?.text?.toString()
+        val addresses = if (text == null) items.mapNotNull { it.uri }.filter { it.scheme == ContentResolver.SCHEME_CONTENT } else emptyList()
+        if (text == null && addresses.isEmpty())
+            return null
         val description = clip.description
         return FoundCopy(
-            text,
+            text.orEmpty(), addresses,
             isPrivate = description.extras?.getBoolean(SENSITIVE) ?: false,
             isOurs = isOurs(description),
             timestamp = description.timestamp,
@@ -54,8 +64,13 @@ class PhoneClipboard(context: Context, private val onPrivateGone: () -> Unit) {
     }
 
     /** False when Android refuses it, which it does for very long texts. */
-    fun place(text: String): Boolean {
-        val isPlaced = set(ClipData.newPlainText(LABEL, text))
+    fun place(text: String): Boolean = place(ClipData.newPlainText(LABEL, text))
+
+    /** An image or files, which [CopyProvider] gives to the app that pastes them. */
+    fun place(addresses: List<Uri>): Boolean = place(CopyProvider.clipDataOf(LABEL, addresses))
+
+    private fun place(clip: ClipData): Boolean {
+        val isPlaced = set(clip)
         if (isPlaced && holdsPrivate)
             stopForgetting()
         return isPlaced

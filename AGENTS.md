@@ -22,7 +22,20 @@ Commands and architecture are in `CLAUDE.md`.
 - Where the letters of a copy start is a guess from the dragged area (`LetterPlaces`), the same on every system. Asking the app would be exact, but only possible on Windows, and has the cost described below.
 - The animation of a paste may ask an app only where the text cursor or field is, never what it contains. Hyprland aims at the middle of the window: finding the field there means turning on the accessibility of every app, which can slow them down. On Windows, asking may turn it on in Chromium apps only, and `WindowsField` first tries the text cursor of Windows itself, which asks the app nothing.
 - Digits 1 to 9 and the function keys cannot open the bar or the history: the digits paste, and Ctrl+Alt with a function key switches away from a Linux desktop.
-- Text only. No images or files.
+- Text, images and files, on a computer and on Android. An image or file never goes to a device that did not say it takes them (`takes`).
+- Files: the history keeps only where a file is, never what is in it, since copying a file to move it is no request to duplicate it. So a file of any size can be pasted, as it is at that moment. The limit of 100 MB per copy is for sending them to other devices, which has a switch of its own that is off by default.
+- Files: they come before the text and the picture an app adds to them, and that text is not shared either. Cut files are ignored, since they are about to move, and Clippie always pastes a copy.
+- Files: only local paths without control characters (`ClipFiles`); anything else is treated as the text it also is. Clippie never opens a file, and on Windows it asks nothing about one on a network: that sends the user's login to a server which any app can name.
+- Files between devices: only plain files, checked on the file that is open (`LocalFiles::openRegular`), and only to devices that are there. The receiver agrees to the size first, and more than that ends the connection. Names from another device go through `ReceivedFiles::safeName`, for every system alike. Received files are never opened, never made executable, marked as downloaded on Windows, and gone after 24 hours or when the history is cleared.
+- Files that came from another device are not sent again when the user picks them in the history; an image is, like a text.
+- An image or files that arrive after something newer was copied go into the history only, or they would replace it. The sender marks what still waits (`overtake`), since the receiver does not know of that yet.
+- Files: a place is no more secret than a text, so without a keyring it is saved readable as well. What is saved is checked again when it is read.
+- Files in a terminal: pasted as one line of quoted paths, so that no name can act as a command. On Windows no quoting is safe in both PowerShell and cmd, so names with `$`, a backtick, curly double quotes or two `%` are not pasted there, and Clippie says so.
+- Limits: an image is at most 25 MB as a PNG and 50 megapixels, and the saved history 1 GB. Beyond that the oldest images go first, and never the newest copy.
+- Everything on the clipboard comes from an app that may be hostile. Say how much you want before you read, never on the main thread on Linux, and read nothing that is not needed: `CopyReader` decides that for every system.
+- Images: only PNG, checked by `ClipImage` before anything else decodes them. Every app offers PNG, and each other format is one more decoder to attack. Never let Qt guess the format. `ClipImage` also takes out the notes in a PNG, which are compressed: a file of 680 KB took 1.2 GB of memory. So a pasted image has no notes any more.
+- Images marked as private are ignored: not kept, not shown, not shared.
+- Images are only saved encrypted. Without a keyring text is still saved readable, but a screenshot can show anything, so then images are not saved and the bar says so.
 - The saved history is encrypted. Without a keyring, or a working Keystore on Android, it stays readable rather than being lost, and an encrypted history whose key cannot be read is left untouched: never make a new key for it, or write readable text into it.
 - `share/clippie.svg` is the logo. `share/windows/clippie.ico` is made from it (16 to 256 px), so change both together.
 - A new version number goes into both `CMakeLists.txt` (which the Ubuntu package uses too) and `share/arch/PKGBUILD`; `bin/package` stops when they differ.
@@ -44,7 +57,10 @@ Commands and architecture are in `CLAUDE.md`.
 - Windows: accept only the left Alt key for Ctrl+Alt. AltGr is also delivered as Ctrl+Alt, and AltGr+5 types € on US-International. That is why shortcuts use a hook and not `RegisterHotKey`, which only probes for taken keys.
 - Windows: never send plain Ctrl+C to a terminal. Without a selection it stops the running program. Windows Terminal passes on Ctrl+Shift+C as well then, so it gets Ctrl+Insert. A copy nobody asked for (`copyEveryDrag`) uses Ctrl+Insert in ordinary apps too, since they can contain a terminal.
 - Android: an accessibility service (`CopyWatcher`) notices copies, off until the user turns it on. The first start asks once, since many would otherwise miss it. It may only look for signs of a copy, and never keeps or sends anything else it can see. It misses some copies, so the selection menu, Share, the button and the Clippie keyboard stay.
-- Android: any app can open `SaveTextActivity` and so save a text without a tap. That is accepted: Android does not tell such an app from the share menu, every app can write to the clipboard anyway, and asking each time would spoil sharing.
+- Android: any app can open `SaveActivity` and `SendFilesActivity`, and so save or send something of its own without a tap. That is accepted: Android does not tell such an app from the share menu, every app can write to the clipboard anyway, and asking each time would spoil sharing.
+- Android: an image is a PNG or a JPEG, and `ImageReader` makes a PNG of a JPEG, since a photo is most of what a phone copies. That also takes out where it was taken. No other formats, for the same reason as on a computer.
+- Android: files that the user copies or shares on the phone are only sent, never kept in its history: Android lets Clippie see them only for a moment. Received files are kept, for 24 hours.
+- Android: other apps get an image or file only through `CopyProvider`, which is not exported and has no path in its addresses. Never read an address of its own authority, or one that is not `content://`: any app can ask Clippie for its own files that way.
 - Android: the app follows the phone's language, so it has no setting for that. It follows the phone's colors too, until the user picks a background or highlights, with the same ready-made colors as the desktop.
 - The bar in the picture of a device has the color of its lit bar (the highlights), not of the resting one, which can be nearly the same as the screen it is drawn on. It is grey while one of the user's devices is away.
 - A phone's picture always has the bar at the top, in the color of its edge handle: showing the side of the handle looked bad. Other devices show their bar where it is.
@@ -55,6 +71,11 @@ Commands and architecture are in `CLAUDE.md`.
 
 ## Traps
 
+- `KSystemClipboard` and `QClipboard::mimeData` read on the main thread and without any limit, and `imageData()` decodes whatever format the other app names. On Linux Clippie therefore only writes with them, and reads with `WaylandClipboard` or `X11Clipboard`. `tests/fake_wayland.h` and `fake_x11.h` send copies without an end.
+- Windows: `QMimeData::imageData` decodes a PNG of another app in whatever format its data looks like. `WindowsClipboard` therefore takes the raw bytes, and `ClipImage` checks them, the pixels of Windows (`checkDib`) too. When an app gave only `CF_DIB`, do not read the `CF_DIBV5` that Windows makes of it: every pixel can be transparent there.
+- Asking about a file can hang for minutes when its disk or network folder does not answer. Use `LocalFiles`, which gives up after half a second and never keeps Clippie from quitting.
+- Windows: a list of files (`CF_HDROP`) comes from an app that may have filled it in wrong. `WindowsClipboard` reads it itself, with a limit, instead of through Qt or the shell.
+- SQLite frees pages one step at a time with `incremental_vacuum`, and `QSqlQuery` takes only one step. The history uses `auto_vacuum = FULL`, which needs nothing.
 - The content of a window that shows for the first time has no size yet. An animation that starts right then must take the size of the window itself, or it starts at the wrong place.
 - No answer from the running Clippie does not mean that none runs: on Windows a command only arrives once its main thread reads it. Only the lock file (`SingleInstance::becomeFirst`) decides whether a launch may start.
 - A crash report contains the private copies, so on Linux `main.cpp` sets `RLIMIT_CORE` to 1. To debug a crash, take that out of your own build. `PR_SET_DUMPABLE` is no replacement: the desktop portal then refuses Clippie.
@@ -89,6 +110,9 @@ Commands and architecture are in `CLAUDE.md`.
 - Ids, names, kinds, bar sides and colors in discovery packets can be faked. Never send anything because of one alone; check `peerId()` after the handshake. They can also come without end, so `DeviceFinder` reads only some at a time.
 - Omarchy's firewall drops broadcasts, also those from this computer itself. `DeviceFinder` therefore also calls on `127.255.255.255`, which the tests rely on.
 - Windows: `windeployqt` leaves out Qt's OpenSSL plugin and DLLs, and a missing one shows no error until the first connection. `installer_test.ps1` checks it.
+- Large copies are sent one at a time, and the receiver asks for each part (`next`). Never send a part it did not ask for: that is what lets texts and passwords through in between, and it keeps a slow device from being flooded.
+- A device counts as connected only once it told `sync`, the last message after the handshake. What it takes is not known before that.
+- The Android app up to 1.0.1 ends the connection over a message that holds anything but text, bytes, whole numbers and booleans, also one of a type it does not know. Lists only go to a device that said it takes images or files.
 - The sync protocol exists twice: `src/sync/` and `android/.../sync/`. Change both, and run `bin/test` and `bin/android test`.
 - The Arch package is built with Omarchy's packages, which are older than Arch's. A program does not start with an older Qt than it was built with, so `PKGBUILD` also makes `pacman` refuse that. `pacman -U` may instead upgrade only Qt or glibc, which can break the desktop, so `Updater` asks it first what it would do.
 - After an update on Linux, the new Clippie may only start once the old one is gone. Otherwise it hands its command to the old one and quits.
@@ -96,6 +120,10 @@ Commands and architecture are in `CLAUDE.md`.
 - Android: only the screen with focus and the active keyboard can read the clipboard, and reading it elsewhere gives nothing, without an error. Writing always works.
 - Android: the preview of a new copy is recognised by its view name (`clipboard_ui`), since its window has no title. A second copy while it shows gives no event, so `CopyWatcher` looks again when it closes. On Android 17 the selection menu belongs to the system and reports no taps.
 - Android: `CopyWatcher` reads the clipboard by taking the focus with an invisible window. Without `FLAG_ALT_FOCUSABLE_IM` that could close the keyboard the user is typing on.
+- Android: the permission to read a shared file ends when the activity that got it closes. `SaveActivity` and `SendFilesActivity` therefore stay until everything is read.
+- Android: a row of the database can be at most 2 MB when it is read, so images are encrypted files in `pictures`. Write the file first and then the row; `removeLoosePictures` takes away files without one.
+- Android: the clipboard holds the id of an image, not the image. Copying the same one again must keep its row, or a paste finds nothing.
+- Android: a provider can be asked something before `ClippieApp.onCreate` is done, so it waits with `awaitClippie`.
 - Android: what Clippie places on the clipboard has the label `Clippie`. That is how it recognises its own copies, so they are not sent around again.
 - Android: the system draws a bar of its own below a keyboard, higher than the usual navigation bar. Without room for all system bars, the bottom keys end up under its back button.
 - Android: since Android 12, a touch does not reach the app below another app's window that ignores touches, unless that window is see-through enough. `CopyArrival` therefore uses `maximumObscuringOpacityForTouch`.

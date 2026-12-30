@@ -7,26 +7,25 @@ import java.nio.charset.CharacterCodingException
 typealias Message = Map<String, Any>
 
 /**
- * The part of CBOR (RFC 8949) that the messages between devices use: a map with
- * text keys, holding text, bytes, whole numbers and booleans.
+ * The part of CBOR (RFC 8949) that the messages between devices use: a map with text keys,
+ * holding text, bytes, whole numbers, booleans, and lists of files, which are maps as well.
  */
 object Cbor {
     private const val UNSIGNED = 0
     private const val NEGATIVE = 1
     private const val BYTES = 2
     private const val TEXT = 3
+    private const val LIST = 4
     private const val MAP = 5
     private const val SIMPLE = 7
     private const val FALSE = 20
     private const val TRUE = 21
+    /** A stranger could nest them until the memory runs out. The list of files needs three. */
+    private const val DEEPEST = 4
 
     fun encode(message: Message): ByteArray {
         val out = ByteArrayOutputStream()
-        out.writeHead(MAP, message.size.toLong())
-        for ((key, value) in message) {
-            out.writeValue(key)
-            out.writeValue(value)
-        }
+        out.writeValue(message)
         return out.toByteArray()
     }
 
@@ -34,7 +33,7 @@ object Cbor {
     fun decode(bytes: ByteArray): Message? {
         val input = ByteBuffer.wrap(bytes)
         return try {
-            readMap(input).takeUnless { input.hasRemaining() }
+            readMap(input, 1).takeUnless { input.hasRemaining() }
         } catch (_: CborException) {
             null
         }
@@ -49,6 +48,11 @@ object Cbor {
             is Boolean -> writeHead(SIMPLE, (if (value) TRUE else FALSE).toLong())
             is Long -> if (value >= 0) writeHead(UNSIGNED, value) else writeHead(NEGATIVE, value.inv())
             is Int -> writeValue(value.toLong())
+            is List<*> -> { writeHead(LIST, value.size.toLong()); value.forEach { writeValue(it!!) } }
+            is Map<*, *> -> {
+                writeHead(MAP, value.size.toLong())
+                value.forEach { (key, item) -> writeValue(key!!); writeValue(item!!) }
+            }
             else -> throw IllegalArgumentException("Cannot send a ${value::class}")
         }
     }
@@ -88,26 +92,41 @@ object Cbor {
         return (0 until size).fold(0L) { number, _ -> (number shl 8) or (input.get().toLong() and 0xff) }
     }
 
-    private fun readMap(input: ByteBuffer): Message {
+    private fun readMap(input: ByteBuffer, depth: Int): Message {
         val head = readHead(input)
+        if (head.type != MAP)
+            throw CborException()
+        return readEntries(input, head.argument, depth)
+    }
+
+    private fun readEntries(input: ByteBuffer, count: Long, depth: Int): Message {
         // Every entry takes at least two bytes, so this cannot promise more than there is.
-        if (head.type != MAP || head.argument > input.remaining() / 2)
+        if (depth > DEEPEST || count > input.remaining() / 2)
             throw CborException()
         return buildMap {
-            repeat(head.argument.toInt()) {
-                val key = readValue(input) as? String ?: throw CborException()
-                put(key, readValue(input))
+            repeat(count.toInt()) {
+                val key = readValue(input, depth) as? String ?: throw CborException()
+                put(key, readValue(input, depth))
             }
         }
     }
 
-    private fun readValue(input: ByteBuffer): Any {
+    private fun readList(input: ByteBuffer, count: Long, depth: Int): List<Any> {
+        if (depth > DEEPEST || count > input.remaining())
+            throw CborException()
+        return List(count.toInt()) { readValue(input, depth) }
+    }
+
+    /** [depth] is that of the map or list it is in. */
+    private fun readValue(input: ByteBuffer, depth: Int): Any {
         val head = readHead(input)
         return when (head.type) {
             UNSIGNED -> head.argument
             NEGATIVE -> head.argument.inv()
             BYTES -> readBytes(input, head.argument)
             TEXT -> readText(input, head.argument)
+            LIST -> readList(input, head.argument, depth + 1)
+            MAP -> readEntries(input, head.argument, depth + 1)
             SIMPLE if head.argument == TRUE.toLong() -> true
             SIMPLE if head.argument == FALSE.toLong() -> false
             else -> throw CborException()

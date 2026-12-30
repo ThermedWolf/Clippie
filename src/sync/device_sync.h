@@ -13,8 +13,12 @@
 #include "device_finder.h"
 #include "device_identity.h"
 #include "device_list.h"
+#include "large_copy_sender.h"
+#include "received_files.h"
 
+class LargeCopyReceiver;
 class PeerConnection;
+struct ClipImage;
 
 // Shares copies between the user's own devices, directly and encrypted. A device
 // becomes the user's own once it is accepted there and confirmed here: each side
@@ -69,6 +73,19 @@ public:
     void setAccent(const QString &color);
     // Sends a copy to every device that syncs, now or once it is back.
     void share(const QString &text);
+    // The same for an image, to the devices that know those.
+    void shareImage(const QByteArray &png);
+    // Files only go to devices that are there now.
+    void shareFiles(const ClipFiles &files);
+    // After the user turned that off.
+    void forgetFiles();
+    // The user copied something here, so nothing older may replace it, here or elsewhere:
+    // what is still arriving, and what still waits to be sent.
+    void copiedHere();
+    // While it takes none, images and files are not even sent.
+    void setTakesCopies(bool takes) { m_takesCopies = takes; }
+    // After clearing the history: files from other devices that arrived until then.
+    void removeReceivedFiles(const QDateTime &until) { m_receivedFiles.removeUntil(until); }
     // Offers a password to the devices that may have it. It is only sent to those
     // that answer at once: to a device that fell asleep, it would arrive much later.
     void sharePrivate(const QString &text);
@@ -98,6 +115,12 @@ signals:
     // `late` copies were made while this device was away. `kind`,
     // `barSide` and `accent` are those of the sender.
     void copyReceived(const QString &text, bool late, DeviceKind::Kind kind, Qt::Edge barSide, const QString &accent);
+    // Checked, and safe to show.
+    void imageReceived(const ClipImage &image, bool late);
+    void filesReceived(const ClipFiles &files, bool late);
+    // One of those two that is not late.
+    void largeCopyArrived(DeviceKind::Kind kind, Qt::Edge barSide, const QString &accent);
+    void filesNotSent(LargeCopySender::Problem problem);
     // Never to be saved.
     void privateCopyReceived(const QString &text, DeviceKind::Kind kind, Qt::Edge barSide, const QString &accent);
 
@@ -119,6 +142,13 @@ private:
         PeerConnection *attempt = nullptr;
         QStringList waiting;
         QMap<qint64, QString> unconfirmed;
+        // Which large copies it knows: "image" and "files".
+        QStringList takes;
+        // Over this connection.
+        bool toldWhatItTakes = false;
+        bool toldSync = false; // The last thing it tells before it counts as connected.
+        LargeCopySender *sender = nullptr;
+        LargeCopyReceiver *receiver = nullptr;
         QTimer *confirmLimit = nullptr;
         QTimer *retry = nullptr;
         int retries = 0;
@@ -165,6 +195,8 @@ private:
     static void forgetCopies(Device &device);
     static bool mayHavePrivate(const Device &device);
     void sendCopy(Device &device, const QString &text, bool late);
+    static void watchAnswers(const Device &device);
+    void addLargeCopies(const QString &id, Device &device);
     void addDevice(PeerConnection *connection, const QString &name);
     void forgetDevice(const QString &id);
     Device &createDevice(const QString &id, const QString &name);
@@ -180,6 +212,8 @@ private:
     Options m_options;
     DeviceIdentity m_identity;
     DeviceFinder m_finder;
+    ReceivedFiles m_receivedFiles;
+    bool m_takesCopies = true;
     Server m_server{*this};
     bool m_discoverable = false;
     Qt::Edge m_barSide = Qt::TopEdge;

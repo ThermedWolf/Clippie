@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.thermedwolf.clippie.Clippie
 import io.github.thermedwolf.clippie.R
+import io.github.thermedwolf.clippie.quick.shareCopy
 import io.github.thermedwolf.clippie.sync.PairingRequest
 import io.github.thermedwolf.clippie.update.Release
 import kotlinx.coroutines.launch
@@ -107,7 +108,8 @@ private fun HistoryPage(clippie: Clippie, messages: SnackbarHostState, modifier:
     val history by clippie.history.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
-    ClipList(history, tapLabel = stringResource(R.string.copy_again), modifier = modifier, onTap = { clip ->
+    val context = LocalContext.current
+    ClipList(history, clippie.history::preview, stringResource(R.string.copy_again), modifier = modifier, onShare = { shareCopy(context, it) }, onTap = { clip ->
         scope.launch {
             val isCopied = clippie.copyAgain(clip)
             messages.currentSnackbarData?.dismiss()

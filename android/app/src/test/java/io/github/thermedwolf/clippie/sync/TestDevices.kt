@@ -1,5 +1,9 @@
 package io.github.thermedwolf.clippie.sync
 
+import io.github.thermedwolf.clippie.copies.ClipImage
+import io.github.thermedwolf.clippie.copies.OutgoingFiles
+import io.github.thermedwolf.clippie.copies.PngFile
+import io.github.thermedwolf.clippie.copies.ReceivedFiles
 import org.junit.Assert.fail
 import java.io.File
 import java.net.InetAddress
@@ -8,6 +12,8 @@ import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Waits for something another thread does. */
 fun eventually(what: String, limitMs: Long = 8_000, check: () -> Boolean) {
@@ -52,6 +58,14 @@ class TestPhone(private val name: String, private val identity: DeviceIdentity? 
     val copies = CopyOnWriteArrayList<String>()
     val lateCopies = CopyOnWriteArrayList<String>()
     val privateCopies = CopyOnWriteArrayList<String>()
+    val images = CopyOnWriteArrayList<ByteArray>()
+    val lateImages = CopyOnWriteArrayList<ByteArray>()
+    val files = CopyOnWriteArrayList<List<File>>()
+    val lateFiles = CopyOnWriteArrayList<List<File>>()
+    val filesNotSent = AtomicInteger()
+    /** Set to hold up the check of the next images. */
+    var checkGate = CountDownLatch(0)
+    val receivedFolder get() = File(folder, "received")
     /** What each of those copies came from. */
     val senders = CopyOnWriteArrayList<DeviceLook>()
     var sync = start()
@@ -62,13 +76,29 @@ class TestPhone(private val name: String, private val identity: DeviceIdentity? 
 
     private fun start() = DeviceSync(
         identity, DeviceStorage(File(folder, "devices.json")),
-        DeviceSync.Options(name, port = 0, findDevices = false), this,
+        DeviceSync.Options(
+            name, ReceivedFiles(receivedFolder, ReceivedFiles.Limits(spareBytes = 0)), ::check, port = 0, findDevices = false,
+        ), this,
     ).also {
         it.setDiscoverable(true)
         it.setActive(true)
         if (identity != null)
             eventually("$name listens") { it.port != 0 }
     }
+
+    // Without decoding, which only Android can.
+    private fun check(png: ByteArray): ClipImage? {
+        checkGate.await()
+        return PngFile.check(png)?.let { ClipImage(it.bytes, it.bytes, it.width, it.height) }
+    }
+
+    /** Files to send, in a folder that disappears after that. */
+    fun outgoing(vararg contents: Pair<String, ByteArray>): OutgoingFiles {
+        val place = Files.createTempDirectory(folder.toPath(), "outgoing").toFile()
+        return OutgoingFiles(place, contents.map { (name, content) -> File(place, name).apply { writeBytes(content) } })
+    }
+
+    val outgoingFolders get() = folder.listFiles { file -> file.name.startsWith("outgoing") }!!.size
 
     fun restart() {
         sync.close()
@@ -89,6 +119,18 @@ class TestPhone(private val name: String, private val identity: DeviceIdentity? 
     override fun privateCopyReceived(text: String, from: DeviceLook) {
         senders += from
         privateCopies += text
+    }
+
+    override fun imageReceived(image: ClipImage, late: Boolean, from: DeviceLook) {
+        (if (late) lateImages else images) += image.png
+    }
+
+    override fun filesReceived(files: List<File>, late: Boolean, from: DeviceLook) {
+        (if (late) lateFiles else this.files) += files
+    }
+
+    override fun filesNotSent() {
+        filesNotSent.incrementAndGet()
     }
 
     override fun close() {

@@ -52,11 +52,14 @@ class HistorySheetActivity : ComponentActivity() {
                 )
                 OutlinedButton(::saveClipboard) { Text(stringResource(R.string.save_clipboard)) }
             }
-            ClipList(history, tapLabel = stringResource(R.string.copy_again), onTap = ::copy)
+            ClipList(history, clippie.history::preview, tapLabel = stringResource(R.string.copy_again), onTap = ::copy) { shareCopy(this@HistorySheetActivity, it) }
         }
     }
 
-    private fun saveClipboard() = say(clippie.save(clippie.clipboard.read()).message)
+    private fun saveClipboard() {
+        val copy = clippie.clipboard.read() // Now, while this screen may look.
+        lifecycleScope.launch { say(clippie.save(copy).message) }
+    }
 
     private fun copy(clip: Clip) {
         lifecycleScope.launch {

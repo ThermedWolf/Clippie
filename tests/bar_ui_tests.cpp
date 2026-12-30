@@ -7,6 +7,8 @@
 #include <functional>
 #include <memory>
 
+#include "image_previews.h"
+#include "pictures.h"
 #include "bar_controller.h"
 #include "clipboard_monitor.h"
 #include "device_sync.h"
@@ -64,7 +66,7 @@ struct Bar {
 
     // Without `load` the caller can first bring everything in a state, as main.cpp does.
     explicit Bar(int clips, bool load = true) {
-        store.open(directory.filePath("history.db"));
+        store.open(directory.filePath("history.db"), [](bool) { return QByteArray(HistoryCipher::KeyLength, 'k'); });
         for (int i = 1; i <= clips; ++i)
             store.add(QStringLiteral("clip %1").arg(i));
         history = std::make_unique<HistoryModel>(store);
@@ -75,6 +77,7 @@ struct Bar {
             for (const QQmlError &error : errors)
                 warnings << error.toString();
         });
+        engine.addImageProvider(QLatin1StringView(ImagePreviews::Name), new ImagePreviews(store));
         engine.setInitialProperties({
             {"history", QVariant::fromValue(history.get())},
             {"controller", QVariant::fromValue(&controller)},
@@ -604,7 +607,7 @@ private slots:
         QTRY_VERIFY(!arrival->isVisible());
         QVERIFY(bar.controller.browsing());
 
-        emit bar.devices.copyReceived("another", false, DeviceKind::Phone, side, QString());
+        emit bar.devices.largeCopyArrived(DeviceKind::Phone, side, QString()); // An image.
         QVERIFY(arrival->isVisible());
         bar.controller.close();
         QVERIFY(!arrival->isVisible());
@@ -701,6 +704,78 @@ private slots:
         bar.controller.close();
         emit bar.shortcuts.keysHeld({});
         QVERIFY(!details(hint()).contains("character") && !details(hint()).isEmpty());
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void imagesShowTheirPreview() {
+        Bar bar(1);
+        QVERIFY(QTest::qWaitForWindowExposed(bar.window));
+        bar.history->addImage(*ClipImage::check(Pictures::plain(300, 200)));
+        auto *hints = bar.window->findChild<OverlayWindow *>("keyHints");
+        const auto details = [](QQuickItem *card) { return findVisual(card, "copyDetails")->property("text").toString(); };
+        const auto isShown = [](QQuickItem *card) {
+            QQuickItem *preview = findVisual(card, "imagePreview");
+            return preview->isVisible() && preview->implicitWidth() == 300;
+        };
+        emit bar.shortcuts.keysHeld({});
+        QVERIFY(isShown(findVisual(hints->contentItem(), "hint-1")));
+        QVERIFY(!findVisual(findVisual(hints->contentItem(), "hint-2"), "imagePreview")->isVisible());
+        // It has no letters, so it flies as the card itself.
+        emit bar.shortcuts.pasteRequested(0, QRect(100, 200, 400, 300));
+        QVERIFY(!findVisual(hints->contentItem(), "pasteLetters"));
+        QVERIFY(isShown(findVisual(hints->contentItem(), "pasteFlight")));
+        QTRY_VERIFY(!hints->isVisible());
+
+        const auto card = [&](const char *list, int index) {
+            QQuickItem *found = nullptr;
+            QMetaObject::invokeMethod(bar.item(list), "itemAtIndex", Q_RETURN_ARG(QQuickItem *, found), Q_ARG(int, index));
+            return found;
+        };
+        bar.controller.toggleHistory();
+        QTRY_VERIFY(card("rowList", 0) && isShown(card("rowList", 0)));
+        QVERIFY(details(card("rowList", 0)).startsWith("300 × 200 · "));
+        QVERIFY(!findVisual(card("rowList", 1), "imagePreview")->isVisible());
+        bar.controller.moveDown();
+        QTRY_VERIFY(card("gridList", 0) && isShown(card("gridList", 0)));
+        QCOMPARE(bar.warnings, QStringList());
+    }
+
+    void filesShowTheirNamesAndSize() {
+        Bar bar(1);
+        QVERIFY(QTest::qWaitForWindowExposed(bar.window));
+        QLocale::setDefault(QLocale::C);
+#ifdef Q_OS_WIN
+        const QString folder = "C:/Users/me/";
+#else
+        const QString folder = "/home/me/";
+#endif
+        ClipFiles files = *ClipFiles::fromPaths({folder + "&amp; a.txt", folder + "b.txt"});
+        files.size = 1536;
+        bar.history->addFiles(files);
+        auto *hints = bar.window->findChild<OverlayWindow *>("keyHints");
+        const auto details = [](QQuickItem *card) { return findVisual(card, "copyDetails")->property("text").toString(); };
+        const auto isShown = [](QQuickItem *card) {
+            return findVisual(card, "fileSymbol")->isVisible() && card->property("preview").toString() == "&amp; a.txt\nb.txt";
+        };
+        emit bar.shortcuts.keysHeld({});
+        QVERIFY(isShown(findVisual(hints->contentItem(), "hint-1")));
+        QVERIFY(!findVisual(findVisual(hints->contentItem(), "hint-2"), "fileSymbol")->isVisible());
+        // The files are pasted and not their names, so no letters fly.
+        emit bar.shortcuts.pasteRequested(0, QRect(100, 200, 400, 300));
+        QVERIFY(!findVisual(hints->contentItem(), "pasteLetters"));
+        QVERIFY(isShown(findVisual(hints->contentItem(), "pasteFlight")));
+        QTRY_VERIFY(!hints->isVisible());
+
+        const auto card = [&](const char *list) {
+            QQuickItem *found = nullptr;
+            QMetaObject::invokeMethod(bar.item(list), "itemAtIndex", Q_RETURN_ARG(QQuickItem *, found), Q_ARG(int, 0));
+            return found;
+        };
+        bar.controller.toggleHistory();
+        QTRY_VERIFY(card("rowList") && isShown(card("rowList")));
+        QVERIFY2(details(card("rowList")).startsWith("2 files · 1.5 kB · "), qPrintable(details(card("rowList"))));
+        bar.controller.moveDown();
+        QTRY_VERIFY(card("gridList") && isShown(card("gridList")));
         QCOMPARE(bar.warnings, QStringList());
     }
 
@@ -1123,6 +1198,12 @@ private slots:
         Bar::click(settings, find("deviceSharesPrivate"));
         const auto yours = orko.devices.yours();
         QCOMPARE(yours->data(yours->index(0), DeviceList::SharesPrivateRole), QVariant(false));
+        QVERIFY(!orko.settings.shareFiles());
+        QVERIFY(text("shareFilesText").contains(QStringLiteral("%1 MB").arg(FilesReader::MaxBytes / 1024 / 1024))
+                && text("shareFilesText").contains(QStringLiteral("%1 hours").arg(ReceivedFiles::KeptHours)));
+        QTest::qWait(50);
+        Bar::click(settings, find("shareFilesSwitch"));
+        QVERIFY(orko.settings.shareFiles());
         Bar::click(settings, find("deviceSync"));
         QTRY_COMPARE(wiz.yours()->data(wiz.yours()->index(0), DeviceList::StatusRole).toInt(), int(DeviceList::TurnedOffThere));
         QCOMPARE(text("deviceStatus"), QStringLiteral("Sync is turned off"));

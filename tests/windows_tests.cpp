@@ -8,14 +8,20 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #include <atomic>
+#include <functional>
 #include <qt_windows.h>
+#include <shellapi.h>
+#include <shlobj.h>
 #include <thread>
 
 #include "autostart.h"
+#include "clip_image.h"
 #include "clipboard_monitor.h"
 #include "history_key.h"
 #include "history_store.h"
+#include "pictures.h"
 #include "theme.h"
+#include "windows_clipboard.h"
 #include "windows_field.h"
 #include "windows_shortcuts.h"
 
@@ -39,6 +45,38 @@ LRESULT CALLBACK targetProcedure(HWND window, UINT message, WPARAM w, LPARAM l) 
     return DefWindowProcW(window, message, w, l);
 }
 
+// The size and a sum of the pixels, so the editor can show which image it got.
+QString signOf(const QSize &size, const std::function<quint32(int x, int y)> &colorAt) {
+    quint32 sum = 0;
+    for (int y = 0; y < size.height(); ++y)
+        for (int x = 0; x < size.width(); ++x)
+            sum = sum * 31 + (colorAt(x, y) & 0xffffff);
+    return QStringLiteral("%1x%2 %3").arg(size.width()).arg(size.height()).arg(sum);
+}
+
+// Reads the pixels as an ordinary program does, without Qt.
+QString pastedImage(HWND window) {
+    if (!OpenClipboard(window))
+        return QStringLiteral("busy");
+    QString sign = QStringLiteral("no image");
+    if (const HANDLE data = GetClipboardData(CF_DIB)) {
+        const auto *header = static_cast<const BITMAPINFOHEADER *>(GlobalLock(data));
+        const int bytes = header->biBitCount / 8;
+        const DWORD masks = header->biSize == sizeof(BITMAPINFOHEADER) && header->biCompression == BI_BITFIELDS ? 12 : 0;
+        const auto *pixels = reinterpret_cast<const BYTE *>(header) + header->biSize + masks;
+        const qsizetype row = (qsizetype(header->biWidth) * header->biBitCount + 31) / 32 * 4;
+        const int height = std::abs(int(header->biHeight));
+        if (bytes == 3 || bytes == 4)
+            sign = signOf({int(header->biWidth), height}, [&](int x, int y) {
+                const BYTE *pixel = pixels + (header->biHeight > 0 ? height - 1 - y : y) * row + x * bytes;
+                return quint32(pixel[2] << 16 | pixel[1] << 8 | pixel[0]);
+            });
+        GlobalUnlock(data);
+    }
+    CloseClipboard();
+    return sign;
+}
+
 int runTarget() {
     WNDCLASSW type{};
     type.lpfnWndProc = targetProcedure;
@@ -53,6 +91,12 @@ int runTarget() {
     MSG message;
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
         TranslateMessage(&message);
+        // An editor for text alone would ignore an image.
+        constexpr WPARAM CtrlV = 0x16;
+        if (message.message == WM_CHAR && message.wParam == CtrlV && !IsClipboardFormatAvailable(CF_UNICODETEXT)) {
+            SetWindowTextW(message.hwnd, qUtf16Printable(pastedImage(window)));
+            continue;
+        }
         DispatchMessageW(&message);
     }
     return 0;
@@ -161,6 +205,88 @@ private:
         SetClipboardData(RegisterClipboardFormatW(L"CanIncludeInClipboardHistory"),
                          GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DWORD)));
         CloseClipboard();
+    }
+
+    // As a program without Qt does it.
+    void copyBytes(const QList<std::pair<UINT, QByteArray>> &formats) {
+        QVERIFY(QTest::qWaitFor([this] { return bool(OpenClipboard(m_editor)); }));
+        EmptyClipboard();
+        for (const auto &[format, data] : formats) {
+            const HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, SIZE_T(data.size()));
+            memcpy(GlobalLock(memory), data.constData(), size_t(data.size()));
+            GlobalUnlock(memory);
+            SetClipboardData(format, memory);
+        }
+        CloseClipboard();
+    }
+    void copyBytes(UINT format, const QByteArray &data) { copyBytes({{format, data}}); }
+
+    static UINT dropEffect() { return RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT); }
+    static QByteArray bytesOf(DWORD number) { return QByteArray(reinterpret_cast<const char *>(&number), sizeof number); }
+    // What File Explorer puts on the clipboard.
+    static QByteArray droppedFiles(const QStringList &paths) {
+        DROPFILES header{};
+        header.pFiles = sizeof header;
+        header.fWide = TRUE;
+        const QString names = paths.join(QChar(0)) + QChar(0) + QChar(0);
+        return QByteArray(reinterpret_cast<const char *>(&header), sizeof header)
+            + QByteArray(reinterpret_cast<const char *>(names.utf16()), names.size() * qsizetype(sizeof(QChar)));
+    }
+
+    // As File Explorer reads them when the user pastes there.
+    QStringList filesOnClipboard(DWORD &effect) {
+        if (!QTest::qWaitFor([this] { return bool(OpenClipboard(m_editor)); }))
+            return {};
+        QStringList paths;
+        if (const auto dropped = static_cast<HDROP>(GetClipboardData(CF_HDROP)))
+            for (UINT i = 0; i < DragQueryFileW(dropped, 0xffffffff, nullptr, 0); ++i) {
+                wchar_t path[MAX_PATH]{};
+                DragQueryFileW(dropped, i, path, MAX_PATH);
+                paths << QString::fromWCharArray(path);
+            }
+        if (const HANDLE data = GetClipboardData(dropEffect())) {
+            effect = *static_cast<const DWORD *>(GlobalLock(data));
+            GlobalUnlock(data);
+        }
+        CloseClipboard();
+        return paths;
+    }
+
+    QList<ClipSummary> savedFiles() const {
+        HistoryStore history;
+        if (!history.open(m_profile.filePath("history.db"), [this](bool) { return historyKey(m_profile.path(), false); }))
+            return {};
+        QList<ClipSummary> files = history.recent();
+        files.removeIf([](const ClipSummary &clip) { return !clip.isFiles(); });
+        return files;
+    }
+
+    // What Print Screen gives: four bytes for each pixel, of which the last means nothing.
+    static QByteArray screenshotOf(const QImage &picture) {
+        BITMAPINFOHEADER header{};
+        header.biSize = sizeof header;
+        header.biWidth = picture.width();
+        header.biHeight = picture.height();
+        header.biPlanes = 1;
+        header.biBitCount = 32;
+        QByteArray dib(reinterpret_cast<const char *>(&header), sizeof header);
+        for (int y = picture.height() - 1; y >= 0; --y)
+            for (int x = 0; x < picture.width(); ++x) {
+                const quint32 color = picture.pixel(x, y) & 0xffffff;
+                dib.append(reinterpret_cast<const char *>(&color), sizeof color);
+            }
+        return dib;
+    }
+
+    QList<QImage> savedImages() const {
+        HistoryStore history;
+        if (!history.open(m_profile.filePath("history.db"), [this](bool) { return historyKey(m_profile.path(), false); }))
+            return {};
+        QList<QImage> images;
+        for (const ClipSummary &clip : history.recent())
+            if (clip.isImage())
+                images << QImage::fromData(history.image(clip.id), "png").convertToFormat(QImage::Format_ARGB32);
+        return images;
     }
 
     // Only one program at a time can read the clipboard.
@@ -569,6 +695,107 @@ private slots:
         QVERIFY(copies.contains("public"));
         QVERIFY(copies.filter("hunter").isEmpty());
         copy("public"); // In front again, for the tests that follow.
+    }
+
+    void imagesAreSavedAndPasted() {
+        const QImage picture = QImage::fromData(Pictures::noise(31, 20, 1)).convertToFormat(QImage::Format_RGB32);
+        const auto sign = signOf(picture.size(), [&](int x, int y) { return picture.pixel(x, y); });
+        const UINT png = RegisterClipboardFormatW(L"PNG");
+        copyBytes(CF_DIB, screenshotOf(picture));
+        QTRY_COMPARE(savedImages().size(), 1);
+        QCOMPARE(savedImages().constFirst(), picture.convertToFormat(QImage::Format_ARGB32)); // Not see-through.
+        QTest::qWait(200);
+        chord('1');
+        QTRY_COMPARE(editorText(), sign);
+        QTest::qWait(400);
+        QCOMPARE(savedImages().size(), 1); // Its own paste is no new copy.
+
+        QImage glass = picture.convertToFormat(QImage::Format_ARGB32);
+        glass.setPixel(0, 0, qRgba(10, 20, 30, 128));
+        copyBytes(png, Pictures::fileOf(glass));
+        QTRY_COMPARE(savedImages().size(), 2);
+        QCOMPARE(savedImages().constFirst(), glass);
+    }
+
+    void unusableImagesAreNotSaved() {
+        const qsizetype before = savedImages().size();
+        QByteArray gigabytes = screenshotOf(QImage(10, 10, QImage::Format_RGB32));
+        reinterpret_cast<BITMAPINFOHEADER *>(gigabytes.data())->biWidth = 60000;
+        reinterpret_cast<BITMAPINFOHEADER *>(gigabytes.data())->biHeight = 60000;
+        const QByteArray tooMany = Pictures::fileOf(QImage(10000, 5001, QImage::Format_Mono), "bmp").sliced(14);
+        for (const QByteArray &dib : {gigabytes, tooMany}) {
+            copyBytes(CF_DIB, dib);
+            QTest::qWait(400);
+        }
+        const UINT png = RegisterClipboardFormatW(L"PNG");
+        // Another format under the name of PNG, and one with more bytes than allowed.
+        for (const QByteArray &data : {Pictures::fileOf(QImage(10, 10, QImage::Format_RGB32), "bmp"),
+                                       Pictures::plain(10, 10) + QByteArray(ClipImage::MaxBytes, 'x')}) {
+            copyBytes(png, data);
+            QTest::qWait(400);
+        }
+        QCOMPARE(savedImages().size(), before);
+        copy("after the images"); // Clippie still works.
+        chord('1');
+        QTRY_COMPARE(editorText(), QStringLiteral("after the images"));
+    }
+
+    void damagedListsOfFilesAreRefused() {
+        const QByteArray good = droppedFiles({"C:\\a", "C:\\b c"});
+        QCOMPARE(WindowsClipboard::pathsIn(good), QStringList({"C:/a", "C:/b c"}));
+        const auto withStart = [&](DWORD start) { return bytesOf(start) + good.sliced(sizeof(DWORD)); };
+        for (const DWORD start : {DWORD(0), DWORD(good.size() + 1), DWORD(0xffffffff)})
+            QCOMPARE(WindowsClipboard::pathsIn(withStart(start)), QStringList());
+        QCOMPARE(WindowsClipboard::pathsIn(withStart(DWORD(good.size()))), QStringList());
+        QCOMPARE(WindowsClipboard::pathsIn(good.first(10)), QStringList());
+        QCOMPARE(WindowsClipboard::pathsIn({}), QStringList());
+        // Cut off in the last name.
+        QCOMPARE(WindowsClipboard::pathsIn(good.chopped(6)), QStringList("C:/a"));
+    }
+
+    void filesAreSavedAndPasted() {
+        QTemporaryDir folder;
+        QFile file(folder.filePath("a file.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("12345") == 5);
+        file.close();
+        const QString path = QDir::toNativeSeparators(file.fileName());
+
+        copyBytes({{CF_HDROP, droppedFiles({path})}, {dropEffect(), bytesOf(DROPEFFECT_COPY | DROPEFFECT_LINK)}});
+        QTRY_COMPARE(savedFiles().size(), 1);
+        QCOMPARE(savedFiles().constFirst().preview, QStringLiteral("a file.txt"));
+        QCOMPARE(savedFiles().constFirst().fileSize, 5);
+        copy("something else");
+        setEditorText(L"");
+        focusTarget();
+        chord('2');
+        QTRY_COMPARE(editorText(), path); // An editor for text gets where it is.
+        DWORD effect = 0;
+        QCOMPARE(filesOnClipboard(effect), QStringList(path));
+        QCOMPARE(effect, DWORD(DROPEFFECT_COPY));
+        QTest::qWait(400);
+        QCOMPARE(savedFiles().size(), 1); // Its own paste is no new copy.
+
+        // Cut files are about to move, and a device is no file.
+        copyBytes({{CF_HDROP, droppedFiles({path + "2"})}, {dropEffect(), bytesOf(DROPEFFECT_MOVE)}});
+        QTest::qWait(400);
+        copyBytes(CF_HDROP, droppedFiles({"\\\\.\\PhysicalDrive0"}));
+        QTest::qWait(400);
+        QCOMPARE(savedFiles().size(), 1);
+        // Kept, but no server is asked about it: that would send it the user's login.
+        copyBytes(CF_HDROP, droppedFiles({"\\\\192.0.2.1\\share\\file.txt"}));
+        QTRY_COMPARE(savedFiles().size(), 2);
+        QCOMPARE(savedFiles().constFirst().fileSize, ClipFiles::UnknownSize);
+
+        copy("before the last"); // The file is the fourth now.
+        QVERIFY(file.remove());
+        setEditorText(L"");
+        focusTarget();
+        chord('4');
+        QTest::qWait(800);
+        QCOMPARE(editorText(), QString());
+        copy("after the files");
+        chord('1');
+        QTRY_COMPARE(editorText(), QStringLiteral("after the files"));
     }
 
     void hoveringOpensTheBar() {

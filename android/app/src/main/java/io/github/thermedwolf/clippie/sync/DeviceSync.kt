@@ -1,10 +1,15 @@
 package io.github.thermedwolf.clippie.sync
 
+import io.github.thermedwolf.clippie.copies.ClipImage
+import io.github.thermedwolf.clippie.copies.OutgoingFiles
+import io.github.thermedwolf.clippie.copies.ReceivedFiles
 import io.github.thermedwolf.clippie.normalizedColor
+import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +30,9 @@ class DeviceSync(
     class Options(
         /** How this device is called on the others. */
         val name: String,
+        val receivedFiles: ReceivedFiles,
+        /** Decodes a PNG from another device. Null when it is damaged or too large. */
+        val checkImage: (ByteArray) -> ClipImage?,
         val port: Int = DeviceFinder.PORT,
         /** Tests connect devices themselves. */
         val findDevices: Boolean = true,
@@ -36,6 +44,10 @@ class DeviceSync(
         fun copyReceived(text: String, late: Boolean, from: DeviceLook)
         /** Never to be saved. */
         fun privateCopyReceived(text: String, from: DeviceLook)
+        /** A [late] one was made while this device was away, or before something newer was copied. */
+        fun imageReceived(image: ClipImage, late: Boolean, from: DeviceLook)
+        fun filesReceived(files: List<File>, late: Boolean, from: DeviceLook)
+        fun filesNotSent()
     }
 
     val id = identity?.id.orEmpty()
@@ -50,6 +62,10 @@ class DeviceSync(
     /** Removed by the user; nothing they still say counts. */
     private val leaving = mutableSetOf<PeerConnection>()
     private val privateOffer = PrivateOffer(loop)
+    /** One at a time: in the order they arrived, and never several in memory at once. */
+    private val imageChecks = Executors.newSingleThreadExecutor { work -> Thread(work, "clippie-images").apply { isDaemon = true } }
+    /** The images that are being checked, and which device they came from. */
+    private val checking = mutableListOf<Pair<YourDeviceLink, LargeCopyReceiver.Moment>>()
 
     private var server: ServerSocket? = null
     private var isActive = false
@@ -69,10 +85,11 @@ class DeviceSync(
     init {
         loop.runAndWait {
             for (saved in storage.load()) {
-                devices[saved.id] = YourDeviceLink(saved.id, saved.name).apply {
+                devices[saved.id] = newLink(saved.id, saved.name).apply {
                     look = saved.look
                     sync = saved.sync
                     sharesPrivate = saved.sharesPrivate
+                    takes = saved.takes
                     address = saved.address
                     port = saved.port
                 }
@@ -150,6 +167,7 @@ class DeviceSync(
     /** Sends a copy to every device that syncs, now or once it is back. */
     fun share(text: String) = loop.run {
         privateOffer.forget() // It would arrive after this newer copy and replace it.
+        overtake()
         for (device in devices.values.filter { it.sync && it.syncThere }) {
             if (device.connection != null) {
                 sendCopy(device, text, late = false)
@@ -161,8 +179,60 @@ class DeviceSync(
         }
     }
 
+    /** As a text, to every device that takes images. */
+    fun shareImage(png: ByteArray) = loop.run {
+        privateOffer.forget()
+        for (device in devices.values.filter { it.mayTake(LargeKind.IMAGE) }) {
+            device.sender.addImage(png)
+            connectAgain(device)
+        }
+    }
+
+    /** Only to devices that are there, or that answer within a moment. */
+    fun shareFiles(files: OutgoingFiles) = loop.run {
+        privateOffer.forget()
+        files.keep()
+        for (device in devices.values.filter { it.mayTake(LargeKind.FILES) }) {
+            device.sender.addFiles(files)
+            connectAgain(device)
+            limitFilesWait(device)
+        }
+        files.release()
+        updateState()
+    }
+
+    private fun connectAgain(device: YourDeviceLink) {
+        device.retries = 0
+        connect(device)
+    }
+
+    private fun limitFilesWait(device: YourDeviceLink) {
+        if (!device.toldSync && device.sender.hasFiles)
+            loop.after(FILES_WAIT_MS) {
+                if (!device.toldSync)
+                    device.sender.dropWaitingFiles()
+                updateState()
+            }
+    }
+
+    /** After the user turned that off. */
+    fun forgetFiles() = loop.run { devices.values.forEach { it.sender.forgetFiles() } }
+
+    /**
+     * Something was copied on this phone, so nothing older may replace it, here or elsewhere:
+     * what is still arriving, and what still waits to be sent.
+     */
+    fun copiedHere() = loop.run { overtake() }
+
+    private fun overtake(except: YourDeviceLink? = null) {
+        devices.values.filter { it !== except }.forEach { it.receiver.overtake() }
+        checking.filter { it.first !== except }.forEach { it.second.isLate = true }
+        devices.values.forEach { it.sender.overtake() }
+    }
+
     /** Offers a password to the devices that may have it. Only those that answer at once get it. */
     fun sharePrivate(text: String) = loop.run {
+        overtake()
         val sequence = ++lastSequence
         privateOffer.make(text, sequence)
         for (device in devices.values.filter { it.mayHavePrivate })
@@ -173,7 +243,12 @@ class DeviceSync(
     fun forgetPrivateCopy() = loop.run { privateOffer.forget() }
 
     /** After clearing the history: those copies must not turn up elsewhere. */
-    fun forgetWaitingCopies() = loop.run { devices.values.forEach { it.forgetCopies() } }
+    fun forgetWaitingCopies() = loop.run {
+        for (device in devices.values) {
+            device.forgetCopies()
+            device.sender.forgetImages()
+        }
+    }
 
     fun add(id: String) = loop.run {
         val found = nearby[id] ?: return@run
@@ -191,9 +266,11 @@ class DeviceSync(
     fun declineRequest(code: String) = loop.run { pairing.decline(code) }
 
     fun setSync(id: String, sync: Boolean) = loop.run {
-        val device = devices[id] ?: return@run
+        val device = devices[id]?.takeIf { it.sync != sync } ?: return@run
         device.sync = sync
         device.forgetCopies() // Also those on their way, or they would go again after a lost connection.
+        device.sender.forget()
+        device.receiver.forget()
         device.connection?.send(messageOf(Type.SYNC, sync))
         save()
         updateState()
@@ -222,6 +299,7 @@ class DeviceSync(
             openConnections().forEach { it.abort() }
         }
         loop.close()
+        imageChecks.shutdown()
     }
 
     // --- The network
@@ -405,6 +483,7 @@ class DeviceSync(
             }
             if (device.connection == null) {
                 device.connectionLost()
+                limitFilesWait(device)
                 planRetry(device)
             }
         }
@@ -493,6 +572,8 @@ class DeviceSync(
         strangerNames -= connection
         connection.setTrusted()
         sendLook(connection)
+        // As one text: the first versions of this app end the connection over a list.
+        connection.send(messageOf(Type.TAKES, LargeKind.ALL.joinToString(" ")))
         connection.send(messageOf(Type.SYNC, device.sync))
         save()
         updateState()
@@ -514,16 +595,32 @@ class DeviceSync(
                 if (!device.syncThere)
                     device.forgetWaiting()
                 device.takeWaiting().forEach { sendCopy(device, it, late = true) }
+                device.toldSync = true
+                readyForLargeCopies(device)
                 updateState()
             }
             Type.BAR -> changeLook(device, device.look.copy(barSide = BarSide.fromName(message.text)))
             Type.COLOR -> changeLook(device, device.look.copy(accent = normalizedColor(message.text).orEmpty()))
+            Type.TAKES -> {
+                device.toldTakes = true
+                changeTakes(device, LargeKind.setOf(message.text))
+            }
+            Type.LARGE -> device.receiver.announced(message, mayTake = device.sync)
+            Type.PART -> if (!device.receiver.partArrived(message))
+                connection.abort()
+            Type.STOP -> device.receiver.stopped(message)
+            Type.NEXT, Type.REFUSE -> device.sender.handle(message)
             Type.COPY -> {
                 connection.send(messageOf(Type.CONFIRM, null, Field.SEQUENCE to message.sequence))
-                if (device.sync && isUsable(message.text))
-                    receiver.copyReceived(message.text, late = message[Field.LATE] == true, device.look)
+                if (!device.sync || !isUsable(message.text))
+                    return
+                val isLate = message[Field.LATE] == true
+                if (!isLate)
+                    overtake()
+                receiver.copyReceived(message.text, isLate, device.look)
             }
             Type.CONFIRM -> {
+                device.sender.handle(message)
                 device.confirmed(message.sequence)
                 restartConfirmLimit(device)
             }
@@ -539,12 +636,92 @@ class DeviceSync(
                 val wanted = device.wantedPassword
                 device.wantedPassword = null
                 val isInTime = wanted != null && wanted.sequence == message.sequence && PrivateOffer.isInTime(wanted.since)
-                if (isInTime && device.sync && isUsable(message.text))
-                    receiver.privateCopyReceived(message.text, device.look)
+                if (!isInTime || !device.sync || !isUsable(message.text))
+                    return
+                overtake()
+                receiver.privateCopyReceived(message.text, device.look)
             }
             Type.REMOVE -> forget(device)
         }
     }
+
+    private fun newLink(id: String, name: String) = YourDeviceLink(id, name).also { device ->
+        device.sender = LargeCopySender(SendingTo(device))
+        device.receiver = LargeCopyReceiver(options.receivedFiles, ReceivingFrom(device))
+    }
+
+    private fun changeTakes(device: YourDeviceLink, takes: Set<String>) {
+        if (device.takes == takes)
+            return
+        device.takes = takes
+        save()
+    }
+
+    private fun readyForLargeCopies(device: YourDeviceLink) {
+        // An older Clippie knows no images, also when a newer one was there before.
+        if (!device.toldTakes)
+            changeTakes(device, emptySet())
+        if (!device.syncThere || LargeKind.IMAGE !in device.takes)
+            device.sender.forgetImages()
+        if (!device.syncThere || LargeKind.FILES !in device.takes)
+            device.sender.forgetFiles()
+        if (device.syncThere)
+            device.sender.setReady()
+    }
+
+    private inner class SendingTo(private val device: YourDeviceLink) : LargeCopySender.Owner {
+        override fun send(message: Message) {
+            device.connection?.send(message)
+        }
+
+        override fun nextSequence() = ++lastSequence
+
+        override fun answerChanged() {
+            // The limit starts again with each answer, since a large copy takes many.
+            if (!device.sender.awaitsAnswer || device.confirmLimit == null)
+                restartConfirmLimit(device)
+            if (shown.value.isSending != isSending())
+                updateState()
+        }
+
+        override fun filesNotSent() = receiver.filesNotSent()
+    }
+
+    private inner class ReceivingFrom(private val device: YourDeviceLink) : LargeCopyReceiver.Owner {
+        override fun send(message: Message) {
+            device.connection?.send(message)
+        }
+
+        override fun imageArrived(png: ByteArray, moment: LargeCopyReceiver.Moment) {
+            val check = device to moment
+            checking += check
+            imageChecks.execute {
+                val image = options.checkImage(png)
+                loop.run {
+                    checking -= check
+                    if (image != null && arrived(moment))
+                        receiver.imageReceived(image, moment.isLate, device.look)
+                }
+            }
+        }
+
+        override fun filesArrived(files: List<File>, moment: LargeCopyReceiver.Moment) {
+            if (arrived(moment))
+                receiver.filesReceived(files, moment.isLate, device.look)
+        }
+
+        /** False when the user turned the device off or removed it in the meantime. */
+        private fun arrived(moment: LargeCopyReceiver.Moment): Boolean {
+            if (devices[device.id] !== device || !device.sync)
+                return false
+            // What comes next from the same device is newer than this.
+            if (!moment.isLate)
+                overtake(except = device)
+            return true
+        }
+    }
+
+    private fun isSending() = devices.values.any { it.sender.isBusy }
 
     private fun sendCopy(device: YourDeviceLink, text: String, late: Boolean) {
         val connection = device.connection ?: return device.keepWaiting(text)
@@ -559,7 +736,7 @@ class DeviceSync(
     private fun restartConfirmLimit(device: YourDeviceLink) {
         device.confirmLimit?.cancel()
         device.confirmLimit = null
-        if (device.hasUnconfirmed)
+        if (device.hasUnconfirmed || device.sender.awaitsAnswer)
             device.confirmLimit = loop.after(CONFIRM_LIMIT_MS) { device.connection?.abort() }
     }
 
@@ -567,6 +744,8 @@ class DeviceSync(
         devices -= device.id
         device.retry?.cancel()
         device.forgetCopies()
+        device.sender.forget()
+        device.receiver.forget()
         listOfNotNull(device.connection, device.attempt).filterNot(pairing::uses).forEach { it.finish() }
         save()
         updateNetwork()
@@ -578,7 +757,7 @@ class DeviceSync(
 
         override fun paired(connection: PeerConnection, name: String) {
             val found = nearby.remove(connection.peerId)
-            val device = YourDeviceLink(connection.peerId, name)
+            val device = newLink(connection.peerId, name)
             device.look = DeviceLook(connection.kind)
             device.port = found?.port ?: options.port
             devices[device.id] = device
@@ -631,6 +810,7 @@ class DeviceSync(
             asked = pairing.asked,
             request = pairing.request,
             problem = shownProblem(),
+            isSending = isSending(),
         )
     }
 
@@ -651,6 +831,8 @@ class DeviceSync(
         private const val MOST_FROM_ONE_ADDRESS = 3
         private const val MOST_NEARBY = 50
         private const val CONFIRM_LIMIT_MS = 10_000L
+        /** Long enough to connect first, when Clippie was not running. */
+        private const val FILES_WAIT_MS = 15_000L
         private const val SAME_MOMENT_MS = 5_000L
         /** On a local network, a device that is really there answers sooner. */
         private const val STUCK_MS = 1_000L

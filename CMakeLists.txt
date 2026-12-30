@@ -29,14 +29,20 @@ qt_add_qml_module(clippie_core
     SOURCES
         src/core/bar_controller.h src/core/bar_controller.cpp
         src/core/bar_side.h src/core/bar_side.cpp
+        src/core/clip_files.h src/core/clip_files.cpp
+        src/core/clip_image.h src/core/clip_image.cpp
+        src/core/files_reader.h src/core/files_reader.cpp
         src/core/hex_color.h src/core/hex_color.cpp
         src/core/chord_tracker.h src/core/chord_tracker.cpp
         src/core/history_cipher.h src/core/history_cipher.cpp
         src/core/history_model.h src/core/history_model.cpp
         src/core/history_store.h src/core/history_store.cpp
+        src/core/image_previews.h src/core/image_previews.cpp
         src/core/letter_places.h src/core/letter_places.cpp
+        src/core/local_files.h src/core/local_files.cpp
         src/core/private_copies.h src/core/private_copies.cpp
         src/core/private_file.h src/core/private_file.cpp
+        src/core/received_files.h src/core/received_files.cpp
         src/core/release.h src/core/release.cpp
         src/core/settings.h src/core/settings.cpp
         src/core/shortcut_keys.h src/core/shortcut_keys.cpp
@@ -44,12 +50,16 @@ qt_add_qml_module(clippie_core
         src/core/translator.h src/core/translator.cpp
         src/platform/autostart.h src/platform/autostart.cpp
         src/platform/clipboard_monitor.h src/platform/clipboard_monitor.cpp
+        src/platform/clipboard_reader.h src/platform/clipboard_reader.cpp
+        src/platform/copy_reader.h src/platform/copy_reader.cpp
         src/platform/firewall.h src/platform/firewall.cpp
         src/platform/history_key.h
         src/platform/overlay_window.h src/platform/overlay_window.cpp
+        src/platform/qt_clipboard.h src/platform/qt_clipboard.cpp
         src/platform/quit_signals.h src/platform/quit_signals.cpp
         src/platform/shortcuts.h src/platform/shortcuts.cpp
         src/platform/single_instance.h src/platform/single_instance.cpp
+        src/platform/system_clipboard.h
         src/platform/text_paster.h src/platform/text_paster.cpp
         src/platform/this_computer.h src/platform/this_computer.cpp
         src/platform/updater.h src/platform/updater.cpp
@@ -58,6 +68,9 @@ qt_add_qml_module(clippie_core
         src/sync/device_kind.h src/sync/device_kind.cpp
         src/sync/device_list.h src/sync/device_list.cpp
         src/sync/device_sync.h src/sync/device_sync.cpp
+        src/sync/large_copy_receiver.h src/sync/large_copy_receiver.cpp
+        src/sync/large_copy_sender.h src/sync/large_copy_sender.cpp
+        src/sync/message_names.h
         src/sync/pairing_code.h src/sync/pairing_code.cpp
         src/sync/peer_connection.h src/sync/peer_connection.cpp
     QML_FILES
@@ -83,12 +96,14 @@ qt_add_qml_module(clippie_core
         src/qml/FlightPreview.qml
         src/qml/FlightStyles.qml
         src/qml/FlyingLetters.qml
+        src/qml/FileSymbol.qml
         src/qml/FirewallQuestion.qml
         src/qml/GeneralSettings.qml
         src/qml/GlidingWheel.qml
         src/qml/HiddenText.qml
         src/qml/HintCard.qml
         src/qml/HistoryView.qml
+        src/qml/ImagePreview.qml
         src/qml/KeyCap.qml
         src/qml/KeyHints.qml
         src/qml/KeyPicker.qml
@@ -123,6 +138,7 @@ endif()
 
 if(WIN32)
     target_sources(clippie_core PRIVATE
+        src/platform/windows_clipboard.h src/platform/windows_clipboard.cpp
         src/platform/windows_history_key.cpp
         src/platform/windows_field.h src/platform/windows_field.cpp
         src/platform/windows_input.h src/platform/windows_input.cpp
@@ -156,10 +172,36 @@ if(UNIX AND NOT APPLE)
     find_package(LayerShellQt REQUIRED)
     find_package(KF6GuiAddons REQUIRED)
     find_package(PkgConfig REQUIRED)
-    pkg_check_modules(KeyboardLibraries REQUIRED IMPORTED_TARGET wayland-client xkbcommon libsecret-1)
+    pkg_check_modules(KeyboardLibraries REQUIRED IMPORTED_TARGET wayland-client xcb xkbcommon libsecret-1)
     find_package(Qt6 6.9 REQUIRED COMPONENTS DBus)
     target_link_libraries(clippie_core PUBLIC Qt6::DBus LayerShellQt::Interface KF6::GuiAddons PkgConfig::KeyboardLibraries)
     target_compile_definitions(clippie_core PUBLIC CLIPPIE_LINUX_DESKTOP)
+
+    # Reading the clipboard: Wayland's protocol for it as C code, made from its description.
+    enable_language(C)
+    pkg_check_modules(WaylandScanner REQUIRED wayland-scanner)
+    pkg_get_variable(wayland_scanner wayland-scanner wayland_scanner)
+    # The tests make a desktop of their own with this.
+    pkg_check_modules(WaylandServer REQUIRED IMPORTED_TARGET wayland-server)
+    pkg_check_modules(WaylandProtocols REQUIRED wayland-protocols>=1.39)
+    pkg_get_variable(wayland_protocols wayland-protocols pkgdatadir)
+    set(data_control ${wayland_protocols}/staging/ext-data-control/ext-data-control-v1.xml)
+    set(generated ${CMAKE_CURRENT_BINARY_DIR}/wayland)
+    file(MAKE_DIRECTORY ${generated})
+    add_custom_command(
+        OUTPUT ${generated}/ext-data-control-v1-client.h ${generated}/ext-data-control-v1-server.h ${generated}/ext-data-control-v1.c
+        COMMAND ${wayland_scanner} client-header ${data_control} ${generated}/ext-data-control-v1-client.h
+        COMMAND ${wayland_scanner} server-header ${data_control} ${generated}/ext-data-control-v1-server.h
+        COMMAND ${wayland_scanner} private-code ${data_control} ${generated}/ext-data-control-v1.c
+        DEPENDS ${data_control}
+        VERBATIM
+    )
+    target_sources(clippie_core PRIVATE
+        ${generated}/ext-data-control-v1-client.h ${generated}/ext-data-control-v1.c
+        src/platform/wayland_clipboard.h src/platform/wayland_clipboard.cpp
+        src/platform/x11_clipboard.h src/platform/x11_clipboard.cpp
+    )
+    target_include_directories(clippie_core PRIVATE ${generated})
 endif()
 
 qt_add_executable(clippie WIN32 src/main.cpp)
@@ -182,6 +224,10 @@ foreach(test ${tests})
     add_test(NAME ${test} COMMAND ${test})
     set_tests_properties(${test} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
 endforeach()
+if(UNIX AND NOT APPLE)
+    target_link_libraries(linux_tests PRIVATE PkgConfig::WaylandServer)
+    target_include_directories(linux_tests PRIVATE ${generated})
+endif()
 if(NOT WIN32)
     # What the tests of the Android app talk to; bin/android starts them.
     qt_add_executable(sync_peer EXCLUDE_FROM_ALL tests/sync_peer.cpp)
@@ -233,7 +279,7 @@ elseif(NOT APPLE)
     set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
     set(CPACK_PACKAGE_CONTACT "ThermedWolf <ThermedWolf@users.noreply.github.com>")
     set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Clipboard history in a bar at the edge of your screen")
-    set(CPACK_PACKAGE_DESCRIPTION "Keeps every text you copy within reach, and shares it between your devices.")
+    set(CPACK_PACKAGE_DESCRIPTION "Keeps the text, images and files you copy within reach, and shares text between your devices.")
     set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
     set(CPACK_STRIP_FILES ON)
     set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)

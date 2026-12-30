@@ -38,17 +38,24 @@ class BackgroundService : Service() {
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private val stopSending = Runnable {
-        isSending = false
-        clippie.letGo(Clippie.Reason.SENDING)
-        stopIfDone()
-    }
+    private val stopSending = Runnable(::finishSending)
     private var isSending = false
     private var handle: EdgeHandle? = null
 
     // The phone may have missed another device calling out while its screen was off.
     private val wakeUp = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = clippie.sync.lookAround()
+    }
+
+    private fun finishSending() {
+        // Images and files can take longer. A device that stops answering ends that by itself.
+        if (clippie.sync.state.value.isSending) {
+            main.postDelayed(stopSending, SENDING_MS)
+            return
+        }
+        isSending = false
+        clippie.letGo(Clippie.Reason.SENDING)
+        stopIfDone()
     }
 
     override fun onBind(intent: Intent?) = null
@@ -156,7 +163,7 @@ class BackgroundService : Service() {
         }
 
         /** Without the service, Android may freeze Clippie before the copy is on its way. */
-        fun sendBriefly(context: Context) =
+        fun sendBriefly(context: Context): Boolean =
             start(context, Intent(context, BackgroundService::class.java).setAction(ACTION_SEND_BRIEFLY))
 
         /** Without the service, Android may freeze Clippie before it clears a received password. */
@@ -165,13 +172,13 @@ class BackgroundService : Service() {
                 start(context, Intent(context, BackgroundService::class.java))
         }
 
-        private fun start(context: Context, intent: Intent) {
-            try {
-                context.startForegroundService(intent)
-            } catch (error: IllegalStateException) {
-                // Not allowed at this moment. Opening Clippie tries again.
-                Log.w(TAG, "The background service could not start", error)
-            }
+        private fun start(context: Context, intent: Intent): Boolean = try {
+            context.startForegroundService(intent)
+            true
+        } catch (error: IllegalStateException) {
+            // Not allowed at this moment. Opening Clippie tries again.
+            Log.w(TAG, "The background service could not start", error)
+            false
         }
     }
 }

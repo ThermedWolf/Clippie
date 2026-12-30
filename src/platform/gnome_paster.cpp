@@ -45,10 +45,11 @@ void GnomePaster::type(const QString &text) {
 }
 
 void GnomePaster::pasteThroughClipboard(const QString &text, bool terminal) {
-    placeOnClipboard(text);
+    if (!placeOnClipboard(text, terminal ? Target::Terminal : Target::App))
+        return;
     QTimer::singleShot(ClipboardSettleMs, this, [this, terminal] {
         m_shell.call(this, QStringLiteral("Paste"), {terminal}, [this](const QDBusPendingCall &answer) {
-            finish(answer.isError() ? QT_TR_NOOP("The text could not be pasted. It is on your clipboard.") : nullptr);
+            finish(answer.isError() ? QT_TR_NOOP("The copy could not be pasted. It is on your clipboard.") : nullptr);
         });
     });
 }

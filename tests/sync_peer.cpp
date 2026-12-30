@@ -2,6 +2,8 @@
 // It takes one command per line and reports what happens the same way. Texts are
 // hexadecimal, so they can hold line breaks.
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QFile>
 #include <QSocketNotifier>
 #include <QTemporaryDir>
 #include <QTextStream>
@@ -9,12 +11,26 @@
 #include <string>
 
 #include "bar_side.h"
+#include "clip_files.h"
+#include "clip_image.h"
 #include "device_sync.h"
 
 namespace {
 
 QString fromHex(const QString &hex) {
     return QString::fromUtf8(QByteArray::fromHex(hex.toLatin1()));
+}
+
+// Of a file whose name is hexadecimal.
+QByteArray contentOf(const QString &path) {
+    QFile file(fromHex(path));
+    if (!file.open(QIODevice::ReadOnly))
+        qFatal("cannot read the file");
+    return file.readAll();
+}
+
+QString toHex(const QString &text) {
+    return QString::fromLatin1(text.toUtf8().toHex());
 }
 
 void report(const QStringList &words) {
@@ -48,6 +64,10 @@ void obey(DeviceSync &sync, const QStringList &words) {
         sync.confirmAdding();
     else if (command == "share")
         sync.share(fromHex(first));
+    else if (command == "image")
+        sync.shareImage(contentOf(first));
+    else if (command == "files")
+        sync.shareFiles({.paths = {fromHex(first), fromHex(words.value(2))}, .size = 0});
     else if (command == "private")
         sync.sharePrivate(fromHex(first));
     else if (command == "sync")
@@ -75,6 +95,13 @@ int main(int argc, char *argv[]) {
     });
     QObject::connect(&sync, &DeviceSync::privateCopyReceived, &app,
                      [](const QString &text) { report({"private", QString::fromLatin1(text.toUtf8().toHex())}); });
+    QObject::connect(&sync, &DeviceSync::imageReceived, &app, [](const ClipImage &image, bool late) {
+        report({"image", QString::fromLatin1(QCryptographicHash::hash(image.png, QCryptographicHash::Sha256).toHex()), late ? "late" : "new"});
+    });
+    QObject::connect(&sync, &DeviceSync::filesReceived, &app, [](const ClipFiles &files) {
+        for (const QString &path : files.paths)
+            report({"file", toHex(path)});
+    });
     QObject::connect(&sync, &DeviceSync::pairingChanged, &app, [&] { reportState(sync); });
     QObject::connect(sync.yours(), &QAbstractItemModel::dataChanged, &app, [&] { reportState(sync); });
     QObject::connect(sync.yours(), &DeviceList::countChanged, &app, [&] { reportState(sync); });

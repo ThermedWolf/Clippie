@@ -40,7 +40,7 @@
         </activity>
 
         <activity
-            android:name=".quick.SaveTextActivity"
+            android:name=".quick.SaveActivity"
             android:excludeFromRecents="true"
             android:exported="true"
             android:label="@string/save_in_clippie"
@@ -55,8 +55,43 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+                <data android:mimeType="image/png" />
+                <data android:mimeType="image/jpeg" />
             </intent-filter>
         </activity>
+
+        <!-- Not for plain text, which other apps share without a file. A photo can go both ways. -->
+        <activity
+            android:name=".quick.SendFilesActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/send_files"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Clippie.Over">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="font/*" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="model/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+            </intent-filter>
+        </activity>
+
+        <!-- Not exported: Android lets in only the app that a copy is pasted in or shared with. -->
+        <provider
+            android:name=".copies.CopyProvider"
+            android:authorities="${applicationId}.copies"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <!-- Not exported: only Clippie's own buttons open it. -->
         <activity

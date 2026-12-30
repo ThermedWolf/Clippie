@@ -133,6 +133,10 @@ Item {
             required property date copiedAt
             required property bool isPrivate
             required property int privateLength
+            required property string image
+            required property size imageSize
+            required property int fileCount
+            required property real fileSize
 
             width: gridList.cellWidth
             height: gridList.cellHeight
@@ -148,6 +152,10 @@ Item {
                 copiedAt: cell.copiedAt
                 isPrivate: cell.isPrivate
                 privateLength: cell.privateLength
+                image: cell.image
+                imageSize: cell.imageSize
+                fileCount: cell.fileCount
+                fileSize: cell.fileSize
                 showsLength: view.showsPrivateLength
                 selected: cell.GridView.isCurrentItem
                 onClicked: view.controller.choose(cell.index)
@@ -171,7 +179,7 @@ Item {
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         visible: view.history.count === 0
-        text: qsTr("Nothing saved yet. Copy some text and it appears here.")
+        text: qsTr("Nothing saved yet. What you copy appears here.")
         textFormat: Text.PlainText
         color: view.tokens.text
         font.pixelSize: view.tokens.fontBody

@@ -3,6 +3,9 @@ package io.github.thermedwolf.clippie.history
 import android.database.sqlite.SQLiteException
 import android.util.Log
 import io.github.thermedwolf.clippie.Preferences
+import io.github.thermedwolf.clippie.copies.ClipImage
+import io.github.thermedwolf.clippie.copies.ReceivedFiles
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -23,7 +26,10 @@ data class HistoryState(
 )
 
 /** What the screens show of the saved copies. Clearing waits a moment, so it can be undone. */
-class History(private val store: HistoryStore, private val preferences: Preferences, private val scope: CoroutineScope) {
+class History(
+    private val store: HistoryStore, private val receivedFiles: ReceivedFiles, private val preferences: Preferences,
+    private val scope: CoroutineScope,
+) {
     // One at a time, in the order they were asked for.
     @OptIn(ExperimentalCoroutinesApi::class)
     private val disk = Dispatchers.IO.limitedParallelism(1)
@@ -34,22 +40,41 @@ class History(private val store: HistoryStore, private val preferences: Preferen
 
     init {
         // Stopping the app inside the undo window still honours the clear.
-        change { finishClear() }
+        change {
+            finishClear()
+            store.removeLoosePictures()
+        }
     }
+
+    /** Looks again which files are still there. */
+    fun refresh() = change {}
 
     fun add(text: String) = change { store.add(text) }
 
-    suspend fun text(clip: Clip): String? = withContext(disk) {
-        try {
-            store.text(clip.id)
-        } catch (error: SQLiteException) {
-            report(error)
-            null
-        } catch (error: HistoryKeyException) {
-            report(error)
-            null
+    /** Null when images cannot be saved: the phone is full, or cannot encrypt them. */
+    suspend fun addImage(image: ClipImage): Clip? = withContext(disk) {
+        guarded {
+            store.addImage(image).also { show() }?.let(store::clip)
         }
     }
+
+    suspend fun addFiles(files: List<File>): Clip? = withContext(disk) {
+        guarded {
+            store.addFiles(files).also { show() }.let(store::clip)
+        }
+    }
+
+    fun moveToFront(clip: Clip) = change { store.moveToFront(clip.id) }
+
+    suspend fun text(clip: Clip): String? = withContext(disk) { guarded { store.text(clip.id) } }
+
+    suspend fun picture(clip: Clip): ByteArray? = withContext(disk) { pictureNow(clip.id) }
+
+    suspend fun preview(clip: Clip): ByteArray? = withContext(disk) { guarded { store.preview(clip.id) } }
+
+    // For another app that is pasting, on a thread that waits for it.
+    fun pictureNow(id: Long): ByteArray? = guarded { store.picture(id) }
+    fun clipNow(id: Long): Clip? = guarded { store.clip(id) }
 
     fun clear() {
         val newest = current.value.clips?.firstOrNull() ?: return
@@ -72,21 +97,34 @@ class History(private val store: HistoryStore, private val preferences: Preferen
             return
         // Stays hidden when the delete fails, so cleared copies never reappear on their own.
         store.removeUntil(until)
+        receivedFiles.removeUntil(until)
         preferences.clearedUntil = 0
     }
 
     private fun change(work: () -> Unit) {
         scope.launch(disk) {
-            try {
+            guarded {
                 work()
-                val cutoff = preferences.clearedUntil
-                current.value = HistoryState(store.recent(cutoff), canUndoClear = cutoff != 0L)
-            } catch (error: SQLiteException) {
-                report(error)
-            } catch (error: HistoryKeyException) {
-                report(error)
+                show()
             }
         }
+    }
+
+    private fun show() {
+        val cutoff = preferences.clearedUntil
+        current.value = HistoryState(store.recent(cutoff), canUndoClear = cutoff != 0L)
+    }
+
+    private fun <T> guarded(work: () -> T): T? = try {
+        work()
+    } catch (error: SQLiteException) {
+        report(error)
+        null
+    } catch (error: HistoryKeyException) {
+        report(error)
+        null
+    } catch (_: OutOfMemoryError) {
+        null // An image that is too large for this phone. The history itself is fine.
     }
 
     // The kind of error only: its message could hold copied text.

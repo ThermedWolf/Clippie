@@ -1,12 +1,16 @@
 package io.github.thermedwolf.clippie.keyboard
 
 import android.app.KeyguardManager
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.inputmethodservice.InputMethodService
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputContentInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -18,8 +22,11 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import io.github.thermedwolf.clippie.R
 import io.github.thermedwolf.clippie.clippie
+import io.github.thermedwolf.clippie.copies.CopyProvider
 import io.github.thermedwolf.clippie.history.Clip
+import io.github.thermedwolf.clippie.history.ClipContent
 import io.github.thermedwolf.clippie.ui.ClippieTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +59,7 @@ class ClippieKeyboard : InputMethodService() {
         return ComposeView(this).apply {
             setContent {
                 ClippieTheme {
-                    KeyboardPanel(clippie.history.state, isLocked, ::type, ::backspace, ::pressEnter, ::switchBack)
+                    KeyboardPanel(clippie.history.state, clippie.history::preview, isLocked, ::type, ::backspace, ::pressEnter, ::switchBack)
                 }
             }
         }
@@ -75,7 +82,27 @@ class ClippieKeyboard : InputMethodService() {
     override fun onEvaluateFullscreenMode() = false
 
     private fun type(clip: Clip) {
-        scope.launch { clippie.history.text(clip)?.let { currentInputConnection?.commitText(it, 1) } }
+        if (clip.content is ClipContent.Text)
+            scope.launch { clippie.history.text(clip)?.let { currentInputConnection?.commitText(it, 1) } }
+        else if (!insert(clip))
+            scope.launch {
+                val message = if (clippie.copyAgain(clip)) R.string.field_takes_no_files else R.string.not_copied
+                Toast.makeText(this@ClippieKeyboard, message, Toast.LENGTH_LONG).show()
+            }
+    }
+
+    /** False when the field takes only text, or not this kind of file. */
+    private fun insert(clip: Clip): Boolean {
+        val addresses = CopyProvider.addressesOf(this, clip)
+        val connection = currentInputConnection
+        val taken = currentInputEditorInfo?.contentMimeTypes.orEmpty()
+        val isTaken = connection != null && addresses.isNotEmpty() && addresses.all { address ->
+            taken.any { ClipDescription.compareMimeTypes(CopyProvider.typeOf(address.lastPathSegment.orEmpty()), it) }
+        }
+        return isTaken && addresses.all {
+            val description = CopyProvider.clipDataOf("Clippie", listOf(it)).description
+            connection.commitContent(InputContentInfo(it, description), InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)
+        }
     }
 
     // As a key, so it also removes a selection or a whole emoji.

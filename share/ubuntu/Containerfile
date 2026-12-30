@@ -4,9 +4,9 @@ FROM docker.io/library/ubuntu:26.04 AS build
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \
     cmake dpkg-dev file fonts-dejavu-core g++ libkf6guiaddons-dev liblayershellqtinterface-dev libqt6sql6-sqlite \
-    libsecret-1-dev libssl-dev libwayland-dev libxkbcommon-dev ninja-build pkg-config procps qml6-module-qtqml-workerscript \
+    libsecret-1-dev libssl-dev libwayland-dev libxcb1-dev libxkbcommon-dev ninja-build pkg-config procps qml6-module-qtqml-workerscript \
     qml6-module-qtquick qml6-module-qtquick-layouts qml6-module-qtquick-shapes qml6-module-qtquick-templates \
-    qml6-module-qtquick-window qt6-base-dev qt6-declarative-dev
+    qml6-module-qtquick-window qt6-base-dev qt6-declarative-dev wayland-protocols xvfb
 
 # Has no build tools, so that a dependency the package forgets is noticed.
 FROM docker.io/library/ubuntu:26.04 AS desktop

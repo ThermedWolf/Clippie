@@ -12,8 +12,14 @@ Rectangle {
     property date copiedAt
     // Of a private copy, or 0 to leave it out.
     property int privateLength: 0
+    // Where to load it from, or empty for text.
+    property string image: ""
+    property size imageSize
+    // 0 for any other copy.
+    property int fileCount: 0
+    property real fileSize: -1
 
-    readonly property bool numberOnly: preview === "" && !isPrivate
+    readonly property bool numberOnly: preview === "" && !isPrivate && image === ""
     // The part of the preview that fits, about, and where it is on this card: from the
     // middle of the first row to that of the last one.
     readonly property string shownText: label.truncated ? preview.slice(0, label.lineCount * Math.round(2 * label.width / label.font.pixelSize)) : preview
@@ -27,7 +33,13 @@ Rectangle {
     clip: true
 
     Accessible.role: Accessible.ListItem
-    Accessible.name: number + ". " + (isPrivate ? qsTr("Private copy") + ", " + details.text : preview)
+    Accessible.name: {
+        if (image !== "")
+            return number + ". " + qsTr("Image") + ", " + details.text;
+        if (fileCount > 0)
+            return number + ". " + (fileCount > 1 ? qsTr("Files") : qsTr("File")) + ", " + preview + ", " + details.text;
+        return number + ". " + (isPrivate ? qsTr("Private copy") + ", " + details.text : preview);
+    }
 
     KeyCap {
         id: cap
@@ -45,6 +57,26 @@ Rectangle {
         visible: card.isPrivate
         tokens: card.tokens
     }
+    FileSymbol {
+        id: fileSymbol
+        objectName: "fileSymbol"
+        anchors.left: cap.right
+        anchors.leftMargin: card.tokens.spaceMedium
+        anchors.verticalCenter: cap.verticalCenter
+        visible: card.fileCount > 0
+        tokens: card.tokens
+    }
+    ImagePreview {
+        objectName: "imagePreview"
+        anchors {
+            left: cap.right
+            right: parent.right
+            top: parent.top
+            bottom: parent.bottom
+            margins: card.tokens.spaceMedium
+        }
+        source: card.image
+    }
     CopyDetails {
         id: details
         objectName: "copyDetails"
@@ -57,12 +89,15 @@ Rectangle {
         visible: card.isPrivate
         tokens: card.tokens
         copiedAt: card.copiedAt
+        imageSize: card.imageSize
+        fileCount: card.fileCount
+        fileSize: card.fileSize
         length: card.privateLength
     }
     Text {
         id: label
         anchors {
-            left: cap.right
+            left: fileSymbol.visible ? fileSymbol.right : cap.right
             right: parent.right
             top: parent.top
             bottom: parent.bottom

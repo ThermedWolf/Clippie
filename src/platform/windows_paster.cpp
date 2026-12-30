@@ -53,9 +53,11 @@ void WindowsPaster::typeNext() {
 }
 
 void WindowsPaster::pasteThroughClipboard(const WindowsInput::ActiveApp &app, const QString &text) {
-    placeOnClipboard(text);
+    using Kind = WindowsInput::ActiveApp::Kind;
+    if (!placeOnClipboard(text, app.kind == Kind::Ordinary ? Target::App : Target::Terminal))
+        return;
     QTimer::singleShot(ClipboardSettleMs, this, [this, app] {
         const bool pasted = GetForegroundWindow() == app.window && WindowsInput::pasteClipboard(app);
-        finish(pasted ? nullptr : QT_TR_NOOP("The text could not be pasted. It is on your clipboard."));
+        finish(pasted ? nullptr : QT_TR_NOOP("The copy could not be pasted. It is on your clipboard."));
     });
 }

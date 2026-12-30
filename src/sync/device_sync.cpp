@@ -11,9 +11,13 @@
 #include "bar_side.h"
 #include "hex_color.h"
 #include "clipboard_monitor.h"
+#include "large_copy_receiver.h"
+#include "message_names.h"
 #include "pairing_code.h"
 #include "peer_connection.h"
 #include "private_file.h"
+
+using namespace MessageNames;
 
 namespace {
 
@@ -38,18 +42,6 @@ constexpr int RetryDelaysMs[]{1000, 5000, 20000};
 constexpr int SameMomentMs = 5000;
 // On a local network, a device that is really there answers sooner.
 constexpr int StuckMs = 1000;
-
-// Field names and message types on the network.
-constexpr QLatin1StringView Type("type"), Hello("hello"), Commit("commit"), Number("number"), Reveal("reveal"),
-    Accept("accept"), Decline("decline"), Remove("remove"), Sync("sync"), Bar("bar"), Color("color"), Copy("copy"), PrivateCopy("private"), Offer("offer"), Want("want"), Confirm("confirm"),
-    Value("value"), Name("name"), Kind("kind"), Version("version"), Known("known"), Late("late"), Sequence("sequence");
-
-QCborMap messageOf(QLatin1StringView type, const QCborValue &value = {}) {
-    QCborMap message{{Type, type}};
-    if (!value.isUndefined())
-        message.insert(Value, value);
-    return message;
-}
 
 // By the clock on the wall, because timers stand still while a computer sleeps.
 bool isWithinOfferLimit(qint64 since) {
@@ -76,7 +68,8 @@ bool isOnLocalNetwork(const QHostAddress &address) {
 
 DeviceSync::DeviceSync(const Options &options, QObject *parent)
     : QObject(parent), m_options(options),
-      m_identity(DeviceIdentity::loadOrCreate(options.folder + QStringLiteral("/device.pem"))), m_finder(options.port, options.kind) {
+      m_identity(DeviceIdentity::loadOrCreate(options.folder + QStringLiteral("/device.pem"))), m_finder(options.port, options.kind),
+      m_receivedFiles(options.folder + QStringLiteral("/received")) {
     m_options.name = DeviceFinder::cleanName(options.name);
     m_pairingLimit.setSingleShot(true);
     connect(&m_pairingLimit, &QTimer::timeout, this, [this] {
@@ -317,6 +310,8 @@ void DeviceSync::connectionClosed(PeerConnection *connection) {
             device.confirmLimit->stop();
             device.waiting = device.unconfirmed.values() + device.waiting;
             device.unconfirmed.clear();
+            device.sender->setAway();
+            device.receiver->connectionLost();
             if (device.retries < int(std::size(RetryDelaysMs)))
                 device.retry->start(RetryDelaysMs[device.retries++]);
         }
@@ -376,6 +371,8 @@ void DeviceSync::adopt(const QString &id, PeerConnection *connection) {
         device.connection = connection;
         device.waiting = device.unconfirmed.values() + device.waiting;
         device.unconfirmed.clear();
+        device.sender->setAway();
+        device.receiver->connectionLost();
         current->finish();
     }
     device.connection = connection;
@@ -384,11 +381,15 @@ void DeviceSync::adopt(const QString &id, PeerConnection *connection) {
     if (connection->isOutgoing())
         device.port = connection->port();
     device.retries = 0;
+    device.toldWhatItTakes = false;
+    device.toldSync = false;
     device.retry->stop();
     m_strangers.removeOne(connection);
     connection->setTrusted();
     connection->send(messageOf(Bar, BarSide::nameOf(m_barSide)));
     connection->send(messageOf(Color, m_accent));
+    // As one text: the first Android apps end the connection over a list.
+    connection->send(messageOf(Takes, Image + u' ' + Files));
     connection->send(messageOf(Sync, device.sync));
     saveDevices();
     updateLists();
@@ -399,10 +400,18 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
     const QString type = message.value(Type).toString();
     if (type == Sync) {
         device.syncThere = message.value(Value).toBool();
+        device.toldSync = true;
         // Only now is it known whether it wants what was copied in the meantime.
         if (!device.syncThere)
             device.waiting.clear();
         sendWaiting(device);
+        // An older Clippie knows no images, also when a newer one was there before.
+        if (!device.toldWhatItTakes)
+            device.takes.clear();
+        if (!device.syncThere || !device.takes.contains(Image))
+            device.sender->forget();
+        if (device.syncThere)
+            device.sender->setReady();
         updateLists();
     } else if (type == Bar) {
         const Qt::Edge side = BarSide::fromName(message.value(Value).toString());
@@ -416,6 +425,23 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
             return;
         saveDevices();
         updateLists();
+    } else if (type == Takes) {
+        device.toldWhatItTakes = true;
+        QStringList takes;
+        for (const QLatin1StringView kind : {Image, Files})
+            if (message.value(Value).toString().split(u' ').contains(kind))
+                takes << kind;
+        if (std::exchange(device.takes, takes) != takes)
+            saveDevices();
+    } else if (type == Large) {
+        device.receiver->announced(message, device.sync && m_takesCopies);
+    } else if (type == Part) {
+        if (!device.receiver->partArrived(message))
+            device.connection->abort();
+    } else if (type == Stop) {
+        device.receiver->stopped(message);
+    } else if (type == Next || type == Refuse) {
+        device.sender->handle(message);
     } else if (type == Copy) {
         const QString text = message.value(Value).toString();
         const bool late = message.value(Late).toBool();
@@ -423,8 +449,11 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
         QCborMap confirmation = messageOf(Confirm);
         confirmation.insert(Sequence, message.value(Sequence));
         device.connection->send(confirmation);
-        if (wanted)
-            emit copyReceived(text, late, device.kind, device.barSide, device.accent);
+        if (!wanted)
+            return;
+        if (!late)
+            copiedHere();
+        emit copyReceived(text, late, device.kind, device.barSide, device.accent);
     } else if (type == Offer) {
         if (!device.sync)
             return;
@@ -445,14 +474,14 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
         // This device may have slept since it asked, and then the password is old.
         const auto wanted = std::exchange(device.wantedSequence, std::nullopt);
         const bool inTime = wanted && message.value(Sequence).toInteger() == *wanted && isWithinOfferLimit(device.wantedAt);
-        if (inTime && device.sync && isUsable(text))
-            emit privateCopyReceived(text, device.kind, device.barSide, device.accent);
+        if (!inTime || !device.sync || !isUsable(text))
+            return;
+        copiedHere();
+        emit privateCopyReceived(text, device.kind, device.barSide, device.accent);
     } else if (type == Confirm) {
+        device.sender->handle(message);
         device.unconfirmed.remove(message.value(Sequence).toInteger());
-        if (device.unconfirmed.isEmpty())
-            device.confirmLimit->stop();
-        else
-            device.confirmLimit->start();
+        watchAnswers(device);
     } else if (type == Remove) {
         forgetDevice(id);
     }
@@ -460,6 +489,7 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
 
 void DeviceSync::share(const QString &text) {
     forgetPrivateCopy(); // It would arrive after this newer copy and replace it.
+    copiedHere();
     const auto ids = m_devices.keys();
     for (const QString &id : ids) {
         Device &device = m_devices[id];
@@ -477,6 +507,45 @@ void DeviceSync::share(const QString &text) {
     }
 }
 
+void DeviceSync::shareImage(const QByteArray &png) {
+    forgetPrivateCopy();
+    const auto ids = m_devices.keys();
+    for (const QString &id : ids) {
+        const Device &device = m_devices[id];
+        if (!device.sync || !device.syncThere || !device.takes.contains(Image))
+            continue;
+        device.sender->addImage(png);
+        connectDevice(id);
+    }
+}
+
+void DeviceSync::shareFiles(const ClipFiles &files) {
+    forgetPrivateCopy();
+    for (const Device &device : std::as_const(m_devices))
+        if (device.sync && device.syncThere && device.takes.contains(Files))
+            device.sender->addFiles(files.paths);
+}
+
+void DeviceSync::forgetFiles() {
+    for (const Device &device : std::as_const(m_devices))
+        device.sender->forgetFiles();
+}
+
+void DeviceSync::copiedHere() {
+    for (const Device &device : std::as_const(m_devices)) {
+        device.receiver->overtake();
+        device.sender->overtake();
+    }
+}
+
+// The limit starts again with each answer, since a large copy takes many.
+void DeviceSync::watchAnswers(const Device &device) {
+    if (device.unconfirmed.isEmpty() && !device.sender->awaitsAnswer())
+        device.confirmLimit->stop();
+    else
+        device.confirmLimit->start();
+}
+
 bool DeviceSync::mayHavePrivate(const Device &device) {
     return device.sync && device.syncThere && device.sharesPrivate && device.connection;
 }
@@ -484,6 +553,7 @@ bool DeviceSync::mayHavePrivate(const Device &device) {
 // Messages of their own, so a password can never end up among the copies that
 // wait or are sent again, and a Clippie that does not know them ignores them.
 void DeviceSync::sharePrivate(const QString &text) {
+    copiedHere();
     m_privateCopy = text;
     m_privateSequence = ++m_lastCopy;
     m_privateOfferedAt = QDateTime::currentMSecsSinceEpoch();
@@ -530,6 +600,7 @@ void DeviceSync::forgetWaitingCopies() {
 void DeviceSync::forgetCopies(Device &device) {
     device.waiting.clear();
     device.unconfirmed.clear();
+    device.sender->forget();
     device.confirmLimit->stop();
 }
 
@@ -539,6 +610,7 @@ void DeviceSync::setSync(const QString &id, bool sync) {
         return;
     device->sync = sync;
     forgetCopies(*device);
+    device->receiver->forget();
     if (device->connection)
         device->connection->send(messageOf(Sync, sync));
     saveDevices();
@@ -582,13 +654,55 @@ DeviceSync::Device &DeviceSync::createDevice(const QString &id, const QString &n
         if (PeerConnection *connection = m_devices.value(id).connection)
             connection->abort();
     });
+    addLargeCopies(id, device);
     return device;
+}
+
+void DeviceSync::addLargeCopies(const QString &id, Device &device) {
+    const auto send = [this, id](const QCborMap &message) {
+        if (PeerConnection *connection = m_devices.value(id).connection)
+            connection->send(message);
+    };
+    device.sender = new LargeCopySender({send, [this] { return ++m_lastCopy; }}, this);
+    connect(device.sender, &LargeCopySender::answerAwaited, this, [this, id] {
+        if (const Device waiting = m_devices.value(id); waiting.confirmLimit && !waiting.confirmLimit->isActive())
+            waiting.confirmLimit->start();
+    });
+    connect(device.sender, &LargeCopySender::answered, this, [this, id] {
+        if (const Device answering = m_devices.value(id); answering.confirmLimit)
+            watchAnswers(answering);
+    });
+    connect(device.sender, &LargeCopySender::filesNotSent, this, &DeviceSync::filesNotSent);
+
+    device.receiver = new LargeCopyReceiver(m_receivedFiles, send, this);
+    const auto arrived = [this, id](bool late) {
+        if (late)
+            return;
+        const Device sender = m_devices.value(id);
+        // What comes next from the same device is newer than this.
+        for (const Device &device : std::as_const(m_devices)) {
+            if (device.receiver != sender.receiver)
+                device.receiver->overtake();
+            device.sender->overtake();
+        }
+        emit largeCopyArrived(sender.kind, sender.barSide, sender.accent);
+    };
+    connect(device.receiver, &LargeCopyReceiver::imageArrived, this, [this, arrived](const ClipImage &image, bool late) {
+        emit imageReceived(image, late);
+        arrived(late);
+    });
+    connect(device.receiver, &LargeCopyReceiver::filesArrived, this, [this, arrived](const ClipFiles &files, bool late) {
+        emit filesReceived(files, late);
+        arrived(late);
+    });
 }
 
 void DeviceSync::forgetDevice(const QString &id) {
     const Device device = m_devices.take(id);
     delete device.retry;
     delete device.confirmLimit;
+    delete device.sender;
+    delete device.receiver;
     for (PeerConnection *connection : {device.connection, device.attempt}) {
         if (connection && connection != m_pairing.connection)
             connection->finish();
@@ -740,6 +854,7 @@ void DeviceSync::loadDevices() {
         device.kind = DeviceKind::fromName(file.value("kind").toString());
         device.barSide = BarSide::fromName(file.value("bar").toString());
         device.accent = HexColor::normalized(file.value("color").toString());
+        device.takes = file.value("takes").toStringList();
         device.sync = file.value("sync", true).toBool();
         device.sharesPrivate = file.value("sharesPrivate", true).toBool();
         device.address = QHostAddress(file.value("address").toString());
@@ -760,6 +875,7 @@ void DeviceSync::saveDevices() const {
         file.setValue("kind", DeviceKind::nameOf(it->kind));
         file.setValue("bar", BarSide::nameOf(it->barSide));
         file.setValue("color", it->accent);
+        file.setValue("takes", it->takes);
         file.setValue("sync", it->sync);
         file.setValue("sharesPrivate", it->sharesPrivate);
         file.setValue("address", it->address.toString());
@@ -771,9 +887,9 @@ void DeviceSync::saveDevices() const {
 void DeviceSync::updateLists() {
     QList<DeviceEntry> yours;
     for (auto it = m_devices.constBegin(); it != m_devices.constEnd(); ++it) {
-        const auto status = !it->connection ? DeviceList::NotConnected
-                          : it->syncThere   ? DeviceList::Connected
-                                            : DeviceList::TurnedOffThere;
+        const auto status = !it->connection || !it->toldSync ? DeviceList::NotConnected
+                          : it->syncThere                    ? DeviceList::Connected
+                                                             : DeviceList::TurnedOffThere;
         yours << DeviceEntry{it.key(), it->name, status, it->sync, it->sharesPrivate, it->kind, it->barSide, it->accent};
     }
     QList<DeviceEntry> nearby;

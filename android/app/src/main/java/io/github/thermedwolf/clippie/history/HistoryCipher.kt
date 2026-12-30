@@ -12,16 +12,27 @@ class HistoryCipher(keys: ByteArray) {
     private val hashKey = SecretKeySpec(keys, HALF, HALF, "HmacSHA256")
 
     /** The nonce, the encrypted text and the tag. */
-    fun encrypt(text: String): ByteArray {
-        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, textKey) }
-        return cipher.iv + cipher.doFinal(text.toByteArray())
+    fun encrypt(text: String): ByteArray = encrypt(text.toByteArray(), label = "")
+
+    /** Only opens again with the same [label], so one image cannot be put in the place of another. */
+    fun encrypt(data: ByteArray, label: String): ByteArray {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, textKey)
+        cipher.updateAAD(label.toByteArray())
+        val sealed = ByteArray(NONCE_LENGTH + cipher.getOutputSize(data.size))
+        cipher.iv.copyInto(sealed)
+        cipher.doFinal(data, 0, data.size, sealed, NONCE_LENGTH)
+        return sealed
     }
 
     /** Null when the key is another one or the data was changed. */
-    fun decrypt(sealed: ByteArray): String? = try {
+    fun decrypt(sealed: ByteArray): String? = decrypt(sealed, label = "")?.let { String(it) }
+
+    fun decrypt(sealed: ByteArray, label: String): ByteArray? = try {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, textKey, GCMParameterSpec(TAG_BITS, sealed, 0, NONCE_LENGTH))
-        String(cipher.doFinal(sealed, NONCE_LENGTH, sealed.size - NONCE_LENGTH))
+        cipher.updateAAD(label.toByteArray())
+        cipher.doFinal(sealed, NONCE_LENGTH, sealed.size - NONCE_LENGTH)
     } catch (_: GeneralSecurityException) {
         null
     } catch (_: IllegalArgumentException) {
@@ -29,7 +40,9 @@ class HistoryCipher(keys: ByteArray) {
     }
 
     /** Keyed, so nobody without the key can test whether a guessed text is in the history. */
-    fun hash(text: String): ByteArray = Mac.getInstance("HmacSHA256").apply { init(hashKey) }.doFinal(text.toByteArray())
+    fun hash(text: String): ByteArray = hash(text.toByteArray())
+
+    fun hash(data: ByteArray): ByteArray = Mac.getInstance("HmacSHA256").apply { init(hashKey) }.doFinal(data)
 
     companion object {
         const val KEY_LENGTH = 64
