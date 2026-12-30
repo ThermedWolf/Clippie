@@ -41,6 +41,8 @@ public:
     // Also what is on its way.
     void forget();
     void forgetFiles();
+    // Something newer was copied, so what still waits must not replace it there.
+    void overtake();
     // Whether the next move is up to the other device.
     bool awaitsAnswer() const { return m_awaitsAnswer; }
     // Its answers to what this one sends. Others are ignored.

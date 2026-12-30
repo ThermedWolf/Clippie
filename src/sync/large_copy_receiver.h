@@ -28,7 +28,9 @@ public:
     // False when the other side breaks the agreement.
     bool partArrived(const QCborMap &message);
     void stopped(const QCborMap &message);
-    // Also images that are still being checked.
+    // Images that are still being checked stay: they are complete, and will not be sent again.
+    void connectionLost();
+    // Also those images.
     void forget();
     // Something newer was copied, so what arrives now must not replace it.
     void overtake();

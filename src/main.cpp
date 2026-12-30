@@ -254,7 +254,6 @@ int main(int argc, char *argv[]) {
     QObject::connect(&clipboard, &ClipboardMonitor::imageCopied, &history, &HistoryModel::addImage);
     QObject::connect(&clipboard, &ClipboardMonitor::filesCopied, &history, &HistoryModel::addFiles);
     // First, or what is still arriving from another device would replace the new copy.
-    QObject::connect(&clipboard, &ClipboardMonitor::textCopied, &devices, &DeviceSync::copiedHere);
     QObject::connect(&clipboard, &ClipboardMonitor::privateTextCopied, &devices, &DeviceSync::copiedHere);
     QObject::connect(&clipboard, &ClipboardMonitor::imageCopied, &devices, [&](const ClipImage &image) {
         devices.copiedHere();
@@ -348,6 +347,7 @@ int main(int argc, char *argv[]) {
     QObject::connect(&bar, &BarController::chosen, &clipboard, [&](int index) {
         if (pasteOtherAfter(FocusReturnMs, index)) {
             // Like a text. Files are not sent again: they are large, or came from there.
+            devices.copiedHere();
             if (const QByteArray image = history.imageAt(index); !image.isEmpty())
                 devices.shareImage(image);
             history.moveToFront(index);

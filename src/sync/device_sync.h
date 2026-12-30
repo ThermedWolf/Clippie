@@ -79,7 +79,8 @@ public:
     void shareFiles(const ClipFiles &files);
     // After the user turned that off.
     void forgetFiles();
-    // The user copied something here, so what is still arriving must not replace it.
+    // The user copied something here, so nothing older may replace it, here or elsewhere:
+    // what is still arriving, and what still waits to be sent.
     void copiedHere();
     // While it takes none, images and files are not even sent.
     void setTakesCopies(bool takes) { m_takesCopies = takes; }

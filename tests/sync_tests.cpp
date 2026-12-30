@@ -895,6 +895,53 @@ private slots:
         QVERIFY(orko.connected() && orko.images->isEmpty());
     }
 
+    // The image still waits its turn when the text goes out, and is announced after it.
+    void aWaitingImageDoesNotReplaceANewerCopy() {
+        Computer orko("Orko"), wiz("Wiz");
+        pair(orko, wiz);
+        const auto sendTwo = [&](quint32 seed) {
+            orko.sync->shareImage(Pictures::noise(1200, 1000, seed));
+            orko.sync->shareImage(Pictures::noise(9, 9, seed));
+        };
+        sendTwo(1);
+        orko.sync->share("newer");
+        QTRY_COMPARE(wiz.images->count(), 2);
+        QVERIFY(wiz.images->at(0).at(1).toBool() && wiz.images->at(1).at(1).toBool());
+        QCOMPARE(wiz.shown->count(), 0);
+
+        orko.sync->setSharesPrivate(wiz.sync->id(), true);
+        sendTwo(2);
+        orko.sync->sharePrivate("a password");
+        QTRY_COMPARE(wiz.images->count(), 4);
+        QVERIFY(wiz.images->at(3).at(1).toBool());
+
+        // Also when the newer one comes from the other side.
+        sendTwo(3);
+        wiz.sync->share("from there");
+        QTRY_COMPARE(orko.copies->count(), 1);
+        QTRY_COMPARE(wiz.images->count(), 6);
+        QVERIFY(wiz.images->at(5).at(1).toBool());
+    }
+
+    void aCompleteImageSurvivesALostConnection() {
+        Computer orko("Orko");
+        OddDevice device;
+        device.joinTo(orko);
+        const QByteArray image = Pictures::noise(2000, 1500, 5); // Takes a while to check.
+        device.connection->send({{"type", "large"}, {"sequence", 1}, {"kind", "image"}, {"size", image.size()}});
+        QTRY_COMPARE(device.messages.count("next"), 1);
+        // Closes as soon as everything is there, before the check can be ready.
+        connect(device.connection, &PeerConnection::received, device.connection, [&](const QCborMap &message) {
+            if (message.value("type").toString() == "confirm")
+                device.connection->abort();
+        });
+        for (qsizetype sent = 0; sent < image.size(); sent += LargeCopySender::PartBytes)
+            device.sendPart(1, image.mid(sent, LargeCopySender::PartBytes));
+        QTRY_VERIFY(!orko.connected());
+        QTRY_COMPARE(orko.images->count(), 1);
+        QCOMPARE(orko.images->at(0).at(0).value<ClipImage>().png, image);
+    }
+
     void imagesKeepTheirOrder() {
         Computer orko("Orko"), wiz("Wiz");
         pair(orko, wiz);

@@ -73,6 +73,13 @@ void LargeCopySender::forgetFiles() {
         stopCurrent();
 }
 
+void LargeCopySender::overtake() {
+    for (LargeCopy &copy : m_waiting)
+        copy.late = true;
+    if (m_current) // Its files may still be opening, before it is announced.
+        m_current->late = true;
+}
+
 void LargeCopySender::stopCurrent() {
     if (!m_current)
         return;

@@ -156,6 +156,34 @@ class LargeCopyTest {
         assertTrue(b.images.isEmpty())
     }
 
+    /** They still wait their turn when the newer copy goes out, and are announced after it. */
+    @Test
+    fun whatWaitsDoesNotReplaceANewerCopy() {
+        val (a, b) = phones()
+        a.sync.shareImage(Png.noise(1200, 1000, seed = 1))
+        a.sync.shareImage(Png.noise(3, 3, seed = 2))
+        a.sync.shareFiles(a.outgoing("a" to ByteArray(5)))
+        a.sync.share("newer")
+        eventually("all arrive") { b.lateImages.size == 2 && b.lateFiles.size == 1 }
+        assertEquals(listOf("newer"), b.copies)
+        assertTrue(b.images.isEmpty() && b.files.isEmpty())
+    }
+
+    @Test
+    fun filesThatWaitForAConnectionDoNotReplaceANewerCopy() {
+        val (a, b) = phones()
+        b.sync.setActive(false)
+        eventually("it is gone") { !a.isConnected }
+        a.sync.shareFiles(a.outgoing("a" to ByteArray(5)))
+        a.sync.share("newer")
+        b.sync.setActive(true)
+        eventually("b listens") { b.sync.port != 0 }
+        a.sync.deviceFound(b.asFound())
+        eventually("the files arrive") { b.lateFiles.size == 1 }
+        assertEquals(listOf("newer"), b.lateCopies)
+        assertTrue(b.files.isEmpty())
+    }
+
     @Test
     fun imagesKeepTheirOrder() {
         val (a, b) = phones()

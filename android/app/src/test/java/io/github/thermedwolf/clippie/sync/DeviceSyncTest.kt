@@ -312,6 +312,36 @@ class DeviceSyncTest {
         assertTrue(Type.COPY !in again.heard)
     }
 
+    /** Also when the other side does not stop by itself. */
+    @Test
+    fun turningADeviceOffDropsFilesThatAreArriving() {
+        val phone = phone("Phone")
+        val number = ByteArray(32) { 7 }
+        val files = listOf(mapOf(Field.NAME to "a", Field.SIZE to 5L))
+        val device = Attacker { message ->
+            when (message.type) {
+                Type.HELLO -> connection.send(messageOf(Type.COMMIT, PairingCode.commitment(number)))
+                Type.NUMBER -> connection.send(messageOf(Type.REVEAL, number))
+                Type.ACCEPT -> {
+                    connection.send(messageOf(Type.ACCEPT))
+                    connection.send(messageOf(Type.SYNC, true))
+                    connection.send(messageOf(
+                        Type.LARGE, null, Field.SEQUENCE to 1L, Field.KIND to LargeKind.FILES, Field.SIZE to 5L, Field.FILES to files,
+                    ))
+                }
+            }
+        }.call(phone)
+        eventually("the question appears") { phone.state.request != null }
+        phone.sync.acceptRequest(phone.state.request!!.code)
+        eventually("the files are arriving") { Type.NEXT in device.heard }
+        assertEquals(1, phone.receivedFolder.list()!!.size)
+        phone.sync.setSync(phone.state.yours.single().id, false)
+        eventually("nothing is left of them") { phone.receivedFolder.list()!!.isEmpty() }
+        device.connection.send(messageOf(Type.PART, ByteArray(5), Field.SEQUENCE to 1L))
+        aMoment()
+        assertTrue(phone.receivedFolder.list()!!.isEmpty() && phone.files.isEmpty())
+    }
+
     @Test
     fun cutsOffAStrangerWhoSendsTooMuch() {
         val victim = phone("Victim")

@@ -68,7 +68,7 @@ internal class LargeCopySender(private val owner: Owner) {
         finishCurrent()
         if (interrupted?.png != null && interrupted.attempts < MOST_ATTEMPTS)
             waiting.addFirst(interrupted)
-        waiting.forEach { it.late = it.png != null }
+        waiting.filter { it.png != null }.forEach { it.late = true }
         if (interrupted?.files != null)
             owner.filesNotSent()
     }
@@ -84,6 +84,12 @@ internal class LargeCopySender(private val owner: Owner) {
         waiting.removeAll { it.files != null }
         files.forEach { it.release() }
         return files.isNotEmpty()
+    }
+
+    /** Something newer was copied, so what still waits must not replace it there. */
+    fun overtake() {
+        waiting.forEach { it.late = true }
+        current?.late = true
     }
 
     fun forgetImages() {

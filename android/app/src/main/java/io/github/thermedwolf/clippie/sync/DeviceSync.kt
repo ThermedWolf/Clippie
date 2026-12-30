@@ -167,6 +167,7 @@ class DeviceSync(
     /** Sends a copy to every device that syncs, now or once it is back. */
     fun share(text: String) = loop.run {
         privateOffer.forget() // It would arrive after this newer copy and replace it.
+        overtake()
         for (device in devices.values.filter { it.sync && it.syncThere }) {
             if (device.connection != null) {
                 sendCopy(device, text, late = false)
@@ -217,16 +218,21 @@ class DeviceSync(
     /** After the user turned that off. */
     fun forgetFiles() = loop.run { devices.values.forEach { it.sender.forgetFiles() } }
 
-    /** Something was copied on this phone, so what is still arriving must not replace it. */
+    /**
+     * Something was copied on this phone, so nothing older may replace it, here or elsewhere:
+     * what is still arriving, and what still waits to be sent.
+     */
     fun copiedHere() = loop.run { overtake() }
 
     private fun overtake(except: YourDeviceLink? = null) {
         devices.values.filter { it !== except }.forEach { it.receiver.overtake() }
         checking.filter { it.first !== except }.forEach { it.second.isLate = true }
+        devices.values.forEach { it.sender.overtake() }
     }
 
     /** Offers a password to the devices that may have it. Only those that answer at once get it. */
     fun sharePrivate(text: String) = loop.run {
+        overtake()
         val sequence = ++lastSequence
         privateOffer.make(text, sequence)
         for (device in devices.values.filter { it.mayHavePrivate })
@@ -260,10 +266,11 @@ class DeviceSync(
     fun declineRequest(code: String) = loop.run { pairing.decline(code) }
 
     fun setSync(id: String, sync: Boolean) = loop.run {
-        val device = devices[id] ?: return@run
+        val device = devices[id]?.takeIf { it.sync != sync } ?: return@run
         device.sync = sync
         device.forgetCopies() // Also those on their way, or they would go again after a lost connection.
         device.sender.forget()
+        device.receiver.forget()
         device.connection?.send(messageOf(Type.SYNC, sync))
         save()
         updateState()

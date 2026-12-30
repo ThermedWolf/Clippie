@@ -311,7 +311,7 @@ void DeviceSync::connectionClosed(PeerConnection *connection) {
             device.waiting = device.unconfirmed.values() + device.waiting;
             device.unconfirmed.clear();
             device.sender->setAway();
-            device.receiver->forget();
+            device.receiver->connectionLost();
             if (device.retries < int(std::size(RetryDelaysMs)))
                 device.retry->start(RetryDelaysMs[device.retries++]);
         }
@@ -372,7 +372,7 @@ void DeviceSync::adopt(const QString &id, PeerConnection *connection) {
         device.waiting = device.unconfirmed.values() + device.waiting;
         device.unconfirmed.clear();
         device.sender->setAway();
-        device.receiver->forget();
+        device.receiver->connectionLost();
         current->finish();
     }
     device.connection = connection;
@@ -489,6 +489,7 @@ void DeviceSync::handleFromDevice(const QString &id, const QCborMap &message) {
 
 void DeviceSync::share(const QString &text) {
     forgetPrivateCopy(); // It would arrive after this newer copy and replace it.
+    copiedHere();
     const auto ids = m_devices.keys();
     for (const QString &id : ids) {
         Device &device = m_devices[id];
@@ -531,8 +532,10 @@ void DeviceSync::forgetFiles() {
 }
 
 void DeviceSync::copiedHere() {
-    for (const Device &device : std::as_const(m_devices))
+    for (const Device &device : std::as_const(m_devices)) {
         device.receiver->overtake();
+        device.sender->overtake();
+    }
 }
 
 // The limit starts again with each answer, since a large copy takes many.
@@ -550,6 +553,7 @@ bool DeviceSync::mayHavePrivate(const Device &device) {
 // Messages of their own, so a password can never end up among the copies that
 // wait or are sent again, and a Clippie that does not know them ignores them.
 void DeviceSync::sharePrivate(const QString &text) {
+    copiedHere();
     m_privateCopy = text;
     m_privateSequence = ++m_lastCopy;
     m_privateOfferedAt = QDateTime::currentMSecsSinceEpoch();
@@ -676,9 +680,11 @@ void DeviceSync::addLargeCopies(const QString &id, Device &device) {
             return;
         const Device sender = m_devices.value(id);
         // What comes next from the same device is newer than this.
-        for (const Device &device : std::as_const(m_devices))
+        for (const Device &device : std::as_const(m_devices)) {
             if (device.receiver != sender.receiver)
                 device.receiver->overtake();
+            device.sender->overtake();
+        }
         emit largeCopyArrived(sender.kind, sender.barSide, sender.accent);
     };
     connect(device.receiver, &LargeCopyReceiver::imageArrived, this, [this, arrived](const ClipImage &image, bool late) {

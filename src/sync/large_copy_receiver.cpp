@@ -150,6 +150,10 @@ void LargeCopyReceiver::stopped(const QCborMap &message) {
         m_arriving.reset();
 }
 
+void LargeCopyReceiver::connectionLost() {
+    m_arriving.reset();
+}
+
 void LargeCopyReceiver::forget() {
     m_arriving.reset();
     m_checks.clear();
