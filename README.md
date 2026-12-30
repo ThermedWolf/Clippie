@@ -111,7 +111,7 @@ It works while you are on the same network. A text or image for a friend who is 
 
 Finding and connecting uses port 47653 (TCP and UDP) on your local network, so a firewall must allow it on every device. Clippie takes care of that at its first start:
 
-- **Linux with `ufw`**, such as Omarchy: when the port is closed, the bar asks whether to open it. That needs your password. It opens only for addresses that home and office networks use: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `169.254.0.0/16`. After **Not now**, you can still do it in the settings, under **Devices**. If Clippie opened the port before this version, that wider rule stays until you remove it.
+- **Linux with `ufw`**, such as Omarchy: when the port is closed, the bar asks whether to open it. That needs your password. It opens only for addresses that home and office networks use: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `169.254.0.0/16`. After **Not now**, you can still do it in the settings, under **Devices**. If Clippie 1.0.0 or older opened the port, that wider rule stays until you remove it.
 - **Windows** asks by itself: allow Clippie on private networks.
 
 With another firewall, open the port yourself. To do it by hand with `ufw`, run this for the addresses your network uses:
