@@ -61,6 +61,7 @@ Commands and architecture are in `CLAUDE.md`.
 ## Traps
 
 - `KSystemClipboard` and `QClipboard::mimeData` read on the main thread and without any limit, and `imageData()` decodes whatever format the other app names. On Linux Clippie therefore only writes with them, and reads with `WaylandClipboard` or `X11Clipboard`. `tests/fake_wayland.h` and `fake_x11.h` send copies without an end.
+- Windows: `QMimeData::imageData` decodes a PNG of another app in whatever format its data looks like. `WindowsClipboard` therefore takes the raw bytes, and `ClipImage` checks them, the pixels of Windows (`checkDib`) too. When an app gave only `CF_DIB`, do not read the `CF_DIBV5` that Windows makes of it: every pixel can be transparent there.
 - SQLite frees pages one step at a time with `incremental_vacuum`, and `QSqlQuery` takes only one step. The history uses `auto_vacuum = FULL`, which needs nothing.
 - The content of a window that shows for the first time has no size yet. An animation that starts right then must take the size of the window itself, or it starts at the wrong place.
 - No answer from the running Clippie does not mean that none runs: on Windows a command only arrives once its main thread reads it. Only the lock file (`SingleInstance::becomeFirst`) decides whether a launch may start.

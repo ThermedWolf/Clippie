@@ -12,7 +12,8 @@ public:
     void read(QClipboard::Mode mode, const CopyReader::Wants &wants) override;
 
 private:
-    void checkImage(QClipboard::Mode mode, const std::function<QByteArray()> &png);
+    using Check = std::function<std::optional<ClipImage>()>;
+    void checkImage(QClipboard::Mode mode, const Check &check);
 
     // Counts the requests, so an image that is ready after a newer copy is dropped.
     int m_request = 0;

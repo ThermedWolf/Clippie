@@ -1,38 +1,59 @@
 #include "windows_clipboard.h"
 
-#include <QScopeGuard>
-#include <cstdlib>
 #include <windows.h>
 
 #include "clip_image.h"
 
 namespace {
 
-// Pixels, with the size in front.
-bool pixelsFit(HANDLE data) {
-    if (!data || GlobalSize(data) < sizeof(BITMAPINFOHEADER))
-        return false;
-    const auto *header = static_cast<const BITMAPINFOHEADER *>(GlobalLock(data));
-    if (!header)
-        return false;
-    // The height is negative when the rows go from top to bottom.
-    const QSize size(int(header->biWidth), std::abs(int(header->biHeight)));
-    GlobalUnlock(data);
-    return ClipImage::fits(size);
-}
+// Only one program at a time can have the clipboard open, mostly for a moment.
+class OpenedClipboard {
+public:
+    OpenedClipboard() {
+        for (int attempt = 0; attempt < 10 && !(m_isOpen = OpenClipboard(nullptr)); ++attempt)
+            Sleep(10);
+    }
+    ~OpenedClipboard() {
+        if (m_isOpen)
+            CloseClipboard();
+    }
+    Q_DISABLE_COPY_MOVE(OpenedClipboard)
+
+    QByteArray read(UINT format, qsizetype limit) const {
+        const HANDLE data = m_isOpen ? GetClipboardData(format) : nullptr;
+        const SIZE_T size = data ? GlobalSize(data) : 0;
+        if (size == 0 || size > SIZE_T(limit))
+            return {};
+        const void *bytes = GlobalLock(data);
+        if (!bytes)
+            return {};
+        const QByteArray copy(static_cast<const char *>(bytes), qsizetype(size));
+        GlobalUnlock(data);
+        return copy;
+    }
+
+    // Windows makes the kinds of pixels from each other, and lists what the app gave first.
+    // One that Windows made can say that every pixel is transparent.
+    UINT givenDib() const {
+        UINT format = 0;
+        while (m_isOpen && (format = EnumClipboardFormats(format)))
+            if (format == CF_DIBV5 || format == CF_DIB || format == CF_BITMAP)
+                return format == CF_DIBV5 ? CF_DIBV5 : CF_DIB;
+        return CF_DIB;
+    }
+
+private:
+    bool m_isOpen = false;
+};
 
 } // namespace
 
-bool WindowsClipboard::imageFits() {
-    if (!OpenClipboard(nullptr))
-        return false;
-    const auto close = qScopeGuard([] { CloseClipboard(); });
-    // Windows makes these from each other, and from CF_BITMAP.
-    if (IsClipboardFormatAvailable(CF_DIBV5))
-        return pixelsFit(GetClipboardData(CF_DIBV5));
-    if (IsClipboardFormatAvailable(CF_DIB))
-        return pixelsFit(GetClipboardData(CF_DIB));
-    // Qt itself refuses to decode a PNG that needs too much memory.
-    const HANDLE png = GetClipboardData(RegisterClipboardFormatW(L"PNG"));
-    return png && GlobalSize(png) <= SIZE_T(ClipImage::MaxBytes);
+std::optional<WindowsClipboard::CopiedImage> WindowsClipboard::image() {
+    const UINT png = RegisterClipboardFormatW(L"PNG");
+    if (IsClipboardFormatAvailable(png))
+        return CopiedImage{CopiedImage::Png, OpenedClipboard().read(png, ClipImage::MaxBytes)};
+    if (!IsClipboardFormatAvailable(CF_DIB))
+        return std::nullopt;
+    const OpenedClipboard clipboard;
+    return CopiedImage{CopiedImage::Dib, clipboard.read(clipboard.givenDib(), ClipImage::MaxDibBytes)};
 }

@@ -203,6 +203,37 @@ private slots:
         QVERIFY(!ClipImage::check(Pictures::plain(10, 10) + QByteArray(ClipImage::MaxBytes, 'x')));
     }
 
+    static QByteArray dibOf(const QImage &image) { return Pictures::fileOf(image, "bmp").sliced(14); }
+
+    void pixelsFromWindowsAreCheckedToo() {
+        const QImage noise = QImage::fromData(Pictures::noise(31, 20, 1));
+        for (const auto format : {QImage::Format_RGB32, QImage::Format_Indexed8, QImage::Format_Mono}) {
+            const QImage picture = noise.convertToFormat(format);
+            const auto image = ClipImage::checkDib(dibOf(picture));
+            QVERIFY(image);
+            QCOMPARE(QImage::fromData(image->png).convertToFormat(QImage::Format_ARGB32), picture.convertToFormat(QImage::Format_ARGB32));
+        }
+        const QByteArray dib = dibOf(noise);
+        const auto changed = [&dib](qsizetype at, quint32 value) {
+            QByteArray copy = dib;
+            qToLittleEndian(value, copy.data() + at);
+            return copy;
+        };
+        QVERIFY(ClipImage::checkDib(changed(8, quint32(-20)))); // From top to bottom.
+        QVERIFY(!ClipImage::checkDib({}));
+        QVERIFY(!ClipImage::checkDib(dib.first(20)));
+        QVERIFY(!ClipImage::checkDib(dib.first(dib.size() - 1)));
+        QVERIFY(!ClipImage::checkDib(Pictures::plain(31, 20)));
+        QVERIFY(!ClipImage::checkDib(changed(0, 0xffffffff))); // The length of the header.
+        QVERIFY(!ClipImage::checkDib(changed(4, 0x7fffffff)));
+        QVERIFY(!ClipImage::checkDib(changed(4, quint32(-31))));
+        QVERIFY(!ClipImage::checkDib(changed(8, 0x80000000)));
+        QVERIFY(!ClipImage::checkDib(changed(16, 5))); // Holds a PNG instead of pixels.
+        QVERIFY(!ClipImage::checkDib(changed(32, 0xffffffff))); // The number of colors.
+        // All its pixels are there, but there are too many.
+        QVERIFY(!ClipImage::checkDib(dibOf(QImage(10000, 5001, QImage::Format_Mono))));
+    }
+
     // A few bytes that say they are an image of many gigabytes.
     void imagesThatUnpackToGigabytesAreRefused() {
         for (const QSize size : {QSize(60000, 60000), QSize(50'000'001, 1), QSize(0x7fffffff, 0x7fffffff)}) {
