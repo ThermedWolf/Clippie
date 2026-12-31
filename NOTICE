@@ -11,3 +11,12 @@ Microsoft Visual C++ Runtime, the Direct3D compiler (d3dcompiler_47.dll) and
 the DirectX Shader Compiler's dxil.dll, and convey the resulting work together
 with those files, and with the installer of the runtime, as Microsoft
 distributes them. The GPL does not require you to provide their source code.
+
+The source code is at https://github.com/ThermedWolf/Clippie
+
+The Android app also contains, under the Apache License 2.0:
+- Material Design icons, Copyright Google LLC
+- AndroidX and Jetpack Compose, Copyright The Android Open Source Project
+- Kotlin and kotlinx.coroutines, Copyright JetBrains s.r.o. and contributors
+- Guava ListenableFuture, Copyright The Guava Authors
+- JSpecify annotations, Copyright The JSpecify Authors
