@@ -211,7 +211,7 @@ At each start, Clippie asks GitHub whether there is a newer release. If so, the 
 
 After **Not now**, it asks again at the next start. A copy you built with `bin/build` or `bin/install` does not look for updates.
 
-The Android app looks when you open it. It only downloads the new version: tap the notification to install it. The first time, Android asks whether Clippie may install apps. After an answer it waits a day before it asks again. An app you signed with another key cannot be updated this way. The build for Google Play leaves updates to the store.
+The Android app looks when you open it. It only downloads the new version: tap the notification to install it. The first time, Android asks whether Clippie may install apps. After an answer it waits a day before it asks again. An app you signed with another key cannot be updated this way. The Android app has moved to Google Play: an app from elsewhere says so once a day, and the one from Google Play leaves updates to the store.
 
 ## Your data
 

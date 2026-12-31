@@ -74,6 +74,7 @@ Commands and architecture are in `CLAUDE.md`.
 - Android: the signing key and its password live in `~/.local/share/clippie-android-key`, never in the project, which Syncthing and GitHub share. GitHub has them only as secrets, for release builds of a tag. Never read or replace them: installed apps can only be updated with that key.
 - Updates: nothing is downloaded before the user agrees. On a computer Clippie then installs it; on Android it only downloads, and the user installs it. Copies somebody built are never checked, since no release can replace them.
 - Updates: the Android build for Google Play (`play`) never looks, and has no permission to install: the store forbids both.
+- Updates: Android moved to Google Play. An app from elsewhere says so once a day, with a link. The `play` build has a higher version code, so the store can replace that app.
 - Updates: a file without a matching SHA-256 from GitHub is never installed. On Linux the administrator's part checks it again on a copy of its own, since any program of the user can change the download while the password is asked.
 - Android: `targetSdk` stays at 36 for now. From 37 on, Android asks a permission for the local network.
 

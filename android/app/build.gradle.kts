@@ -30,6 +30,9 @@ val licenseAssets = tasks.register<LicenseAssets>("licenseAssets") {
 
 androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(licenseAssets, LicenseAssets::assets)
+    // Above the same version from elsewhere, so Google Play offers to take that one over.
+    if (variant.buildType == "play")
+        variant.outputs.forEach { output -> output.versionCode.set(output.versionCode.get() * 10 + 1) }
 }
 
 android {

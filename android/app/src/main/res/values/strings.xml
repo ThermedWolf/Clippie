@@ -188,4 +188,7 @@
     <string name="friend_gone">This device is no longer in Clippie</string>
     <string name="licenses">Licenses</string>
     <string name="close">Close</string>
+    <string name="moved_title">Clippie moved to Google Play</string>
+    <string name="moved_explained">This version will not get updates anymore. Install Clippie from Google Play to keep getting them.</string>
+    <string name="open_google_play">Open Google Play</string>
 </resources>

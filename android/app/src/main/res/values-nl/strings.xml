@@ -186,4 +186,7 @@
     <string name="friend_gone">Dit apparaat staat niet meer in Clippie</string>
     <string name="licenses">Licenties</string>
     <string name="close">Sluiten</string>
+    <string name="moved_title">Clippie staat nu op Google Play</string>
+    <string name="moved_explained">Deze versie krijgt geen updates meer. Installeer Clippie via Google Play om ze te blijven krijgen.</string>
+    <string name="open_google_play">Google Play openen</string>
 </resources>
