@@ -21,7 +21,7 @@ fun MovedDialog(onClose: () -> Unit) {
         confirmButton = {
             TextButton({
                 onClose()
-                links.openUri(STORE_PAGE)
+                runCatching { links.openUri(STORE_PAGE) } // No app can open a web page.
             }) { Text(stringResource(R.string.open_google_play)) }
         },
         dismissButton = { TextButton(onClose) { Text(stringResource(R.string.not_now)) } },
