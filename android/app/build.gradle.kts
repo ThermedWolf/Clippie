@@ -44,6 +44,7 @@ android {
         targetSdk = 36
         versionName = clippieVersion
         versionCode = clippieVersion.split(".").fold(0) { code, part -> code * 1000 + part.toInt() }
+        buildConfigField("boolean", "UPDATES_ITSELF", "true")
     }
 
     signingConfigs {
@@ -64,9 +65,15 @@ android {
             // Without an own key, this computer's debug key is good enough to try the app.
             signingConfig = signingConfigs.findByName("own") ?: signingConfigs.getByName("debug")
         }
+        // For Google Play, which updates the app itself and forbids an app to do that.
+        create("play") {
+            initWith(getByName("release"))
+            buildConfigField("boolean", "UPDATES_ITSELF", "false")
+        }
     }
 
     buildFeatures.compose = true
+    buildFeatures.buildConfig = true
     androidResources.generateLocaleConfig = true
     lint {
         warningsAsErrors = true

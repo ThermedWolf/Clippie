@@ -23,7 +23,7 @@ bin/package                                      # Arch package of the last comm
 bin/ubuntu                                       # Ubuntu package, built and tested in a container, in ~/.cache/clippie-ubuntu
 bin/ubuntu test                                  # use that package in a GNOME session without a screen
 
-bin/android                                      # build the Android app; also: test, lint, install, key
+bin/android                                      # build the Android app; also: test, lint, install, play, key
 
 # Run without the real history, settings and devices:
 XDG_DATA_HOME=$(mktemp -d) XDG_CONFIG_HOME=$(mktemp -d) ~/.cache/clippie-build/clippie
@@ -80,7 +80,7 @@ Terminals ignore a drag with Ctrl+Alt held, so on Hyprland the script takes that
 
 **Images and files between devices** are too large for one message. Each device has a `LargeCopySender` and a `LargeCopyReceiver` for it in `DeviceSync`. The sender announces a copy (`large`, with its size and the names of files), the receiver answers `next` for each `part`, and at the end `confirm`; `refuse` and `stop` end it early. `FilesReader` reads the files on a thread nobody waits for, since a disk can hang. `ReceivedFiles` keeps them in the folder `received`, under a name that starts with when they arrived. `DeviceSync::copiedHere` marks what is still arriving as overtaken, so it only goes into the history. The switch for files is in `Settings`, and `main.cpp` checks it.
 
-**Updates:** `Updater` asks GitHub for the latest release at the start, and `UpdateQuestion.qml` shows its question in the bar. `Release` picks the file by the end of its name, so keep the names in `.github/workflows/release.yml` as they are. On Linux `pacman` or `apt` installs it through `pkexec`, and `main.cpp` starts the new Clippie after everything of the old one is gone. On Windows the installer quits Clippie and starts it again (`/RELAUNCH=yes`). On Android, `update/Updates` only downloads.
+**Updates:** `Updater` asks GitHub for the latest release at the start, and `UpdateQuestion.qml` shows its question in the bar. `Release` picks the file by the end of its name, so keep the names in `.github/workflows/release.yml` as they are. On Linux `pacman` or `apt` installs it through `pkexec`, and `main.cpp` starts the new Clippie after everything of the old one is gone. On Windows the installer quits Clippie and starts it again (`/RELAUNCH=yes`). On Android, `update/Updates` only downloads, and not at all in the `play` build type (`BuildConfig.UPDATES_ITSELF`).
 
 **The Android app** (`android/`, Kotlin and Compose) shares no code with the desktop. `Clippie.kt` creates and connects every part, as `main.cpp` does here.
 

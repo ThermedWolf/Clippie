@@ -184,6 +184,8 @@ Android only updates an app that is signed with the same key. `bin/android key` 
 
 Changing the key means removing the app from the phone first, which also removes its history and your devices.
 
+For Google Play, `bin/android play` makes a bundle (`.aab`) signed with your own key. That build does not look for updates, since Google Play updates it.
+
 ### Other Linux
 
 The shortcuts and pasting need Hyprland, or GNOME 50 or newer.
@@ -209,7 +211,7 @@ At each start, Clippie asks GitHub whether there is a newer release. If so, the 
 
 After **Not now**, it asks again at the next start. A copy you built with `bin/build` or `bin/install` does not look for updates.
 
-The Android app looks when you open it. It only downloads the new version: tap the notification to install it. The first time, Android asks whether Clippie may install apps. After an answer it waits a day before it asks again. An app you signed with another key cannot be updated this way.
+The Android app looks when you open it. It only downloads the new version: tap the notification to install it. The first time, Android asks whether Clippie may install apps. After an answer it waits a day before it asks again. An app you signed with another key cannot be updated this way. The build for Google Play leaves updates to the store.
 
 ## Your data
 

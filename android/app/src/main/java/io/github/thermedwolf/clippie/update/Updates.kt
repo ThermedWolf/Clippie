@@ -6,6 +6,7 @@ import android.os.Environment
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.net.toUri
+import io.github.thermedwolf.clippie.BuildConfig
 import io.github.thermedwolf.clippie.Preferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,8 @@ class Updates(private val context: Context, private val preferences: Preferences
 
     /** Opening the app often neither asks GitHub nor the user every time. */
     fun look() {
+        if (!BuildConfig.UPDATES_ITSELF)
+            return
         val now = SystemClock.elapsedRealtime()
         val hasLooked = lastLook?.let { now - it < HOUR_MS } ?: false
         val hasAnswered = System.currentTimeMillis() - preferences.updateAnswered in 0 until DAY_MS

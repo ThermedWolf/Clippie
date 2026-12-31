@@ -1,5 +1,6 @@
 #!/bin/bash
 # The Android app: `bin/android build` (default), `test`, `install` or `lint`.
+# `bin/android play` makes the bundle to upload to Google Play.
 # `bin/android key` makes the key that signs it, once.
 # Builds outside the project folder, like bin/build.
 set -euo pipefail
@@ -84,14 +85,23 @@ case "$command" in
         cmake --build "$build" --target sync_peer
         CLIPPIE_SYNC_PEER="$build/sync_peer" run_gradle :app:testDebugUnitTest "$@"
         ;;
-    lint) run_gradle :app:lintRelease "$@" ;;
+    lint) run_gradle :app:lintRelease :app:lintPlay "$@" ;;
+    play)
+        # Google Play refuses a bundle that is signed with a debug key.
+        if [[ ! -f "$CLIPPIE_ANDROID_KEY_DIR/key.p12" || ! -f "$CLIPPIE_ANDROID_KEY_DIR/password" ]]; then
+            echo "Google Play needs a bundle signed with your own key. Run: bin/android key" >&2
+            exit 1
+        fi
+        run_gradle :app:bundlePlay "$@"
+        echo "Built $CLIPPIE_ANDROID_BUILD_DIR/app/outputs/bundle/play/app-play.aab"
+        ;;
     install)
         build_app "$@"
         adb install -r "$apk"
         ;;
     key) make_key ;;
     *)
-        echo "Usage: bin/android [build|test|lint|install|key] [Gradle arguments]" >&2
+        echo "Usage: bin/android [build|test|lint|install|play|key] [Gradle arguments]" >&2
         exit 2
         ;;
 esac
