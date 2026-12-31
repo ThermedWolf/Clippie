@@ -1,3 +1,4 @@
+#include <QDir>
 #include <QAbstractItemModelTester>
 #include <QDirIterator>
 #include <QFileInfo>
@@ -81,7 +82,7 @@ private slots:
         QVERIFY(store.add("mine too"));
         QVERIFY(store.add("picked", {}, CopyOrigin::Friend));
         QVERIFY(store.moveToFront(store.recent().constFirst().id));
-        QVERIFY(store.addFiles(*ClipFiles::fromPaths({"/tmp/a"}), {}, CopyOrigin::Friend));
+        QVERIFY(store.addFiles(*ClipFiles::fromPaths({QDir::tempPath() + "/a"}), {}, CopyOrigin::Friend));
         for (int i = 0; i < MostOfFriends; ++i)
             QVERIFY(store.add(QString::number(i), {}, CopyOrigin::Friend));
         const QStringList texts = previews(store);

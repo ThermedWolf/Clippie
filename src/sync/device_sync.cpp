@@ -577,7 +577,7 @@ void DeviceSync::offerPrivate(const QString &text, const QString &friendId) {
         if (m_privateOffers.value(friendId).sequence != sequence)
             return;
         m_privateOffers.remove(friendId);
-        if (!friendId.isEmpty())
+        if (!friendId.isEmpty() && m_devices.contains(friendId))
             emit friendMissedCopy(LargeCopySender::NotArrived);
     });
     QCborMap offer = messageOf(Offer);
