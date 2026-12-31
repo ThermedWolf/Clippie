@@ -10,7 +10,6 @@ Item {
 
     required property Tokens tokens
     required property SharePicker picker
-    required property DeviceList friends
     // What the window can hold.
     required property size room
     required property bool showsPrivateLength
@@ -73,7 +72,7 @@ Item {
             spacing: view.tokens.spaceSmall
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: view.friends
+            model: view.picker.devices
             currentIndex: view.picker.selected
             highlightMoveDuration: view.tokens.durationFast
 
@@ -93,7 +92,7 @@ Item {
                 objectName: "share-" + name
                 width: ListView.view.width
                 height: view.tokens.settingHeight
-                enabled: connected || view.picker.canWait
+                enabled: connected || view.picker.canWait && status !== DeviceList.Gone
                 focusPolicy: Qt.NoFocus // The window has the keys.
                 Accessible.name: name + ", " + answer.text
                 onClicked: view.picker.sendTo(index)
@@ -140,6 +139,8 @@ Item {
                                 return device.connected ? qsTr("Sent") : qsTr("Sent once it is back");
                             if (device.connected)
                                 return "";
+                            if (device.status === DeviceList.Gone)
+                                return qsTr("Removed");
                             return view.picker.canWait ? qsTr("Away: gets it later") : qsTr("Away: cannot get this");
                         }
                         color: device.sent ? view.tokens.text : view.tokens.textMuted

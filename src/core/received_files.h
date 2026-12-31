@@ -15,7 +15,7 @@
 // finish() is reached.
 class ArrivingFiles {
 public:
-    ArrivingFiles(const QString &folder, const QList<AnnouncedFile> &files);
+    ArrivingFiles(const QString &folder, const QList<AnnouncedFile> &files, bool fromFriend);
     ~ArrivingFiles();
     ArrivingFiles(const ArrivingFiles &) = delete;
     ArrivingFiles &operator=(const ArrivingFiles &) = delete;
@@ -23,6 +23,7 @@ public:
     // The next bytes of all files in a row. False when they cannot be saved, or are more
     // than was announced.
     bool write(QByteArrayView data);
+    bool isFromFriend() const { return m_isFromFriend; }
     // Moves them to `folder` once every byte is there.
     std::optional<ClipFiles> finish(const QString &folder);
 
@@ -30,6 +31,7 @@ private:
     bool startNext();
 
     QString m_folder;
+    bool m_isFromFriend;
     QList<AnnouncedFile> m_files; // With the names they have here.
     qsizetype m_index = 0;
     qint64 m_left = 0;
@@ -46,6 +48,8 @@ public:
     static constexpr int KeptMs = KeptHours * 60 * 60 * 1000;
     // Of all of them together. The oldest make room.
     static constexpr qint64 MaxTotalBytes = 1024 * 1024 * 1024;
+    // Files of friends get this part of that, on top of it. So they never push out others.
+    static constexpr int FriendShare = 4;
     // Stays free for everything else on the disk.
     static constexpr qint64 SpareBytes = 512 * 1024 * 1024;
     static constexpr int LongestName = 120;
@@ -60,7 +64,7 @@ public:
     ReceivedFiles(const QString &folder, const Limits &limits, QObject *parent = nullptr);
 
     // Nothing when there are too many, or no room.
-    std::unique_ptr<ArrivingFiles> begin(const QList<AnnouncedFile> &files);
+    std::unique_ptr<ArrivingFiles> begin(const QList<AnnouncedFile> &files, bool fromFriend = false);
     std::optional<ClipFiles> finish(ArrivingFiles &files);
     // Those that arrived until then.
     void removeUntil(const QDateTime &moment);
@@ -71,7 +75,7 @@ public:
 private:
     QStringList folders() const;
     void removeOld();
-    void makeRoom(qint64 size);
+    void makeRoom(qint64 size, bool forFriend);
 
     QString m_folder;
     Limits m_limits;

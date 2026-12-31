@@ -279,7 +279,6 @@ OverlayWindow {
                 enabled: window.sharing
                 tokens: designTokens
                 picker: window.sharePicker
-                friends: window.devices.friends
                 showsPrivateLength: window.settings.showPrivateLength
 
                 Behavior on opacity {

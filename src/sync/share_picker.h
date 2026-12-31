@@ -7,12 +7,14 @@
 #include <optional>
 
 #include "clip_files.h"
+#include "device_list.h"
 
 class DeviceSync;
 class HistoryModel;
 
 // Sends one copy to the friend's device the user picks. It keeps the copy itself, since a
-// new one can move the others along while the user still chooses.
+// new one can move the others along while the user still chooses. The devices keep their
+// lines for the same reason: a digit must never suddenly mean somebody else.
 class SharePicker : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -22,7 +24,8 @@ class SharePicker : public QObject {
     Q_PROPERTY(QVariantMap copy READ copy NOTIFY copyChanged)
     // Whether it can go to a device that is away, once that is back.
     Q_PROPERTY(bool canWait READ canWait NOTIFY copyChanged)
-    // The lines in DeviceSync::friends the user is on and has sent it to, which is -1 before that.
+    Q_PROPERTY(DeviceList *devices READ devices CONSTANT)
+    // The lines in `devices` the user is on and has sent it to, which is -1 before that.
     Q_PROPERTY(int selected READ selected NOTIFY selectedChanged)
     Q_PROPERTY(int sentTo READ sentTo NOTIFY sentToChanged)
 
@@ -35,6 +38,7 @@ public:
     int number() const { return m_number; }
     QVariantMap copy() const { return m_shown; }
     bool canWait() const { return !m_isPrivate && !m_files; }
+    DeviceList *devices() { return &m_lines; }
     int selected() const { return m_selected; }
     int sentTo() const { return m_sentTo; }
     // False when there is no such copy, or nobody to share it with.
@@ -54,6 +58,7 @@ signals:
     void finished();
 
 private:
+    void updateLines();
     void select(int line);
     void setSentTo(int line);
 
@@ -65,6 +70,7 @@ private:
     bool m_isPrivate = false;
     QByteArray m_image;
     std::optional<ClipFiles> m_files;
+    DeviceList m_lines;
     int m_selected = 0;
     int m_sentTo = -1;
     QTimer m_answer;

@@ -74,20 +74,20 @@ void HistoryModel::setProblem(const char *problem) {
     emit problemChanged();
 }
 
-void HistoryModel::add(const QString &text) {
-    finishAdding(m_store.add(text, newestPrivateOrCleared()));
+void HistoryModel::add(const QString &text, CopyOrigin origin) {
+    finishAdding(m_store.add(text, newestPrivateOrCleared(), origin));
 }
 
-void HistoryModel::addImage(const ClipImage &image) {
+void HistoryModel::addImage(const ClipImage &image, CopyOrigin origin) {
     if (!m_store.keepsImages()) {
         setProblem(QT_TR_NOOP("Your last image was not saved. Images are kept only while the history is encrypted."));
         return;
     }
-    finishAdding(m_store.addImage(image, newestPrivateOrCleared()));
+    finishAdding(m_store.addImage(image, newestPrivateOrCleared(), origin));
 }
 
-void HistoryModel::addFiles(const ClipFiles &files) {
-    finishAdding(m_store.addFiles(files, newestPrivateOrCleared()));
+void HistoryModel::addFiles(const ClipFiles &files, CopyOrigin origin) {
+    finishAdding(m_store.addFiles(files, newestPrivateOrCleared(), origin));
 }
 
 void HistoryModel::moveToFront(int row) {

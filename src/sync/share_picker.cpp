@@ -10,13 +10,15 @@ SharePicker::SharePicker(const HistoryModel &history, DeviceSync &devices, int a
     m_answer.setSingleShot(true);
     m_answer.setInterval(answerMs);
     connect(&m_answer, &QTimer::timeout, this, &SharePicker::finished);
-    connect(m_devices.friends(), &DeviceList::countChanged, this, [this] { select(m_selected); });
+    connect(m_devices.friends(), &DeviceList::dataChanged, this, &SharePicker::updateLines);
+    connect(m_devices.friends(), &DeviceList::modelReset, this, &SharePicker::updateLines);
 }
 
 bool SharePicker::start(int index) {
     if (index < 0 || index >= m_history.count() || m_devices.friends()->count() == 0)
         return false;
     stop();
+    m_lines.setDevices(m_devices.friends()->devices());
     const auto roles = m_history.roleNames();
     for (auto role = roles.cbegin(); role != roles.cend(); ++role)
         m_shown.insert(QString::fromLatin1(role.value()), m_history.data(m_history.index(index), role.key()));
@@ -28,6 +30,24 @@ bool SharePicker::start(int index) {
     emit copyChanged();
     select(0);
     return true;
+}
+
+// One that was removed stays where it was, and one that was added comes last.
+void SharePicker::updateLines() {
+    if (m_number == 0)
+        return;
+    QList<DeviceEntry> friends = m_devices.friends()->devices();
+    QList<DeviceEntry> lines = m_lines.devices();
+    for (DeviceEntry &line : lines) {
+        const auto now = std::find_if(friends.begin(), friends.end(), [&](const DeviceEntry &device) { return device.id == line.id; });
+        if (now == friends.end()) {
+            line.status = DeviceList::Gone;
+        } else {
+            line = *now;
+            friends.erase(now);
+        }
+    }
+    m_lines.setDevices(lines + friends);
 }
 
 void SharePicker::stop() {
@@ -48,14 +68,13 @@ void SharePicker::move(int distance) {
 }
 
 void SharePicker::sendTo(int line) {
-    const DeviceList &friends = *m_devices.friends();
-    if (m_number == 0 || m_sentTo >= 0 || line < 0 || line >= friends.count())
+    if (m_number == 0 || m_sentTo >= 0 || line < 0 || line >= m_lines.count())
         return;
     select(line);
-    const QModelIndex device = friends.index(line);
-    if (!canWait() && friends.data(device, DeviceList::StatusRole).toInt() != DeviceList::Connected)
+    const DeviceEntry &device = m_lines.devices().at(line);
+    if (device.status == DeviceList::Gone || (!canWait() && device.status != DeviceList::Connected))
         return;
-    const QString id = friends.data(device, DeviceList::DeviceIdRole).toString();
+    const QString id = device.id;
     if (m_files)
         m_devices.sendFilesTo(id, *m_files);
     else if (!m_image.isEmpty())
@@ -69,7 +88,7 @@ void SharePicker::sendTo(int line) {
 }
 
 void SharePicker::select(int line) {
-    const int bounded = std::clamp(line, 0, std::max(0, m_devices.friends()->count() - 1));
+    const int bounded = std::clamp(line, 0, std::max(0, m_lines.count() - 1));
     if (m_selected == bounded)
         return;
     m_selected = bounded;

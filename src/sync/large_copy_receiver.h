@@ -24,7 +24,7 @@ public:
     ~LargeCopyReceiver() override;
 
     // `mayTake` is false while this device takes no copies.
-    void announced(const QCborMap &message, bool mayTake);
+    void announced(const QCborMap &message, bool mayTake, bool isFromFriend);
     // False when the other side breaks the agreement.
     bool partArrived(const QCborMap &message);
     void stopped(const QCborMap &message);

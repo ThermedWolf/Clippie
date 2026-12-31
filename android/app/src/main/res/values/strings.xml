@@ -175,6 +175,8 @@
     <string name="whose_device_explained">Your own gets everything you copy. A friend’s gets only what you send to it.</string>
     <string name="device_is_mine">It is mine</string>
     <string name="device_is_friends">It is a friend’s</string>
+    <string name="adding_mine">As one of your own devices, it gets everything you copy.</string>
+    <string name="adding_friends">As a friend’s device, it gets only what you send to it.</string>
     <string name="friend_request_title">%1$s wants to share copies with you, one by one</string>
     <string name="too_old">%1$s has an older Clippie. Update it there first.</string>
     <string name="friend_connecting">Sending to %1$s…</string>

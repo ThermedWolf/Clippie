@@ -36,9 +36,9 @@ public:
     // `problem` is English text marked with QT_TRANSLATE_NOOP, or null for none.
     void setProblem(const char *problem);
 
-    void add(const QString &text);
-    void addImage(const ClipImage &image);
-    void addFiles(const ClipFiles &files);
+    void add(const QString &text, CopyOrigin origin = CopyOrigin::Own);
+    void addImage(const ClipImage &image, CopyOrigin origin = CopyOrigin::Own);
+    void addFiles(const ClipFiles &files, CopyOrigin origin = CopyOrigin::Own);
     // Does nothing while private copies are not kept.
     void addPrivate(const QString &text);
     // Turning it off forgets the ones there are.

@@ -49,18 +49,18 @@ class History(
     /** Looks again which files are still there. */
     fun refresh() = change {}
 
-    fun add(text: String) = change { store.add(text) }
+    fun add(text: String, fromFriend: Boolean = false) = change { store.add(text, fromFriend) }
 
     /** Null when images cannot be saved: the phone is full, or cannot encrypt them. */
-    suspend fun addImage(image: ClipImage): Clip? = withContext(disk) {
+    suspend fun addImage(image: ClipImage, fromFriend: Boolean = false): Clip? = withContext(disk) {
         guarded {
-            store.addImage(image).also { show() }?.let(store::clip)
+            store.addImage(image, fromFriend).also { show() }?.let(store::clip)
         }
     }
 
-    suspend fun addFiles(files: List<File>): Clip? = withContext(disk) {
+    suspend fun addFiles(files: List<File>, fromFriend: Boolean = false): Clip? = withContext(disk) {
         guarded {
-            store.addFiles(files).also { show() }.let(store::clip)
+            store.addFiles(files, fromFriend).also { show() }.let(store::clip)
         }
     }
 

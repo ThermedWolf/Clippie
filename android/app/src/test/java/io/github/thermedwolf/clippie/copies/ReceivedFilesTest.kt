@@ -18,8 +18,8 @@ class ReceivedFilesTest {
     private fun store(keptMs: Long = 60_000, totalBytes: Long = 1000, spareBytes: Long = 0) =
         ReceivedFiles(folder, ReceivedFiles.Limits(keptMs, totalBytes, spareBytes))
 
-    private fun ReceivedFiles.receive(name: String, size: Int = 3): List<File> =
-        begin(listOf(AnnouncedFile(name, size.toLong())))!!.run {
+    private fun ReceivedFiles.receive(name: String, size: Int = 3, fromFriend: Boolean = false): List<File> =
+        begin(listOf(AnnouncedFile(name, size.toLong())), fromFriend)!!.run {
             assertTrue(write(ByteArray(size)))
             finish()!!
         }
@@ -93,6 +93,20 @@ class ReceivedFilesTest {
         Thread.sleep(5)
         store(keptMs = 1)
         assertFalse(kept.exists())
+    }
+
+    @Test
+    fun filesOfFriendsPushOutOnlyEachOther() {
+        val store = store(totalBytes = 12) // So 3 bytes for friends.
+        val own = store.receive("own", 12).single()
+        val before = store.receive("before", fromFriend = true).single()
+        Thread.sleep(5)
+        val after = store.receive("after", fromFriend = true).single()
+        assertTrue(own.exists() && !before.exists() && after.exists())
+        val next = store.receive("next", 1).single()
+        assertTrue(!own.exists() && after.exists() && next.exists())
+        store.removeUntil(System.currentTimeMillis())
+        assertTrue(!after.exists() && !next.exists())
     }
 
     @Test

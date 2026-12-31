@@ -49,7 +49,7 @@ class DeviceSync(
         fun imageReceived(image: ClipImage, late: Boolean, from: CopySender)
         fun filesReceived(files: List<File>, late: Boolean, from: CopySender)
         fun filesNotSent()
-        /** Files or a private copy, which do not wait for a device that is away. */
+        /** Something for a friend's device that will not go again. */
         fun friendMissedCopy(name: String)
     }
 
@@ -64,7 +64,7 @@ class DeviceSync(
     private val strangerNames = mutableMapOf<PeerConnection, String>()
     /** Removed by the user; nothing they still say counts. */
     private val leaving = mutableSetOf<PeerConnection>()
-    private val privateOffer = PrivateOffer(loop) { id -> devices[id]?.let { receiver.friendMissedCopy(it.name) } }
+    private val privateOffers = PrivateOffers(loop) { id -> devices[id]?.let { receiver.friendMissedCopy(it.name) } }
     /** One at a time: in the order they arrived, and never several in memory at once. */
     private val imageChecks = Executors.newSingleThreadExecutor { work -> Thread(work, "clippie-images").apply { isDaemon = true } }
     /** The images that are being checked, and which device they came from. */
@@ -169,7 +169,7 @@ class DeviceSync(
 
     /** Sends a copy to every device that syncs, now or once it is back. */
     fun share(text: String) = loop.run {
-        privateOffer.forgetOwn() // It would arrive after this newer copy and replace it.
+        privateOffers.forgetOwn() // It would arrive after this newer copy and replace it.
         overtake()
         devices.values.filter { it.syncs }.forEach { sendOrKeep(it, text) }
     }
@@ -185,7 +185,7 @@ class DeviceSync(
 
     /** As a text, to every device that takes images. */
     fun shareImage(png: ByteArray) = loop.run {
-        privateOffer.forgetOwn()
+        privateOffers.forgetOwn()
         for (device in devices.values.filter { it.mayTake(LargeKind.IMAGE) }) {
             device.sender.addImage(png)
             connectAgain(device)
@@ -194,7 +194,7 @@ class DeviceSync(
 
     /** Only to devices that are there, or that answer within a moment. */
     fun shareFiles(files: OutgoingFiles) = loop.run {
-        privateOffer.forgetOwn()
+        privateOffers.forgetOwn()
         files.keep()
         for (device in devices.values.filter { it.mayTake(LargeKind.FILES) }) {
             device.sender.addFiles(files)
@@ -238,13 +238,13 @@ class DeviceSync(
     fun sharePrivate(text: String) = loop.run {
         overtake()
         val sequence = ++lastSequence
-        privateOffer.make(text, sequence)
+        privateOffers.make(text, sequence)
         for (device in devices.values.filter { it.mayHavePrivate })
             device.connection?.send(messageOf(Type.OFFER, null, Field.SEQUENCE to sequence))
     }
 
     /** After the user turned that off. */
-    fun forgetPrivateCopy() = loop.run { privateOffer.forgetOwn() }
+    fun forgetPrivateCopy() = loop.run { privateOffers.forgetOwn() }
 
     // --- For the device of one friend
 
@@ -280,7 +280,7 @@ class DeviceSync(
         device.sender.overtake()
         val connection = device.connection ?: return@run receiver.friendMissedCopy(device.name)
         val sequence = ++lastSequence
-        privateOffer.make(text, sequence, id)
+        privateOffers.make(text, sequence, id)
         connection.send(messageOf(Type.OFFER, null, Field.SEQUENCE to sequence))
     }
 
@@ -673,17 +673,19 @@ class DeviceSync(
                 connection.send(messageOf(Type.WANT, null, Field.SEQUENCE to message.sequence))
             }
             Type.WANT -> {
-                val mayHaveIt = if (device.isFriend) privateOffer.friendId == device.id else privateOffer.friendId == null && device.mayHavePrivate
-                val text = privateOffer.textFor(message.sequence)?.takeIf { mayHaveIt } ?: return
+                val friendId = device.id.takeIf { device.isFriend }
+                if (friendId == null && !device.mayHavePrivate)
+                    return
+                val text = privateOffers.textFor(message.sequence, friendId) ?: return
                 connection.send(messageOf(Type.PRIVATE_COPY, text, Field.SEQUENCE to message.sequence))
-                if (device.isFriend)
-                    privateOffer.forget()
+                if (friendId != null)
+                    privateOffers.forget(friendId)
             }
             Type.PRIVATE_COPY -> {
                 // This device may have slept since it asked, and then the password is old.
                 val wanted = device.wantedPassword
                 device.wantedPassword = null
-                val isInTime = wanted != null && wanted.sequence == message.sequence && PrivateOffer.isInTime(wanted.since)
+                val isInTime = wanted != null && wanted.sequence == message.sequence && PrivateOffers.isInTime(wanted.since)
                 if (!isInTime || !device.sync || !isUsable(message.text))
                     return
                 overtake()
@@ -695,7 +697,7 @@ class DeviceSync(
 
     private fun newLink(id: String, name: String, isFriend: Boolean) = YourDeviceLink(id, name, isFriend).also { device ->
         device.sender = LargeCopySender(SendingTo(device))
-        device.receiver = LargeCopyReceiver(options.receivedFiles, ReceivingFrom(device))
+        device.receiver = LargeCopyReceiver(options.receivedFiles, isFromFriend = isFriend, ReceivingFrom(device))
     }
 
     private fun changeTakes(device: YourDeviceLink, takes: Set<String>) {
@@ -732,8 +734,11 @@ class DeviceSync(
                 updateState()
         }
 
-        override fun filesNotSent() =
-            if (device.isFriend) receiver.friendMissedCopy(device.name) else receiver.filesNotSent()
+        override fun notSent(isImage: Boolean) = when {
+            device.isFriend -> receiver.friendMissedCopy(device.name)
+            isImage -> Unit // The user did not send that one on purpose.
+            else -> receiver.filesNotSent()
+        }
     }
 
     private inner class ReceivingFrom(private val device: YourDeviceLink) : LargeCopyReceiver.Owner {

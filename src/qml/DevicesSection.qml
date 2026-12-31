@@ -307,7 +307,8 @@ SettingsSection {
                     if (section.devices.pairingCode === "")
                         return qsTr("Connecting…");
                     const sentence = section.devices.confirming ? qsTr("%1 accepted. Does it really show %2?") : qsTr("Now accept on %1. It should show %2.");
-                    return sentence.arg(found.name).arg(section.devices.pairingCode);
+                    const consequence = section.devices.pairingFriend ? qsTr("As a friend's device, it gets only what you share with it.") : qsTr("As one of your own devices, it gets everything you copy.");
+                    return sentence.arg(found.name).arg(section.devices.pairingCode) + " " + consequence;
                 }
                 Accessible.role: Accessible.AlertMessage
                 Accessible.name: text

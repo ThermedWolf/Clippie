@@ -1275,6 +1275,7 @@ private slots:
         wiz.acceptRequest();
         QTRY_VERIFY(find("nearbyConfirm") && find("nearbyConfirm")->isVisible());
         QVERIFY(text("nearbyCode").contains("Does it really show " + wiz.pairingCode()));
+        QVERIFY(text("nearbyCode").contains(wiz.pairingFriend() ? "only what you share" : "everything you copy"));
         QCOMPARE(orko.devices.yours()->count() + wiz.yours()->count(), 0);
         QTest::qWait(50);
         Bar::click(settings, find("nearbyConfirm"));
@@ -1315,20 +1316,54 @@ private slots:
     }
 
     // Has `friendly` as a friend's device of `bar`, and connected.
-    static void befriend(Bar &bar, DeviceSync &friendly) {
+    static void befriend(Bar &bar, DeviceSync &friendly, const QString &name = QStringLiteral("Friend")) {
         for (DeviceSync *device : {&bar.devices, &friendly})
             device->setDiscoverable(true);
-        bar.devices.deviceFound({friendly.id(), "Friend", QHostAddress::LocalHost, friendly.port()});
+        bar.devices.deviceFound({friendly.id(), name, QHostAddress::LocalHost, friendly.port()});
         bar.devices.addFriend(friendly.id());
         QTRY_COMPARE(friendly.requestName(), QStringLiteral("Orko"));
         friendly.acceptRequest();
         QTRY_VERIFY(bar.devices.confirming());
         bar.devices.confirmAdding();
         const auto connected = [](DeviceSync &device) {
-            const DeviceList &friends = *device.friends();
-            return friends.count() == 1 && friends.data(friends.index(0), DeviceList::StatusRole).toInt() == DeviceList::Connected;
+            const QList<DeviceEntry> &friends = device.friends()->devices();
+            return !friends.isEmpty() && std::all_of(friends.begin(), friends.end(), [](const DeviceEntry &entry) {
+                return entry.status == DeviceList::Connected;
+            });
         };
         QTRY_VERIFY(connected(bar.devices) && connected(friendly));
+    }
+
+    void aNumberKeepsMeaningTheSameDevice() {
+        QTemporaryDir folder, otherFolder;
+        DeviceSync friendly({folder.path(), "Friend", 0, false}), anna({otherFolder.path(), "Anna", 0, false});
+        QSignalSpy received(&friendly, &DeviceSync::copyReceived), receivedByAnna(&anna, &DeviceSync::copyReceived);
+        Bar bar(1);
+        befriend(bar, friendly);
+        QVERIFY(QTest::qWaitForWindowExposed(bar.window));
+        QVERIFY(bar.sharePicker->start(0));
+        bar.controller.openShare();
+        befriend(bar, anna, "Anna");
+        QCOMPARE(bar.devices.friends()->devices().at(0).name, QStringLiteral("Anna")); // By name in the settings.
+        const auto lines = [&bar] { return bar.sharePicker->devices()->devices(); };
+        QCOMPARE(lines().size(), 2);
+        QCOMPARE(lines().at(0).id, friendly.id());
+        QCOMPARE(lines().at(1).id, anna.id());
+
+        friendly.remove(bar.devices.id());
+        QTRY_COMPARE(bar.devices.friends()->count(), 1);
+        QCOMPARE(lines().at(0).status, int(DeviceList::Gone));
+        const auto part = [&bar](const char *name) { return findVisual(bar.window->contentItem(), name); };
+        QTRY_VERIFY(part("share-Friend") && !part("share-Friend")->isEnabled());
+        QCOMPARE(findVisual(part("share-Friend"), "shareState")->property("text").toString(), QStringLiteral("Removed"));
+        bar.sharePicker->sendTo(0); // Nobody gets it, and certainly not Anna.
+        QCOMPARE(bar.sharePicker->sentTo(), -1);
+        bar.sharePicker->sendTo(1);
+        QTRY_COMPARE(receivedByAnna.count(), 1);
+        QCOMPARE(received.count(), 0);
+        QVERIFY(bar.sharePicker->start(0));
+        QCOMPARE(lines().size(), 1);
+        QCOMPARE(bar.warnings, QStringList());
     }
 
     void sharesACopyWithTheChosenDevice() {

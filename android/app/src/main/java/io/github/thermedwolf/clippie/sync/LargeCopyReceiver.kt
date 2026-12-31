@@ -10,7 +10,7 @@ import java.io.File
  * It agrees on the size first, asks for each part, and never takes more than that. Used on
  * the loop.
  */
-internal class LargeCopyReceiver(private val store: ReceivedFiles, private val owner: Owner) {
+internal class LargeCopyReceiver(private val store: ReceivedFiles, private val isFromFriend: Boolean, private val owner: Owner) {
     interface Owner {
         fun send(message: Message)
         /** Not checked yet: anything can be in it. */
@@ -53,7 +53,7 @@ internal class LargeCopyReceiver(private val store: ReceivedFiles, private val o
             AnnouncedFile(fields[Field.NAME] as? String ?: "", fields[Field.SIZE] as? Long ?: return null)
         }
         // The store refuses sizes that are too large, so only then this sum means something.
-        val begun = store.begin(files) ?: return null
+        val begun = store.begin(files, isFromFriend) ?: return null
         if (files.sumOf { it.size } == size)
             return begun
         begun.discard()
