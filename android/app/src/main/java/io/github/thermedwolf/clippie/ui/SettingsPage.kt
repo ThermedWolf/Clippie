@@ -50,6 +50,7 @@ fun SettingsPage(clippie: Clippie, modifier: Modifier) {
                     Group.APPEARANCE -> AppearanceSettings(clippie.preferences, choices)
                 }
                 Explanation(stringResource(R.string.installed_version, clippie.updates.installedVersion()))
+                LicensesButton(Modifier.padding(horizontal = Space.small))
             }
         }
     }

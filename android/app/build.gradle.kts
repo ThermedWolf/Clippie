@@ -15,6 +15,26 @@ val savedPassword: String? = keyFolder.orNull?.let {
     providers.fileContents(layout.projectDirectory.file("$it/password")).asText.orNull?.trimEnd('\n')
 }
 
+// The license dialog shows the project's own notice and license, so they are not copied by hand.
+abstract class LicenseAssets : DefaultTask() {
+    @get:InputFiles abstract val licenses: ConfigurableFileCollection
+    @get:OutputDirectory abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun copy() = licenses.forEach { it.copyTo(assets.file("licenses/${it.name}").get().asFile, overwrite = true) }
+}
+
+val licenseAssets = tasks.register<LicenseAssets>("licenseAssets") {
+    licenses.from("../../NOTICE", "../../LICENSE")
+}
+
+androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(licenseAssets, LicenseAssets::assets)
+    // Above the same version from elsewhere, so Google Play offers to take that one over.
+    if (variant.buildType == "play")
+        variant.outputs.forEach { output -> output.versionCode.set(output.versionCode.get() * 10 + 1) }
+}
+
 android {
     namespace = "io.github.thermedwolf.clippie"
     compileSdk = 37
@@ -27,6 +47,7 @@ android {
         targetSdk = 36
         versionName = clippieVersion
         versionCode = clippieVersion.split(".").fold(0) { code, part -> code * 1000 + part.toInt() }
+        buildConfigField("boolean", "UPDATES_ITSELF", "true")
     }
 
     signingConfigs {
@@ -47,9 +68,15 @@ android {
             // Without an own key, this computer's debug key is good enough to try the app.
             signingConfig = signingConfigs.findByName("own") ?: signingConfigs.getByName("debug")
         }
+        // For Google Play, which updates the app itself and forbids an app to do that.
+        create("play") {
+            initWith(getByName("release"))
+            buildConfigField("boolean", "UPDATES_ITSELF", "false")
+        }
     }
 
     buildFeatures.compose = true
+    buildFeatures.buildConfig = true
     androidResources.generateLocaleConfig = true
     lint {
         warningsAsErrors = true

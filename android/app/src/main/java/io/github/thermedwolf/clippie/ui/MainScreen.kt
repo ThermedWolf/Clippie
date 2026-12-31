@@ -37,10 +37,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.thermedwolf.clippie.Clippie
 import io.github.thermedwolf.clippie.R
+import io.github.thermedwolf.clippie.BuildConfig
 import io.github.thermedwolf.clippie.quick.shareCopy
 import io.github.thermedwolf.clippie.sync.PairingRequest
 import io.github.thermedwolf.clippie.update.Release
 import kotlinx.coroutines.launch
+
+private const val DAY_MS = 24 * 60 * 60 * 1000L
 
 private enum class Page(@StringRes override val title: Int, @DrawableRes override val icon: Int) : Tab {
     HISTORY(R.string.history, R.drawable.ic_history),
@@ -88,6 +91,10 @@ fun MainScreen(clippie: Clippie) {
     val release = update
     val context = LocalContext.current
     var isOfferingWatcher by rememberSaveable { mutableStateOf(!clippie.preferences.hasAnsweredWatcher && !isWatcherOn(context)) }
+    // The build for Google Play is the one that does not update itself. Said at most once a day.
+    var isTellingMove by rememberSaveable {
+        mutableStateOf(BuildConfig.UPDATES_ITSELF && System.currentTimeMillis() - clippie.preferences.moveAnswered !in 0 until DAY_MS)
+    }
     // A device that asks goes first, because its request expires.
     if (request != null)
         RequestDialog(request, clippie.sync::acceptRequest, clippie.sync::declineRequest)
@@ -95,6 +102,11 @@ fun MainScreen(clippie: Clippie) {
         WatcherOffer {
             clippie.preferences.hasAnsweredWatcher = true
             isOfferingWatcher = false
+        }
+    else if (isTellingMove)
+        MovedDialog {
+            clippie.preferences.moveAnswered = System.currentTimeMillis()
+            isTellingMove = false
         }
     else if (release != null)
         UpdateDialog(release, onNotNow = clippie.updates::notNow, onDownload = {

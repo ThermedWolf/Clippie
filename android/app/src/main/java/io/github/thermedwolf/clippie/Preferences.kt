@@ -88,6 +88,11 @@ class Preferences(context: Context) {
         get() = file.getLong(UPDATE_ANSWERED, 0)
         set(value) = file.edit { putLong(UPDATE_ANSWERED, value) }
 
+    /** When the user last closed the notice that updates now come from Google Play. */
+    var moveAnswered: Long
+        get() = file.getLong(MOVE_ANSWERED, 0)
+        set(value) = file.edit { putLong(MOVE_ANSWERED, value) }
+
     /** Until when the history is being cleared; 0 when it is not. Survives the app being stopped. */
     var clearedUntil: Long
         get() = file.getLong(CLEARED_UNTIL, 0)
@@ -106,6 +111,7 @@ class Preferences(context: Context) {
         const val LAST_SEEN_COPY = "lastSeenCopy"
         const val ANSWERED_WATCHER = "answeredWatcher"
         const val UPDATE_ANSWERED = "updateAnswered"
+        const val MOVE_ANSWERED = "moveAnswered"
         const val CLEARED_UNTIL = "clearedUntil"
     }
 }
