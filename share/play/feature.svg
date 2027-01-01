@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="500" viewBox="0 0 1024 500">
+  <!-- The same shapes as share/clippie.svg. Render: rsvg-convert share/play/feature.svg -o share/play/feature-1024x500.png -->
+  <rect width="1024" height="500" fill="#2563D9"/>
+  <g transform="translate(96 122) scale(4)">
+    <rect x="25" y="10" width="28" height="32" rx="9" fill="#9CC4FF"/>
+    <rect x="9.5" y="19.5" width="33" height="36" rx="10.5" fill="#FFFFFF" stroke="#2563D9" stroke-width="3"/>
+    <path d="M20 30h12" stroke="#2563D9" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <g fill="#FFFFFF" font-family="sans-serif">
+    <text x="392" y="236" font-size="112" font-weight="700">Clippie</text>
+    <text x="396" y="308" font-size="36">Copy on one device,</text>
+    <text x="396" y="356" font-size="36">paste on another</text>
+  </g>
+</svg>
